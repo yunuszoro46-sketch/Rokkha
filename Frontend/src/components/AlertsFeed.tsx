@@ -29,6 +29,8 @@ interface AlertsFeedProps {
   isLoading: boolean;
   /** false = no forecast exists for this day (different from "no alerts"). */
   hasForecast?: boolean;
+  /** true when the backend could not be reached (not: reached, but nothing stored) */
+  unreachable?: boolean;
   lang?: Language;
   selectedDistrictPcode?: string;
   onSelectDistrict: (pcode: string, name: string) => void;
@@ -41,6 +43,7 @@ export const AlertsFeed: React.FC<AlertsFeedProps> = ({
   targetDate,
   isLoading,
   hasForecast = true,
+  unreachable = false,
   lang = "en",
   selectedDistrictPcode,
   onSelectDistrict,
@@ -220,12 +223,24 @@ export const AlertsFeed: React.FC<AlertsFeedProps> = ({
           <div role="status" className="p-8 sm:p-10 rounded-2xl bg-rk-page border border-rk-line text-center space-y-3">
             <Info className="w-8 h-8 text-rk-muted mx-auto" aria-hidden="true" />
             <div className="text-lg sm:text-xl font-bold text-rk-ink text-balance">
-              {lang === "bn"
+              {unreachable
+                ? lang === "bn"
+                  ? "রক্ষার সার্ভারে পৌঁছানো যায়নি"
+                  : "Rokkha's server could not be reached"
+                : lang === "bn"
                 ? `${displayDate} তারিখের কোনো পূর্বাভাস নেই`
                 : `No forecast for ${displayDate}`}
             </div>
             <p className="text-sm text-rk-muted max-w-xl mx-auto">
-              {lang === "bn"
+              {unreachable
+                ? lang === "bn"
+                  ? "বিনামূল্যের সার্ভারটি হয়তো চালু হচ্ছে। এক মিনিট পরে পাতাটি আবার খুলুন। এর মানে ঝুঁকি নেই, তা নয়।"
+                  : "The free server may be waking up. Reload the page in a minute. This does not mean there is no risk."
+                : targetDate < today
+                ? lang === "bn"
+                  ? "এই পুরনো দিনের জন্য রক্ষার সার্ভারে কোনো পূর্বাভাস সংরক্ষিত নেই, তাই সতর্কতা আছে কি নেই তা বলা যাচ্ছে না। এর মানে সেদিন ঝুঁকি ছিল না, তা নয়।"
+                  : "Rokkha's server has no forecast stored for this past day, so it is unknown whether any district was on watch or alert. This does not mean there was no risk."
+                : lang === "bn"
                 ? "এই দিনের জন্য মডেল চালানো হয়নি (সাধারণত সকালে তৈরি হয়), তাই সতর্কতা আছে কি নেই তা বলা যাচ্ছে না। এর মানে ঝুঁকি নেই, তা নয়।"
                 : "The model has not been run for this day yet (it is usually ready in the morning), so it is unknown whether any district would be on watch or alert. This does not mean there is no risk."}
             </p>

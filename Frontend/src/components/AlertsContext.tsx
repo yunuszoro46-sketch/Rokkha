@@ -47,10 +47,12 @@ export const AlertsContext: React.FC<{
             <dd className="font-semibold text-rk-ink" aria-live="polite">
               {isLoading
                 ? tr("Getting the forecast…", "পূর্বাভাস আনা হচ্ছে…")
+                : sample && predictions.length === 0
+                ? tr("Rokkha's server did not answer, and no saved sample covers this day.", "রক্ষার সার্ভার সাড়া দেয়নি, আর এই দিনের কোনো সংরক্ষিত নমুনাও নেই।")
                 : sample
                 ? tr("Rokkha's server did not answer: a saved sample is shown, not today's data.", "রক্ষার সার্ভার সাড়া দেয়নি: আজকের তথ্য নয়, সংরক্ষিত নমুনা দেখানো হচ্ছে।")
                 : predictions.length === 0
-                ? tr("No forecast stored for this day yet.", "এই দিনের পূর্বাভাস এখনো সংরক্ষিত হয়নি।")
+                ? tr("No forecast stored for this day.", "এই দিনের পূর্বাভাস সংরক্ষিত নেই।")
                 : tr("Forecast issued", "পূর্বাভাস তৈরি") + (issuedText ? ` ${issuedText} ${tr("(Bangladesh time)", "(বাংলাদেশ সময়)")}` : "")}
             </dd>
           </div>

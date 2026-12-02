@@ -1236,6 +1236,7 @@ export function CitizenPortalApp({
                           targetDate={targetDate}
                           isLoading={isForecastLoading}
                           hasForecast={hasForecast}
+                          unreachable={sampleParts.includes("predictions")}
                           lang={lang}
                           selectedDistrictPcode={selectedPcode}
                           onSelectDistrict={(pcode, name) => {

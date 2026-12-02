@@ -65,30 +65,18 @@ export async function getModelStatus(): Promise<ModelStatus | null> {
 /**
  * Get Predictions for a specific target_date.
  *
- * Falls back to the saved benchmark dataset when the backend is unreachable.
- * If the requested date has no exact benchmark match, we serve the most recent
- * benchmark dataset so the UI always has real model probabilities to show —
- * the DataSourceBanner will make it clear the data is a saved sample.
- * This prevents every district from landing on "Risk unclear" in offline /
- * demo / dry-season mode when the backend has not run predictions yet.
+ * Three outcomes, kept apart so the page never says something untrue:
+ * - the backend answers with predictions: live data;
+ * - the backend answers that it has none for this day (404 or an empty list):
+ *   an empty list, still marked live, so the page says "No forecast for <day>";
+ * - the backend cannot be reached (network error or 5xx): the saved sample,
+ *   but only if it holds that exact day. Another day's numbers are never
+ *   re-labelled with this date.
  */
 function samplePredictions(targetDate: string): DistrictPrediction[] {
   markSample("predictions");
   const benchmarkPredictions = (benchmarkData as any).predictions || {};
-
-  // Exact match first (e.g. user browsed to 2024-08-22).
-  if (benchmarkPredictions[targetDate]) {
-    return benchmarkPredictions[targetDate];
-  }
-
-  // No exact match: return the most recent benchmark, with the target_date
-  // field re-stamped so the map layer does not reject it. The DataSourceBanner
-  // already tells the user this is a saved sample.
-  const sortedDates: string[] = Object.keys(benchmarkPredictions).sort();
-  if (sortedDates.length === 0) return [];
-  const latestDate = sortedDates[sortedDates.length - 1];
-  const rows: DistrictPrediction[] = benchmarkPredictions[latestDate];
-  return rows.map((p) => ({ ...p, target_date: targetDate }));
+  return benchmarkPredictions[targetDate] || [];
 }
 
 export async function getPredictions(targetDate: string): Promise<DistrictPrediction[]> {
@@ -96,13 +84,13 @@ export async function getPredictions(targetDate: string): Promise<DistrictPredic
     const res = await fetch(`${API_BASE}/predictions?target_date=${targetDate}`);
     if (res.ok) {
       const data = await res.json();
-      const rows = data.predictions || [];
-      if (rows.length > 0) {
-        markLive("predictions");
-        return rows;
-      }
-      // Live backend, empty set (pipeline has not issued this day yet).
-      // Fall through to the saved sample so the map still shows model risk.
+      markLive("predictions");
+      return data.predictions || [];
+    }
+    if (res.status < 500) {
+      // The backend answered: nothing stored for this day.
+      markLive("predictions");
+      return [];
     }
   } catch {
     // backend not reachable: saved sample below
@@ -134,15 +122,10 @@ export async function getAlerts(
     // backend not reachable: saved sample below
   }
 
-  // Saved alerts: exact date first, then fall back to most recent benchmark.
+  // Saved alerts for this exact day only; never another day's alerts under this date.
   markSample("alerts");
   const benchmarkAlerts = (benchmarkData as any).alerts || {};
-  let saved: AlertItem[] = benchmarkAlerts[targetDate];
-  if (!saved) {
-    const sortedDates: string[] = Object.keys(benchmarkAlerts).sort();
-    const latestDate = sortedDates[sortedDates.length - 1];
-    saved = latestDate ? (benchmarkAlerts[latestDate] || []) : [];
-  }
+  const saved: AlertItem[] = benchmarkAlerts[targetDate] || [];
   return minLevel === "alert" ? saved.filter((a) => a.level === "alert") : saved;
 }
 
