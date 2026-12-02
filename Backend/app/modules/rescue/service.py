@@ -301,7 +301,7 @@ def _primary_check(request: dict, viewer: dict) -> dict:
 async def accept(request_id: str, viewer: dict) -> dict:
 
     team = _team_of(viewer)
-    request = await _get(request_id)
+    await _get(request_id)  # 404 if the request does not exist
     moment = repository.now()
 
     result = await repository.change_request(

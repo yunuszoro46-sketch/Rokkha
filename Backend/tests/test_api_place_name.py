@@ -1,6 +1,6 @@
 """Readable place names from a GPS point (offline upazila lookup)."""
 
-from tests.test_api_rescue import ADMIN, DHAKA, SOS, SUNAMGANJ_HAOR, account
+from tests.test_api_rescue import SOS, account
 from tests.test_api_rescue_board import send
 
 PLACE = "/api/v1/geospatial/place-name"

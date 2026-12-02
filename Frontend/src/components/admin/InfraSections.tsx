@@ -155,7 +155,7 @@ export const HealthSection: React.FC = () => {
             <ul className="list-disc space-y-1 pl-5 text-sm text-rk-ink">
               <li>{h.application_errors.note}</li>
               <li>Request rates and response times are not recorded.</li>
-              <li>The hosting provider's own status (Render, Vercel) is on their dashboards, not here.</li>
+              <li>The hosting provider&apos;s own status (Render, Vercel) is on their dashboards, not here.</li>
             </ul>
           </Section>
           <p className="text-xs text-rk-muted">Checked {fmtTime(h.checked_at)}. Public read-only mode: {h.public_read_only ? "on" : "off"}.</p>

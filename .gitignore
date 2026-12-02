@@ -1,5 +1,8 @@
-# Secrets — never commit
+# Secrets — never commit (any .env file; Frontend/.env.production holds only the public API address and stays tracked)
 .env
+*.env
+.env.local
+.env.*.local
 
 # Python virtual environments
 .venv/
