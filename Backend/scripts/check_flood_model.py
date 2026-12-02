@@ -39,7 +39,6 @@ BACKEND = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BACKEND))
 
 from app.modules.prediction.dataset import COLUMNS, build_rows  # noqa: E402
-from app.modules.prediction.features import FEATURE_NAMES  # noqa: E402
 
 DATA = BACKEND / "data"
 

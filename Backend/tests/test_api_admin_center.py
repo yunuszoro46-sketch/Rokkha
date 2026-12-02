@@ -13,7 +13,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from tests.test_api_rescue import ADMIN, AUTH, SOS, account, database, sos
-from tests.test_api_rescue_board import TEAMS, team_member
+from tests.test_api_rescue_board import team_member
 
 ADMIN_READS = ["/overview", "/analytics", "/data-sources", "/ingestion-runs", "/system-health", "/audit", "/me", "/announcements"]
 

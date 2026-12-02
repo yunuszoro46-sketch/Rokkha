@@ -54,7 +54,7 @@ async def upsert_documents(collection: str, documents: list[dict]) -> int:
         return 0
 
     # One round trip for many documents; upsert = insert or replace.
-    result = await _collection(collection).bulk_write(
+    await _collection(collection).bulk_write(
         [ReplaceOne({"_id": d["_id"]}, d, upsert=True) for d in documents],
         ordered=False,
     )

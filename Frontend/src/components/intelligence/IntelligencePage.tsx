@@ -102,7 +102,8 @@ export const IntelligencePage: React.FC<Props> = ({ lang, onAction }) => {
 
   const toggle = (set: Set<string>, id: string) => {
     const n = new Set(set);
-    n.has(id) ? n.delete(id) : n.add(id);
+    if (n.has(id)) n.delete(id);
+    else n.add(id);
     return n;
   };
 
