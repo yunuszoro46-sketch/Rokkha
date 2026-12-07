@@ -4,8 +4,13 @@
 //
 // MapLibre GL (WebGL) + official COD-AB v03 boundaries (public/geo). Interaction:
 // Bangladesh → division → district → upazila → point. One district-level data layer at a time, coloured
-// with feature-state (no data re-upload per change). Point Check asks our own backend (flood check +
-// place name). Every value shown comes from the backend; missing values are shown as missing.
+// with feature-state (no data re-upload per change).
+//
+// DEMO BUILD: this map makes no backend calls. Forecast, satellite, rain, river and station values come from
+// a deterministic simulated 5-day flood scenario generated in this file (seeded by district pcode + date, so a
+// refresh shows the same picture). It is NOT a real forecast and NOT an official warning. Only the flood
+// history and modelled hazard shares (src/data/district_flood_history.json), the district list and model
+// coverage are real static records. Network use is limited to map tiles and static files under /geo.
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import maplibregl, { type MapGeoJSONFeature } from "maplibre-gl";
@@ -14,7 +19,6 @@ import {
   Activity,
   AlertTriangle,
   ArrowLeft,
-  Building2,
   Calendar as CalendarIcon,
   CheckCircle2,
   ChevronDown,
@@ -28,7 +32,9 @@ import {
   Loader2,
   MapPin,
   Minus,
+  Pause,
   Phone,
+  Play,
   ShieldAlert,
   ShieldCheck,
   TrendingDown,
@@ -36,17 +42,19 @@ import {
   Search,
   X,
 } from "lucide-react";
-import type { DistrictPrediction, ModelStatus, PointFloodCheck } from "../../types/api";
+import type { DistrictPrediction, PointFloodCheck } from "../../types/api";
 import { Language, depthLabel, toBnNum } from "../../lib/translations";
 import { formatDay } from "../../lib/dates";
-import { checkPointFlood, getAssetsExposure, getFloodDistricts, getLatestSatelliteObservations, getModelStatus, getNearestAssets, getRainForecastSummary } from "../../services/api";
-import { getPlaceName, listDistrictAssets, type PlaceNameAnswer } from "../../services/rescue";
+import { districtAtPoint } from "@/lib/districts";
 import { readGpsPosition } from "../../services/auth";
-import { useSampleParts, type DataPart } from "../../services/dataSource";
+import historyJson from "@/data/district_flood_history.json";
+import modelMetaJson from "@/data/flood_model_meta.json";
+import districtListJson from "@/data/district_list.json";
+import sitesJson from "@/data/sites.json";
+import riversJson from "@/data/bangladesh_rivers.json";
 import { Hydrograph } from "./Hydrograph";
 import { CalendarDatePicker } from "../ui/CalendarDatePicker";
-import { PastFloodEventsBar } from "../ui/PastFloodEventsBar";
-import { STATION_STATUS, Station, distanceKm, loadStations } from "./riverStations";
+import { STATION_STATUS, Station, distanceKm, type FlowPoint, type FlowStatus } from "./riverStations";
 import {
   BANGLADESH_BBOX,
   GEO_ATTRIBUTION,
@@ -79,6 +87,7 @@ import {
   LayerGroup,
   RainForecastRow,
   LayerData,
+  LayerDef,
   LayerId,
   UNAVAILABLE_LAYERS,
   HistoryRow,
@@ -100,9 +109,11 @@ interface Props {
 }
 
 type Selection = { division?: Place; district?: Place; upazila?: Place };
-type PointSource = "map" | "gps" | "coords";
+type PointSource = "map" | "gps" | "coords" | "demo";
 type PointState = { lng: number; lat: number; source: PointSource; accuracy?: number | null };
-type PointResult = { loading: boolean; check: PointFloodCheck | null; place: PlaceNameAnswer | null; failed: boolean };
+/** Where a checked point is, found locally from the boundary files (no reverse-geocoding request). */
+type DemoPlace = { district: { pcode: string; name: string; division: string }; upazila?: string; upazila_pcode?: string };
+type PointResult = { loading: boolean; check: PointFloodCheck | null; place: DemoPlace | null; failed: boolean };
 
 const EMPTY_FC: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
 const MAX_BOUNDS: [[number, number], [number, number]] = [[85.8, 19.4], [95.0, 27.8]];
@@ -121,6 +132,649 @@ const eventName = (id: string) => {
   return `${month} ${m[1]} (${m[3].replace(/-/g, " ")})`;
 };
 
+// ======================================================================================================
+// DEMO SCENARIO — simulated, deterministic, no network.
+// Heavy rain builds over the north-east haors (Sylhet, Sunamganj, Netrokona, Kishoreganj); the flood wave then
+// travels down the Jamuna, Padma and Meghna with a 1–2 day lag, peaks around day +4, and eases in the
+// north-east by day +5 while the south-central districts stay high.
+// ======================================================================================================
+
+/** 0 Normal · 1 Watch · 2 Warning · 3 Severe Warning. */
+type Level = 0 | 1 | 2 | 3;
+const LEVELS: { id: "normal" | "watch" | "warning" | "severe"; color: string; soft: string; ink: string; on: string; en: string; bn: string; band: [number, number] }[] = [
+  { id: "normal", color: "#9DB89F", soft: "#EEF3EE", ink: "#2F5B3A", on: "#173D32", en: "Normal", bn: "স্বাভাবিক", band: [0.03, 0.17] },
+  { id: "watch", color: "#E8B13A", soft: "#FDF3DC", ink: "#7A5306", on: "#3D2A02", en: "Watch", bn: "নজরদারি", band: [0.19, 0.36] },
+  { id: "warning", color: "#E0602D", soft: "#FCE7DE", ink: "#9A3412", on: "#FFFFFF", en: "Warning", bn: "সতর্কতা", band: [0.38, 0.64] },
+  { id: "severe", color: "#8B1A2E", soft: "#F7E1E5", ink: "#7A1426", on: "#FFFFFF", en: "Severe Warning", bn: "চরম সতর্কতা", band: [0.66, 0.95] },
+];
+const NOT_COVERED_COLOR = "#C9C5BA";
+const levelOfCls = (cls: string): Level | null => {
+  const i = LEVELS.findIndex((l) => l.id === cls);
+  return i < 0 ? null : (i as Level);
+};
+
+/** Day offsets of the demo window: two past days, today, five forecast days. */
+const DEMO_OFFSETS = [-2, -1, 0, 1, 2, 3, 4, 5];
+/** District counts per day [Normal, Watch, Warning, Severe] over the 56 covered districts (-3 is a hidden lead-in day). */
+const DEMO_QUOTAS: Record<number, [number, number, number, number]> = {
+  [-3]: [50, 5, 1, 0],
+  [-2]: [48, 6, 2, 0],
+  [-1]: [43, 9, 4, 0],
+  0: [38, 11, 6, 1],
+  1: [32, 13, 8, 3],
+  2: [27, 13, 10, 6],
+  3: [22, 13, 12, 9],
+  4: [20, 12, 13, 11],
+  5: [28, 14, 9, 5],
+};
+const NORTH_EAST = new Set(["BD6090", "BD6091", "BD4572", "BD3048", "BD6036", "BD6058"]);
+/** Per covered district: [day the wave peaks there, strength 0–1, how slowly it drains (days)]. */
+const DEMO_WAVE: Record<string, [number, number, number]> = {
+  // North-east haors: rain first, peak early, drain by day +5.
+  BD6090: [1.5, 1.0, 2.9], BD6091: [1.0, 0.95, 2.9], BD4572: [2.0, 0.96, 2.8], BD3048: [2.5, 0.93, 2.8], BD6036: [2.0, 0.86, 2.7], BD6058: [1.5, 0.8, 2.7],
+  // Meghna down to the estuary.
+  BD2012: [3.5, 0.86, 2.6], BD3068: [3.5, 0.76, 2.6], BD3067: [4.5, 0.6, 3], BD3059: [4.5, 0.78, 3.5], BD2013: [4.5, 0.9, 4], BD2051: [5, 0.76, 4], BD1009: [5, 0.82, 4],
+  BD2075: [5, 0.56, 4], BD2019: [4, 0.62, 3], BD2030: [4, 0.46, 3], BD3026: [4.5, 0.55, 3], BD3086: [4.5, 0.86, 4], BD1006: [5, 0.72, 4], BD1078: [5.5, 0.58, 4],
+  BD1004: [5.5, 0.46, 4], BD1042: [5.5, 0.5, 4], BD1079: [5.5, 0.46, 4], BD3054: [5, 0.72, 4], BD3035: [5, 0.56, 4],
+  // Jamuna (Brahmaputra) and its north-western tributaries.
+  BD5549: [2.5, 0.86, 2.4], BD5532: [3, 0.86, 2.6], BD4539: [2.5, 0.9, 2.6], BD4589: [2, 0.8, 2.2], BD4561: [2.5, 0.7, 2.4], BD5088: [3.5, 0.9, 3], BD5010: [3.5, 0.64, 2.6],
+  BD3093: [4, 0.76, 3], BD3056: [4, 0.8, 3.2], BD5552: [3, 0.55, 2.4], BD5585: [3.5, 0.4, 2.4], BD5573: [3, 0.35, 2.4],
+  // Padma.
+  BD3082: [4.5, 0.76, 3.5], BD3029: [4.5, 0.8, 3.5], BD5076: [4, 0.55, 3], BD4050: [4, 0.4, 3], BD5069: [4.5, 0.3, 3], BD5081: [4.5, 0.25, 3], BD5070: [4.5, 0.25, 3],
+  // Away from the big rivers: little change.
+  BD5527: [3, 0.25, 2], BD5577: [3, 0.2, 2], BD5594: [3, 0.2, 2], BD5038: [3.5, 0.25, 2.4], BD5064: [4, 0.3, 2.4], BD4018: [4, 0.15, 2], BD4041: [4.5, 0.2, 2],
+  BD4044: [4, 0.15, 2], BD4055: [4.5, 0.25, 2.4], BD4057: [4, 0.1, 2], BD4065: [5, 0.3, 3], BD4087: [5, 0.25, 3],
+};
+const UNCOVERED_WAVE: [number, number, number] = [3, 0.15, 2];
+/** Hill districts the radar cannot map (layover / forest). */
+const RADAR_BLIND = new Set(["BD2003", "BD2046", "BD2084"]);
+const SUPPORTED = new Set<string>((modelMetaJson as { supported_pcodes: string[] }).supported_pcodes);
+const DISTRICTS = (districtListJson as { districts: { pcode: string; name: string; division: string }[] }).districts;
+const HISTORY: Map<string, HistoryRow & { rank?: number }> = new Map(
+  (historyJson as { districts: any[] }).districts.map((r) => [
+    r.pcode,
+    {
+      pcode: r.pcode,
+      events_observed: r.events_observed,
+      events_flooded: r.events_flooded,
+      max_flooded_share: r.max_flooded_share ?? null,
+      hazard_share_10yr: r.hazard_share_10yr ?? null,
+      hazard_share_100yr: r.hazard_share_100yr ?? null,
+      rank: r.rank,
+    },
+  ])
+);
+
+/** Seeded random number in [0, 1): FNV-1a hash of the key, then one mulberry32 step. Same key, same number. */
+function seeded(key: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < key.length; i++) {
+    h ^= key.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  let t = (h >>> 0) + 0x6d2b79f5;
+  t = Math.imul(t ^ (t >>> 15), t | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+const dayDiff = (from: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86400000);
+const shiftDay = (iso: string, n: number) => {
+  const d = new Date(`${iso}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+};
+const waveOf = (pcode: string) => DEMO_WAVE[pcode] ?? UNCOVERED_WAVE;
+/** Asymmetric bump: rises over ~2.4 days, drains over `fall` days. */
+const bump = (x: number, fall: number) => Math.exp(-((x / (x < 0 ? 2.4 : fall)) ** 2));
+const waveScore = (pcode: string, offset: number) => {
+  const [peak, strength, fall] = waveOf(pcode);
+  return strength * bump(offset - peak, fall) + 0.03 * seeded(`${pcode}|tie`);
+};
+
+interface DemoDay {
+  date: string;
+  offset: number;
+  levels: Map<string, Level>;
+  prob: Map<string, number>;
+  predictions: DistrictPrediction[];
+  counts: [number, number, number, number];
+}
+interface DemoScenario {
+  today: string;
+  start: string;
+  end: string;
+  issuedAt: string;
+  days: DemoDay[];
+  byDate: Map<string, DemoDay>;
+  /** Hidden lead-in day before the window (for "change since yesterday" on the first day). */
+  before: DemoDay;
+  rain: (pcode: string, date: string) => number;
+  riverRatio: (pcode: string, date: string) => number;
+}
+
+const round1 = (v: number) => Math.round(v * 10) / 10;
+
+function buildScenario(today: string): DemoScenario {
+  const covered = DISTRICTS.filter((d) => SUPPORTED.has(d.pcode)).map((d) => d.pcode);
+  const scale = covered.length / 56;
+  // Daily rain: leads each district's flood peak by ~1.5 days; far heavier over the north-east.
+  const rain = (pcode: string, date: string) => {
+    const o = dayDiff(today, date);
+    const [peak, strength] = waveOf(pcode);
+    const amp = strength * (NORTH_EAST.has(pcode) ? 150 : 55);
+    const base = 1 + 6 * seeded(`${pcode}|rainbase`);
+    return round1((base + amp * Math.exp(-(((o - (peak - 1.5)) / 1.6) ** 2))) * (0.75 + 0.5 * seeded(`${pcode}|${date}|rain`)));
+  };
+  // River flow vs its usual: rises with the wave, slightly ahead of the flooding it causes.
+  const riverRatio = (pcode: string, date: string) => {
+    const o = dayDiff(today, date);
+    const [peak, strength, fall] = waveOf(pcode);
+    return Math.round((0.95 + 0.1 * seeded(`${pcode}|${date}|river`) + 1.9 * strength * bump(o - (peak - 0.5), fall)) * 100) / 100;
+  };
+
+  // Levels: day by day, quotas filled by wave score, and a district moves at most one level a day
+  // whenever the quotas allow it (they always do for this scenario).
+  const levelsByOffset = new Map<number, Map<string, Level>>();
+  for (let o = -3; o <= 5; o++) {
+    const q = DEMO_QUOTAS[o].map((n) => Math.round(n * scale));
+    q[0] = covered.length - q[1] - q[2] - q[3];
+    const prev = levelsByOffset.get(o - 1);
+    const L = new Map<string, Level>();
+    const byScore = (a: string, b: string) => waveScore(b, o) - waveScore(a, o);
+    if (!prev) {
+      [...covered].sort(byScore).forEach((p, i) => L.set(p, (i < q[3] ? 3 : i < q[3] + q[2] ? 2 : i < q[3] + q[2] + q[1] ? 1 : 0) as Level));
+    } else {
+      const left = new Set(covered);
+      for (const lev of [3, 2, 1] as Level[]) {
+        const cand = Array.from(left).sort((a, b) => {
+          const pa = prev.get(a) ?? 0;
+          const pb = prev.get(b) ?? 0;
+          const forced = (pb - 1 >= lev ? 1 : 0) - (pa - 1 >= lev ? 1 : 0); // would otherwise drop two levels
+          const allowed = (pb >= lev - 1 ? 1 : 0) - (pa >= lev - 1 ? 1 : 0); // would otherwise jump two levels
+          return forced || allowed || byScore(a, b);
+        });
+        cand.slice(0, q[lev]).forEach((p) => {
+          L.set(p, lev);
+          left.delete(p);
+        });
+      }
+      left.forEach((p) => L.set(p, 0));
+    }
+    levelsByOffset.set(o, L);
+  }
+
+  const issuedAt = `${today}T06:00:00+06:00`;
+  const makeDay = (o: number): DemoDay => {
+    const date = shiftDay(today, o);
+    const levels = levelsByOffset.get(o)!;
+    // Chance inside the level's band: higher wave score, higher in the band; a little seeded jitter.
+    const prob = new Map<string, number>();
+    for (const lev of [0, 1, 2, 3] as Level[]) {
+      const members = covered.filter((p) => levels.get(p) === lev).sort((a, b) => waveScore(b, o) - waveScore(a, o));
+      const [lo, hi] = LEVELS[lev].band;
+      members.forEach((p, i) => {
+        const frac = members.length > 1 ? 1 - i / (members.length - 1) : 0.5;
+        const v = lo + (hi - lo) * (0.12 + 0.76 * frac) + (seeded(`${p}|${date}|p`) - 0.5) * 0.04;
+        prob.set(p, Math.round(Math.min(hi, Math.max(lo, v)) * 1000) / 1000);
+      });
+    }
+    const counts: [number, number, number, number] = [0, 0, 0, 0];
+    levels.forEach((l) => counts[l]++);
+    const issued = o > 0 ? issuedAt : `${date}T06:00:00+06:00`;
+    const dataThrough = shiftDay(o > 0 ? today : date, -1);
+    const predictions: DistrictPrediction[] = DISTRICTS.map((d) => {
+      if (!SUPPORTED.has(d.pcode)) {
+        return { pcode: d.pcode, name: d.name, division: d.division, target_date: date, status: "unsupported", probability: null, alert_level: null, reason: "not covered by the model", issued_at: issued };
+      }
+      const lev = levels.get(d.pcode)!;
+      const r1 = rain(d.pcode, shiftDay(date, -1));
+      const r3 = r1 + rain(d.pcode, shiftDay(date, -2)) + rain(d.pcode, shiftDay(date, -3));
+      let r7 = r3;
+      for (let k = 4; k <= 7; k++) r7 += rain(d.pcode, shiftDay(date, -k));
+      return {
+        pcode: d.pcode,
+        name: d.name,
+        division: d.division,
+        target_date: date,
+        status: "predicted",
+        probability: prob.get(d.pcode)!,
+        alert_level: lev === 0 ? "none" : lev === 1 ? "watch" : "alert",
+        reason: null,
+        features: { rain_1d: round1(r1), rain_3d: round1(r3), rain_7d: round1(r7), river_vs_30d_mean: riverRatio(d.pcode, shiftDay(date, -1)) },
+        data_through: dataThrough,
+        issued_at: issued,
+      };
+    });
+    return { date, offset: o, levels, prob, predictions, counts };
+  };
+  const days = DEMO_OFFSETS.map(makeDay);
+  return {
+    today,
+    start: days[0].date,
+    end: days[days.length - 1].date,
+    issuedAt,
+    days,
+    byDate: new Map(days.map((d) => [d.date, d])),
+    before: makeDay(-3),
+    rain,
+    riverRatio,
+  };
+}
+
+/** Simulated radar passes: every other day per district, only up to today (no pass exists for a future day). */
+function demoSatellite(s: DemoScenario, date: string): Map<string, SatelliteLatest> {
+  const out = new Map<string, SatelliteLatest>();
+  const future = date > s.today;
+  for (const d of DISTRICTS) {
+    if (RADAR_BLIND.has(d.pcode)) {
+      out.set(d.pcode, { pcode: d.pcode, observable: false, observation: null, days_ago: null });
+      continue;
+    }
+    if (future) {
+      out.set(d.pcode, { pcode: d.pcode, observable: true, observation: null, days_ago: null });
+      continue;
+    }
+    const phase = Math.floor(seeded(`${d.pcode}|pass`) * 2);
+    const epoch = Math.round(Date.parse(`${date}T00:00:00Z`) / 86400000);
+    const ago = (epoch + phase) % 2;
+    const passDay = shiftDay(date, -ago);
+    const dayData = s.byDate.get(passDay) ?? (passDay === s.before.date ? s.before : undefined);
+    const lev = dayData?.levels.get(d.pcode) ?? 0;
+    const r = seeded(`${d.pcode}|${passDay}|sat`);
+    const flooded_share = SUPPORTED.has(d.pcode) ? [0.004 + 0.012 * r, 0.03 + 0.05 * r, 0.11 + 0.12 * r, 0.27 + 0.25 * r][lev] : 0.003 + 0.01 * r;
+    out.set(d.pcode, {
+      pcode: d.pcode,
+      observable: true,
+      observation: { date: passDay, observed_share: 0.62 + 0.35 * seeded(`${d.pcode}|${passDay}|obs`), flooded_share, flooded: flooded_share >= 0.1 },
+      days_ago: ago,
+    });
+  }
+  return out;
+}
+
+/** Simulated rain over the 72 hours from 06:00 of the chosen day. */
+function demoRainForecast(s: DemoScenario, date: string): Map<string, RainForecastRow> {
+  const start = `${date}T06:00:00+06:00`;
+  const end = `${shiftDay(date, 3)}T06:00:00+06:00`;
+  return new Map(
+    DISTRICTS.map((d) => [
+      d.pcode,
+      { district_pcode: d.pcode, fetched_at: s.issuedAt, total_mm: round1(s.rain(d.pcode, date) + s.rain(d.pcode, shiftDay(date, 1)) + s.rain(d.pcode, shiftDay(date, 2))), hours_covered: 72, window_start: start, window_end: end },
+    ])
+  );
+}
+
+type RiverSite = { site_id: string; name: string; river: string; district_pcode: string; location: { coordinates: [number, number] }; verification?: { mean_discharge_m3s?: number } };
+const RIVER_SITES = (sitesJson as { sites: any[] }).sites.filter((x) => x.kind === "river") as RiverSite[];
+
+/** 120 days of simulated daily flow up to the window end for each followed river site (positions are real). */
+function demoStationSeries(s: DemoScenario): { site: RiverSite; series: FlowPoint[] }[] {
+  return RIVER_SITES.map((site) => {
+    const base = (site.verification?.mean_discharge_m3s ?? 1000) * 0.55;
+    const series: FlowPoint[] = [];
+    for (let k = -120; k <= 5; k++) {
+      const date = shiftDay(s.today, k);
+      const ratio = k < -8 ? 0.92 + 0.16 * seeded(`${site.site_id}|${date}|q`) : s.riverRatio(site.district_pcode, date);
+      series.push({ date, value: Math.round(base * ratio), forecast: date > s.today });
+    }
+    return { site, series };
+  });
+}
+
+/** Station as seen on the chosen day: "latest" is that day's value; the outlook is the days after today. */
+function demoStationsAt(all: { site: RiverSite; series: FlowPoint[] }[], date: string, issuedAt: string): Station[] {
+  return all.map(({ site, series }) => {
+    const latest = series.find((p) => p.date === date) ?? null;
+    const window = series.filter((p) => p.date < date && p.date >= shiftDay(date, -30));
+    const usual = window.length >= 20 ? window.reduce((a, p) => a + (p.value as number), 0) / window.length : null;
+    const before = series.find((p) => p.date === shiftDay(date, -3));
+    const change3d = latest && before?.value ? ((latest.value as number) - before.value) / before.value : null;
+    const trend = change3d == null ? null : change3d >= 0.05 ? "rising" : change3d <= -0.05 ? "falling" : "steady";
+    const ratio = latest && usual ? (latest.value as number) / usual : null;
+    const status: FlowStatus = ratio == null ? "unknown" : ratio >= 2 ? "high2" : ratio >= 1.25 ? "high" : ratio >= 0.8 ? "usual" : "low";
+    const forecast = series.filter((p) => p.forecast);
+    const forecastPeak = forecast.length ? forecast.reduce((a, b) => ((b.value as number) > (a.value as number) ? b : a)) : null;
+    return {
+      id: site.site_id,
+      name: site.name,
+      river: site.river ?? null,
+      district_pcode: site.district_pcode ?? null,
+      lng: site.location.coordinates[0],
+      lat: site.location.coordinates[1],
+      series,
+      latest,
+      usual,
+      ratio,
+      status,
+      trend,
+      change3d,
+      forecast,
+      forecastPeak,
+      fetchedAt: issuedAt,
+      source: "Simulated demo series (site positions from Rokkha's river-site list)",
+      sample: false,
+    };
+  });
+}
+
+/** Demo-only facility counts for a district, scaled by its simulated level. Clearly labelled as an estimate. */
+function demoFacilities(pcode: string, lev: Level | null) {
+  const total = 60 + Math.round(160 * seeded(`${pcode}|fac`));
+  const hazard = HISTORY.get(pcode)?.hazard_share_100yr ?? 0.2;
+  const inZone = Math.round(total * Math.min(0.95, hazard));
+  const atRisk = lev == null ? 0 : Math.round(total * [0.02, 0.08, 0.2, 0.38][lev] * (0.8 + 0.4 * seeded(`${pcode}|facr`)));
+  const shelters = 3 + Math.round(12 * seeded(`${pcode}|shel`));
+  return { total, inZone, atRisk, shelters };
+}
+
+/** Find the district (and upazila) under a point from the static boundary files already used by the map. */
+async function demoPlaceAt(lng: number, lat: number): Promise<DemoPlace | null> {
+  const districts = await loadDistricts();
+  const d = districtAtPoint(districts, lng, lat);
+  if (!d?.pcode) return null;
+  const place: DemoPlace = { district: { pcode: d.pcode, name: d.name, division: d.division } };
+  try {
+    const ups = await loadUpazilas(d.pcode);
+    const u = districtAtPoint({ features: ups.features.filter((f) => !(f.properties as any)?.outline) }, lng, lat);
+    if (u?.pcode) {
+      place.upazila = u.name;
+      place.upazila_pcode = u.pcode;
+    }
+  } catch {
+    // Upazila outline missing: the district is enough.
+  }
+  return place;
+}
+
+// ======================================================================================================
+// DEMO SHELTERS AND ROUTES — simulated, no network. Six curated demo spots, authored to read clearly at zoom
+// 13–14 (each checked offline: inside its district, > 150 m from mapped river lines, 6 shelters in 4+
+// directions, one Full, and one "nearest by air but long detour" case so the shortest ROUTE goes elsewhere).
+// Anywhere else, shelters come from a seeded ~5 km grid so the same shelters reappear on nearby clicks.
+// ======================================================================================================
+
+type ShelterType = "cyclone" | "primary" | "high" | "college" | "madrasa" | "killa";
+type ShelterStatus = "open" | "filling" | "almost" | "full";
+/** One authored shelter: bearing (deg) and straight-line km from the spot's anchor, authored route km, and
+ *  route waypoints as [fraction along the straight line, sideways offset in km] (smoothed on screen). */
+interface DemoShelterSpec { b: number; km: number; route: number; en: string; bn: string; type: ShelterType; cap: number; status: ShelterStatus; wp: [number, number][] }
+interface DemoSpot { id: string; en: string; bn: string; anchor: [number, number]; shelters: DemoShelterSpec[] }
+
+const DEMO_SPOTS: DemoSpot[] = [
+  {
+    id: "sylhet", en: "Sylhet", bn: "সিলেট", anchor: [91.869, 24.895],
+    shelters: [
+      { b: 40, km: 1.1, route: 1.4, en: "Uttar Para Multipurpose Cyclone Shelter", bn: "উত্তর পাড়া বহুমুখী আশ্রয়কেন্দ্র", type: "cyclone", cap: 1200, status: "open", wp: [[0.35, 0.12], [0.7, -0.08]] },
+      { b: 240, km: 0.9, route: 2.3, en: "Dakshin Para Govt. Primary School", bn: "দক্ষিণ পাড়া সরকারি প্রাথমিক বিদ্যালয়", type: "primary", cap: 350, status: "open", wp: [[0.3, -0.45], [0.6, -0.7], [0.85, -0.35]] },
+      { b: 110, km: 2.0, route: 2.6, en: "Madhya Para High School", bn: "মধ্য পাড়া উচ্চ বিদ্যালয়", type: "high", cap: 600, status: "filling", wp: [[0.3, 0.2], [0.65, 0.28], [0.85, 0.1]] },
+      { b: 290, km: 3.1, route: 4.0, en: "Purba Para Madrasa", bn: "পূর্ব পাড়া মাদ্রাসা", type: "madrasa", cap: 450, status: "open", wp: [[0.25, -0.3], [0.55, 0.25], [0.8, -0.2]] },
+      { b: 340, km: 4.4, route: 5.9, en: "Bazar Raised Ground (killa)", bn: "বাজার মাটির কিল্লা", type: "killa", cap: 900, status: "almost", wp: [[0.3, 0.5], [0.6, 0.2], [0.8, 0.6]] },
+      { b: 160, km: 6.2, route: 7.8, en: "Paschim Para College Shelter", bn: "পশ্চিম পাড়া কলেজ আশ্রয়কেন্দ্র", type: "college", cap: 1800, status: "full", wp: [[0.3, -0.6], [0.6, -0.3], [0.85, -0.7]] },
+    ],
+  },
+  {
+    id: "sunamganj", en: "Sunamganj", bn: "সুনামগঞ্জ", anchor: [91.395, 25.066],
+    shelters: [
+      { b: 220, km: 1.2, route: 1.6, en: "Haor Para Multipurpose Cyclone Shelter", bn: "হাওর পাড়া বহুমুখী আশ্রয়কেন্দ্র", type: "cyclone", cap: 1500, status: "open", wp: [[0.3, -0.14], [0.65, 0.1], [0.85, -0.05]] },
+      { b: 70, km: 0.9, route: 2.4, en: "Ghat Para Govt. Primary School", bn: "ঘাট পাড়া সরকারি প্রাথমিক বিদ্যালয়", type: "primary", cap: 300, status: "open", wp: [[0.3, 0.5], [0.6, 0.75], [0.85, 0.4]] },
+      { b: 160, km: 2.1, route: 2.8, en: "Notun Haat High School", bn: "নতুন হাট উচ্চ বিদ্যালয়", type: "high", cap: 700, status: "open", wp: [[0.3, -0.25], [0.6, 0.2], [0.85, -0.1]] },
+      { b: 270, km: 3.0, route: 3.9, en: "Beel Dhar Madrasa", bn: "বিল ধার মাদ্রাসা", type: "madrasa", cap: 400, status: "filling", wp: [[0.3, 0.3], [0.6, -0.25], [0.8, 0.2]] },
+      { b: 345, km: 4.5, route: 6.0, en: "Kandi Para Raised Ground (killa)", bn: "কান্দি পাড়া মাটির কিল্লা", type: "killa", cap: 1100, status: "almost", wp: [[0.3, -0.5], [0.6, -0.2], [0.8, -0.55]] },
+      { b: 130, km: 6.1, route: 7.7, en: "Purano Bazar College Shelter", bn: "পুরাতন বাজার কলেজ আশ্রয়কেন্দ্র", type: "college", cap: 2000, status: "full", wp: [[0.3, 0.6], [0.6, 0.3], [0.85, 0.65]] },
+    ],
+  },
+  {
+    id: "kurigram", en: "Kurigram", bn: "কুড়িগ্রাম", anchor: [89.636, 25.805],
+    shelters: [
+      { b: 20, km: 1.0, route: 1.3, en: "Char Para Multipurpose Cyclone Shelter", bn: "চর পাড়া বহুমুখী আশ্রয়কেন্দ্র", type: "cyclone", cap: 1000, status: "open", wp: [[0.35, -0.12], [0.7, 0.1]] },
+      { b: 190, km: 0.85, route: 2.2, en: "Mia Bari Govt. Primary School", bn: "মিয়া বাড়ি সরকারি প্রাথমিক বিদ্যালয়", type: "primary", cap: 250, status: "open", wp: [[0.3, 0.45], [0.6, 0.7], [0.85, 0.35]] },
+      { b: 100, km: 2.0, route: 2.7, en: "Station Road High School", bn: "স্টেশন রোড উচ্চ বিদ্যালয়", type: "high", cap: 650, status: "open", wp: [[0.3, 0.22], [0.6, -0.2], [0.85, 0.15]] },
+      { b: 280, km: 3.2, route: 4.1, en: "Paschim Para Madrasa", bn: "পশ্চিম পাড়া মাদ্রাসা", type: "madrasa", cap: 500, status: "filling", wp: [[0.25, -0.3], [0.55, 0.3], [0.8, -0.25]] },
+      { b: 330, km: 4.3, route: 5.8, en: "Dhar Para Raised Ground (killa)", bn: "ধার পাড়া মাটির কিল্লা", type: "killa", cap: 800, status: "almost", wp: [[0.3, 0.5], [0.6, 0.2], [0.8, 0.55]] },
+      { b: 150, km: 6.2, route: 7.9, en: "Uttar Bazar College Shelter", bn: "উত্তর বাজার কলেজ আশ্রয়কেন্দ্র", type: "college", cap: 1600, status: "full", wp: [[0.3, -0.6], [0.6, -0.3], [0.85, -0.65]] },
+    ],
+  },
+  {
+    id: "sirajganj", en: "Sirajganj", bn: "সিরাজগঞ্জ", anchor: [89.7, 24.453],
+    shelters: [
+      { b: 330, km: 1.1, route: 1.5, en: "Bandh Para Multipurpose Cyclone Shelter", bn: "বাঁধ পাড়া বহুমুখী আশ্রয়কেন্দ্র", type: "cyclone", cap: 1400, status: "open", wp: [[0.3, 0.13], [0.6, -0.1], [0.85, 0.06]] },
+      { b: 150, km: 0.95, route: 2.4, en: "Kalibari Govt. Primary School", bn: "কালীবাড়ি সরকারি প্রাথমিক বিদ্যালয়", type: "primary", cap: 320, status: "open", wp: [[0.3, -0.45], [0.6, -0.7], [0.85, -0.35]] },
+      { b: 60, km: 2.0, route: 2.6, en: "Madhya Para High School", bn: "মধ্য পাড়া উচ্চ বিদ্যালয়", type: "high", cap: 550, status: "filling", wp: [[0.3, 0.2], [0.6, -0.18], [0.85, 0.12]] },
+      { b: 200, km: 3.0, route: 3.9, en: "Dakshin Para Madrasa", bn: "দক্ষিণ পাড়া মাদ্রাসা", type: "madrasa", cap: 420, status: "open", wp: [[0.25, 0.3], [0.55, -0.25], [0.8, 0.2]] },
+      { b: 20, km: 4.4, route: 5.9, en: "Ghat Para Raised Ground (killa)", bn: "ঘাট পাড়া মাটির কিল্লা", type: "killa", cap: 950, status: "almost", wp: [[0.3, -0.5], [0.6, -0.2], [0.8, -0.55]] },
+      { b: 270, km: 6.2, route: 7.8, en: "Purba Para College Shelter", bn: "পূর্ব পাড়া কলেজ আশ্রয়কেন্দ্র", type: "college", cap: 2200, status: "full", wp: [[0.3, 0.6], [0.6, 0.3], [0.85, 0.65]] },
+    ],
+  },
+  {
+    id: "dhaka", en: "Dhaka", bn: "ঢাকা", anchor: [90.412, 23.81],
+    shelters: [
+      { b: 120, km: 1.1, route: 1.5, en: "Notun Para Multipurpose Shelter", bn: "নতুন পাড়া বহুমুখী আশ্রয়কেন্দ্র", type: "cyclone", cap: 2500, status: "open", wp: [[0.3, 0.12], [0.6, -0.1], [0.85, 0.08]] },
+      { b: 300, km: 0.9, route: 2.3, en: "Lake Para Govt. Primary School", bn: "লেক পাড়া সরকারি প্রাথমিক বিদ্যালয়", type: "primary", cap: 400, status: "open", wp: [[0.3, 0.45], [0.6, 0.7], [0.85, 0.35]] },
+      { b: 30, km: 2.0, route: 2.6, en: "Uttar Para High School", bn: "উত্তর পাড়া উচ্চ বিদ্যালয়", type: "high", cap: 800, status: "filling", wp: [[0.3, -0.2], [0.6, 0.18], [0.85, -0.12]] },
+      { b: 210, km: 3.1, route: 4.0, en: "Dakshin Para Madrasa", bn: "দক্ষিণ পাড়া মাদ্রাসা", type: "madrasa", cap: 500, status: "open", wp: [[0.25, 0.3], [0.55, -0.25], [0.8, 0.2]] },
+      { b: 350, km: 4.4, route: 5.8, en: "Bazar Para College Shelter", bn: "বাজার পাড়া কলেজ আশ্রয়কেন্দ্র", type: "college", cap: 1500, status: "almost", wp: [[0.3, 0.5], [0.6, 0.2], [0.8, 0.55]] },
+      { b: 160, km: 6.2, route: 7.8, en: "Purba Para High School", bn: "পূর্ব পাড়া উচ্চ বিদ্যালয়", type: "high", cap: 900, status: "full", wp: [[0.3, -0.6], [0.6, -0.3], [0.85, -0.65]] },
+    ],
+  },
+  {
+    id: "barishal", en: "Barishal", bn: "বরিশাল", anchor: [90.354, 22.701],
+    shelters: [
+      { b: 60, km: 1.2, route: 1.6, en: "Khal Para Multipurpose Cyclone Shelter", bn: "খাল পাড়া বহুমুখী আশ্রয়কেন্দ্র", type: "cyclone", cap: 1300, status: "open", wp: [[0.3, -0.14], [0.6, 0.12], [0.85, -0.06]] },
+      { b: 240, km: 0.9, route: 2.3, en: "Ghat Para Govt. Primary School", bn: "ঘাট পাড়া সরকারি প্রাথমিক বিদ্যালয়", type: "primary", cap: 280, status: "open", wp: [[0.3, -0.45], [0.6, -0.7], [0.85, -0.35]] },
+      { b: 150, km: 2.0, route: 2.7, en: "Madhya Para High School", bn: "মধ্য পাড়া উচ্চ বিদ্যালয়", type: "high", cap: 600, status: "open", wp: [[0.3, 0.2], [0.6, -0.2], [0.85, 0.12]] },
+      { b: 330, km: 3.1, route: 4.0, en: "Uttar Para Madrasa", bn: "উত্তর পাড়া মাদ্রাসা", type: "madrasa", cap: 450, status: "filling", wp: [[0.25, -0.3], [0.55, 0.25], [0.8, -0.2]] },
+      { b: 100, km: 4.4, route: 5.9, en: "Char Para Raised Ground (killa)", bn: "চর পাড়া মাটির কিল্লা", type: "killa", cap: 1000, status: "almost", wp: [[0.3, 0.5], [0.6, 0.2], [0.8, 0.55]] },
+      { b: 210, km: 6.2, route: 7.8, en: "Dakshin Para College Shelter", bn: "দক্ষিণ পাড়া কলেজ আশ্রয়কেন্দ্র", type: "college", cap: 1800, status: "full", wp: [[0.3, 0.6], [0.6, 0.3], [0.85, 0.65]] },
+    ],
+  },
+];
+
+const SHELTER_TYPE: Record<ShelterType, { en: string; bn: string }> = {
+  cyclone: { en: "Multipurpose cyclone shelter", bn: "বহুমুখী ঘূর্ণিঝড় আশ্রয়কেন্দ্র" },
+  primary: { en: "Primary school", bn: "প্রাথমিক বিদ্যালয়" },
+  high: { en: "High school", bn: "উচ্চ বিদ্যালয়" },
+  college: { en: "College", bn: "কলেজ" },
+  madrasa: { en: "Madrasa", bn: "মাদ্রাসা" },
+  killa: { en: "Raised ground (killa)", bn: "মাটির কিল্লা" },
+};
+const SHELTER_STATUS: Record<ShelterStatus, { en: string; bn: string; color: string }> = {
+  open: { en: "Open", bn: "খোলা", color: "#247A5B" },
+  filling: { en: "Filling up", bn: "ভরছে", color: "#C98A0B" },
+  almost: { en: "Almost full", bn: "প্রায় পূর্ণ", color: "#D4561F" },
+  full: { en: "Full", bn: "পূর্ণ", color: "#A8A398" },
+};
+const WALK_KMH = 4.5;
+const walkMinutes = (km: number) => Math.max(1, Math.round((km / WALK_KMH) * 60));
+
+interface Shelter {
+  id: string;
+  en: string;
+  bn: string;
+  type: ShelterType;
+  cap: number;
+  status: ShelterStatus;
+  lng: number;
+  lat: number;
+  /** Straight-line km from the checked point. */
+  air: number;
+  /** Route km from the checked point (what the ranking uses). */
+  routeKm: number;
+  /** Smoothed route line [lng, lat][] from the point to the shelter. */
+  route: [number, number][];
+  /** 1 = shortest route; Full shelters are ranked after all others. */
+  rank: number;
+}
+interface ShelterSet {
+  /** The point this set was computed for (the set is shown only while this point is the active one). */
+  point: PointState;
+  shelters: Shelter[];
+  spot: DemoSpot | null;
+  /** Shortest route among shelters that are not Full. */
+  bestId: string | null;
+  /** Nearest by straight line among shelters that are not Full. */
+  airId: string | null;
+}
+
+/** Point `km` away from (lng, lat) on compass bearing `brg` (great circle). */
+function destPoint(lng: number, lat: number, brg: number, km: number): [number, number] {
+  const r = Math.PI / 180;
+  const d = km / 6371;
+  const t = brg * r;
+  const p1 = lat * r;
+  const p2 = Math.asin(Math.sin(p1) * Math.cos(d) + Math.cos(p1) * Math.sin(d) * Math.cos(t));
+  const l2 = lng * r + Math.atan2(Math.sin(t) * Math.sin(d) * Math.cos(p1), Math.cos(d) - Math.sin(p1) * Math.sin(p2));
+  return [Math.round((l2 / r) * 1e5) / 1e5, Math.round((p2 / r) * 1e5) / 1e5];
+}
+
+/** Curated shelter positions, computed once from bearing + distance. */
+const SPOT_POSITIONS: Map<string, [number, number][]> = new Map(DEMO_SPOTS.map((s) => [s.id, s.shelters.map((h) => destPoint(s.anchor[0], s.anchor[1], h.b, h.km))]));
+
+/** Route from a to b through waypoints [fraction along a→b, sideways km], smoothed (Chaikin, 3 passes). */
+function buildRoute(a: [number, number], b: [number, number], wp: [number, number][]): [number, number][] {
+  const kx = 111.32 * Math.cos((a[1] * Math.PI) / 180);
+  const ky = 110.57;
+  const dx = (b[0] - a[0]) * kx;
+  const dy = (b[1] - a[1]) * ky;
+  const len = Math.hypot(dx, dy) || 1;
+  const nx = dy / len; // unit normal (to the right of travel)
+  const ny = -dx / len;
+  let pts: [number, number][] = [a, ...wp.map(([f, off]) => [a[0] + (dx * f + nx * off) / kx, a[1] + (dy * f + ny * off) / ky] as [number, number]), b];
+  for (let k = 0; k < 3; k++) {
+    const next: [number, number][] = [pts[0]];
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [p, q] = [pts[i], pts[i + 1]];
+      next.push([0.75 * p[0] + 0.25 * q[0], 0.75 * p[1] + 0.25 * q[1]], [0.25 * p[0] + 0.75 * q[0], 0.25 * p[1] + 0.75 * q[1]]);
+    }
+    next.push(pts[pts.length - 1]);
+    pts = next;
+  }
+  return pts;
+}
+
+/** Flat list of river segments from the local river file (major rivers only: a best-effort check). */
+let RIVER_SEGMENTS: [number, number, number, number][] | null = null;
+function riverDistanceKm(lng: number, lat: number): number {
+  if (!RIVER_SEGMENTS) {
+    RIVER_SEGMENTS = [];
+    for (const f of (riversJson as { features: any[] }).features) {
+      const g = f.geometry;
+      const lines: number[][][] = g?.type === "LineString" ? [g.coordinates] : g?.type === "MultiLineString" ? g.coordinates : [];
+      for (const l of lines) for (let i = 1; i < l.length; i++) RIVER_SEGMENTS.push([l[i - 1][0], l[i - 1][1], l[i][0], l[i][1]]);
+    }
+  }
+  const kx = 111.32 * Math.cos((lat * Math.PI) / 180);
+  let best = Infinity;
+  for (const [x1, y1, x2, y2] of RIVER_SEGMENTS) {
+    const ax = (x1 - lng) * kx, ay = (y1 - lat) * 110.57, bx = (x2 - lng) * kx, by = (y2 - lat) * 110.57;
+    const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+    const t = l2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / l2)) : 0;
+    best = Math.min(best, Math.hypot(ax + t * dx, ay + t * dy));
+  }
+  return best;
+}
+
+const PLACE_PARTS: [string, string][] = [
+  ["Uttar Para", "উত্তর পাড়া"], ["Dakshin Para", "দক্ষিণ পাড়া"], ["Purba Para", "পূর্ব পাড়া"], ["Paschim Para", "পশ্চিম পাড়া"], ["Madhya Para", "মধ্য পাড়া"],
+  ["Notun Haat", "নতুন হাট"], ["Char Para", "চর পাড়া"], ["Beel Dhar", "বিল ধার"], ["Ghat Para", "ঘাট পাড়া"], ["Kandi Para", "কান্দি পাড়া"],
+  ["Bazar Para", "বাজার পাড়া"], ["Mia Bari", "মিয়া বাড়ি"], ["Khal Para", "খাল পাড়া"], ["Bandh Para", "বাঁধ পাড়া"], ["Purano Haat", "পুরাতন হাট"],
+];
+const TYPE_SUFFIX: Record<ShelterType, [string, string]> = {
+  cyclone: ["Multipurpose Cyclone Shelter", "বহুমুখী আশ্রয়কেন্দ্র"],
+  primary: ["Govt. Primary School", "সরকারি প্রাথমিক বিদ্যালয়"],
+  high: ["High School", "উচ্চ বিদ্যালয়"],
+  college: ["College Shelter", "কলেজ আশ্রয়কেন্দ্র"],
+  madrasa: ["Madrasa", "মাদ্রাসা"],
+  killa: ["Raised Ground (killa)", "মাটির কিল্লা"],
+};
+const TYPE_ORDER: ShelterType[] = ["cyclone", "primary", "primary", "high", "madrasa", "killa", "college", "cyclone"];
+const GRID = 0.05; // degrees, ~5 km
+const FALLBACK_MAX = 8;
+
+/** Rank: shortest route first among shelters that are not Full; Full ones last (still listed). */
+function rankShelters(list: Omit<Shelter, "rank">[]): Shelter[] {
+  const open = list.filter((s) => s.status !== "full").sort((a, b) => a.routeKm - b.routeKm);
+  const full = list.filter((s) => s.status === "full").sort((a, b) => a.routeKm - b.routeKm);
+  return [...open, ...full].map((s, i) => ({ ...s, rank: i + 1 }));
+}
+
+/** Shelters for a checked point: the curated set within 300 m of a demo anchor, else the seeded grid. */
+function buildShelterSet(pt: PointState, districts: GeoJSON.FeatureCollection | null, districtPcode: string | null): ShelterSet {
+  const P: [number, number] = [pt.lng, pt.lat];
+  const spot = DEMO_SPOTS.find((s) => distanceKm(pt.lng, pt.lat, s.anchor[0], s.anchor[1]) <= 0.3) ?? null;
+  let list: Omit<Shelter, "rank">[];
+  if (spot) {
+    const pos = SPOT_POSITIONS.get(spot.id)!;
+    list = spot.shelters.map((h, i) => {
+      const at = pos[i];
+      const air = distanceKm(pt.lng, pt.lat, at[0], at[1]);
+      // Waypoints are authored for the anchor; scale offsets and route length to the actual point.
+      const k = air / h.km;
+      return { id: `${spot.id}-${i + 1}`, en: h.en, bn: h.bn, type: h.type, cap: h.cap, status: h.status, lng: at[0], lat: at[1], air, routeKm: h.route * k, route: buildRoute(P, at, h.wp.map(([f, off]) => [f, off * k] as [number, number])) };
+    });
+  } else {
+    const cands: (Omit<Shelter, "rank"> & { home: string | null })[] = [];
+    const ci0 = Math.floor((pt.lng - 0.11) / GRID), ci1 = Math.floor((pt.lng + 0.11) / GRID);
+    const cj0 = Math.floor((pt.lat - 0.095) / GRID), cj1 = Math.floor((pt.lat + 0.095) / GRID);
+    for (let ci = ci0; ci <= ci1; ci++) {
+      for (let cj = cj0; cj <= cj1; cj++) {
+        const cell = `${ci}:${cj}`;
+        const count = seeded(`cell|${cell}`) < 0.5 ? 2 : 1;
+        for (let k = 0; k < count; k++) {
+          const key = `${cell}|${k}`;
+          const lng = Math.round((ci + 0.1 + 0.8 * seeded(`${key}|x`)) * GRID * 1e5) / 1e5;
+          const lat = Math.round((cj + 0.1 + 0.8 * seeded(`${key}|y`)) * GRID * 1e5) / 1e5;
+          const air = distanceKm(pt.lng, pt.lat, lng, lat);
+          if (air > 10) continue;
+          const home = districts ? (districtAtPoint(districts, lng, lat)?.pcode ?? null) : "?";
+          if (!home) continue; // not on land in Bangladesh
+          if (riverDistanceKm(lng, lat) < 0.15) continue;
+          const type = TYPE_ORDER[Math.floor(seeded(`${key}|t`) * TYPE_ORDER.length)];
+          const part = PLACE_PARTS[Math.floor(seeded(`${key}|n`) * PLACE_PARTS.length)];
+          const r = seeded(`${key}|s`);
+          const status: ShelterStatus = r < 0.62 ? "open" : r < 0.8 ? "filling" : r < 0.92 ? "almost" : "full";
+          const cap = 200 + Math.round((2300 * seeded(`${key}|c`)) / 50) * 50;
+          const factor = 1.15 + 0.3 * seeded(`${key}|f`);
+          const nWp = seeded(`${key}|w`) < 0.5 ? 2 : 3;
+          const wp: [number, number][] = Array.from({ length: nWp }, (_, i) => {
+            const f = (i + 1) / (nWp + 1) + (seeded(`${key}|wf${i}`) - 0.5) * 0.1;
+            const side = (i % 2 === 0 ? 1 : -1) * (seeded(`${key}|side`) < 0.5 ? 1 : -1);
+            return [f, side * air * (0.05 + 0.1 * seeded(`${key}|wo${i}`))];
+          });
+          cands.push({ id: `grid-${key}`, en: `${part[0]} ${TYPE_SUFFIX[type][0]}`, bn: `${part[1]} ${TYPE_SUFFIX[type][1]}`, type, cap, status, lng, lat, air, routeKm: air * factor, route: buildRoute(P, [lng, lat], wp), home });
+        }
+      }
+    }
+    // Prefer shelters inside the point's own district; fall back to any land if that leaves too few.
+    const same = cands.filter((c) => !districtPcode || c.home === districtPcode || c.home === "?");
+    const pool = same.length >= 3 ? same : cands;
+    list = pool.sort((a, b) => a.routeKm - b.routeKm).slice(0, FALLBACK_MAX);
+  }
+  const shelters = rankShelters(list);
+  const usable = shelters.filter((s) => s.status !== "full");
+  const air = [...usable].sort((a, b) => a.air - b.air)[0];
+  return { point: pt, shelters, spot, bestId: usable[0]?.id ?? null, airId: air?.id ?? null };
+}
+
+/** Inline SVG icons for the HTML map markers (no icon font or sprite needed). */
+const SVG_PERSON = '<svg viewBox="0 0 24 24" width="22" height="22" fill="#fff" aria-hidden="true"><circle cx="12" cy="4.6" r="3"/><path d="M8.4 10.1c0-1.3 1-2.3 2.3-2.3h2.6c1.3 0 2.3 1 2.3 2.3v5.2h-1.8V22h-3.6v-6.7H8.4z"/></svg>';
+const SVG_SHELTER = (px: number) =>
+  `<svg viewBox="0 0 24 24" width="${px}" height="${px}" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 11.5 12 3.5l9.5 8"/><path d="M5 9.8V20h14V9.8"/><path d="M9.6 20v-5.2h4.8V20" fill="#fff"/></svg>`;
+const SVG_WALK = '<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><circle cx="13.5" cy="3.8" r="2"/><path d="M9.8 8.9 7 22h2.1l1.8-8 2.1 2v6h2v-7.5l-2.1-2 .6-3c1.3 1.5 3.1 2.5 5 2.5v-2c-1.7 0-3.1-.9-3.8-2.1l-1-1.6c-.4-.6-1-1-1.7-1-.3 0-.5.1-.8.1L6 7.6V12h2V8.9z"/></svg>';
+const ROUTE_BLUE = "#1A73E8";
+const ROUTE_DARK = "#0B47A1";
+
+/** Animated dash steps for the flowing route line (MapLibre "animate a line" technique). */
+const FLOW_DASH: number[][] = [
+  [0, 4, 3], [0.5, 4, 2.5], [1, 4, 2], [1.5, 4, 1.5], [2, 4, 1], [2.5, 4, 0.5], [3, 4, 0],
+  [0, 0.5, 3, 3.5], [0, 1, 3, 3], [0, 1.5, 3, 2.5], [0, 2, 3, 2], [0, 2.5, 3, 1.5], [0, 3, 3, 1], [0, 3.5, 3, 0.5],
+];
+
+const lerpHex = (a: string, b: string, t: number) => {
+  const pa = [1, 3, 5].map((i) => parseInt(a.slice(i, i + 2), 16));
+  const pb = [1, 3, 5].map((i) => parseInt(b.slice(i, i + 2), 16));
+  return `#${pa.map((v, i) => Math.round(v + (pb[i] - v) * t).toString(16).padStart(2, "0")).join("")}`;
+};
+
 type PlaceSafetyLevel = "loading" | "warning" | "caution" | "safe";
 type PlaceSafetySource = "model" | "satellite" | "history";
 
@@ -133,13 +787,17 @@ function assessPlaceSafety(input: {
   eventsObserved?: number | null;
   eventsFlooded?: number | null;
 }): { level: PlaceSafetyLevel; source: PlaceSafetySource | null } {
-  if (input.forecastCls === "alert" || input.forecastCls === "watch") {
+  // Demo forecast classes: severe / warning → warning; watch → caution; normal → safe.
+  if (input.forecastCls === "severe" || input.forecastCls === "warning") {
     return { level: "warning", source: "model" };
+  }
+  if (input.forecastCls === "watch") {
+    return { level: "caution", source: "model" };
   }
   if (input.observedCls === "flooded" || input.observedCls === "some") {
     return { level: "caution", source: "satellite" };
   }
-  if (input.forecastCls === "low") {
+  if (input.forecastCls === "normal") {
     return { level: "safe", source: "model" };
   }
   if (!input.forecastLoaded || !input.historyLoaded) {
@@ -158,6 +816,28 @@ export const FloodMapExplorer: React.FC<Props> = ({ lang, targetDate, onChangeTa
   const bn = lang === "bn";
   const tr = (en: string, b: string) => (bn ? b : en);
   const n = (v: string | number) => (bn ? toBnNum(String(v)) : String(v));
+  // Demo build: the parent's backend forecast and date setter are not used (changing the parent's date
+  // makes it refetch from the backend). The chosen day lives here.
+  void predictions;
+  void isForecastLoading;
+  void onChangeTargetDate;
+  const today = useMemo(() => dhakaToday(), []);
+  const scenario = useMemo(() => buildScenario(today), [today]);
+  const clampDay = useCallback((d: string) => (d < scenario.start ? scenario.start : d > scenario.end ? scenario.end : d), [scenario]);
+  const [day, setDayRaw] = useState(() => (targetDate >= scenario.start && targetDate <= scenario.end ? targetDate : today));
+  const setDay = useCallback((d: string) => setDayRaw(clampDay(d)), [clampDay]);
+  useEffect(() => {
+    if (targetDate >= scenario.start && targetDate <= scenario.end) setDayRaw(targetDate);
+  }, [targetDate, scenario]);
+  const [playing, setPlaying] = useState(false);
+  useEffect(() => {
+    if (!playing) return;
+    const id = window.setInterval(() => setDayRaw((d) => (d >= scenario.end ? scenario.start : shiftDay(d, 1))), 1500);
+    return () => window.clearInterval(id);
+  }, [playing, scenario]);
+  const dayData = scenario.byDate.get(day) ?? scenario.byDate.get(today)!;
+  const prevDayData = dayData.offset === DEMO_OFFSETS[0] ? scenario.before : scenario.byDate.get(shiftDay(day, -1))!;
+  const levels = dayData.levels;
 
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -166,7 +846,6 @@ export const FloodMapExplorer: React.FC<Props> = ({ lang, targetDate, onChangeTa
   const labelsRef = useRef<{ place: Place; marker: maplibregl.Marker; el: HTMLDivElement }[]>([]);
   const upazilaLabelsRef = useRef<{ place: Place; marker: maplibregl.Marker; el: HTMLDivElement }[]>([]);
   const hoverRef = useRef<{ source: string; id: string } | null>(null);
-  const satCache = useRef(new Map<string, Map<string, SatelliteLatest>>());
 
   const [ready, setReady] = useState(false);
   const [mapError, setMapError] = useState<string | null>(null);
@@ -175,11 +854,16 @@ export const FloodMapExplorer: React.FC<Props> = ({ lang, targetDate, onChangeTa
   const [sel, setSel] = useState<Selection>({});
   const [point, setPoint] = useState<PointState | null>(null);
   const [pointResult, setPointResult] = useState<PointResult | null>(null);
-  const [satellite, setSatellite] = useState<Map<string, SatelliteLatest> | null>(null);
-  const [history, setHistory] = useState<Map<string, HistoryRow> | null>(null);
-  const [rainForecast, setRainForecast] = useState<Map<string, RainForecastRow> | null>(null);
-  const [rainForecastMeta, setRainForecastMeta] = useState<{ start: string | null; end: string | null; fetched: string | null } | null>(null);
-  const [model, setModel] = useState<ModelStatus | null>(null);
+  // Demo shelters for the checked point; shown only while that point is still the active one.
+  const [shelterSet, setShelterSet] = useState<ShelterSet | null>(null);
+  const [selShelter, setSelShelter] = useState<string | null>(null);
+  const [gpsIssue, setGpsIssue] = useState<string | null>(null);
+  const activeShelters = shelterSet && point && shelterSet.point === point ? shelterSet : null;
+  const routeMode = !!activeShelters?.shelters.length;
+  // All simulated per chosen day; history and hazard are the real static record.
+  const satellite = useMemo(() => demoSatellite(scenario, day), [scenario, day]);
+  const history: Map<string, HistoryRow> = HISTORY;
+  const rainForecast = useMemo(() => demoRainForecast(scenario, day), [scenario, day]);
   const [query, setQuery] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   const [activeResult, setActiveResult] = useState(0);
@@ -209,11 +893,11 @@ export const FloodMapExplorer: React.FC<Props> = ({ lang, targetDate, onChangeTa
   const [showFill, setShowFill] = useState(true);
   const [showRivers, setShowRivers] = useState(true);
   const [showStations, setShowStations] = useState(true);
-  const [stations, setStations] = useState<Station[] | null>(null);
-  const [stationError, setStationError] = useState(false);
+  const stationSeries = useMemo(() => demoStationSeries(scenario), [scenario]);
+  const stations: Station[] | null = useMemo(() => demoStationsAt(stationSeries, day, scenario.issuedAt), [stationSeries, day, scenario]);
+  const stationError = false;
   const [selStation, setSelStation] = useState<string | null>(null);
   const stationLabelsRef = useRef<{ st: Station; marker: maplibregl.Marker; el: HTMLDivElement }[]>([]);
-  const sampleParts = useSampleParts();
   // Geography overlays and context data.
   const [showTerrain, setShowTerrain] = useState(false);
   const [showPlaces, setShowPlaces] = useState(true);
@@ -223,8 +907,6 @@ export const FloodMapExplorer: React.FC<Props> = ({ lang, targetDate, onChangeTa
   const [rivers, setRivers] = useState<{ key: string; en: string | null; bn: string | null; rank: number; km: number; bbox: [number, number, number, number] }[] | null>(null);
   const [selRiver, setSelRiver] = useState<string | null>(null);
   const [hqPlaces, setHqPlaces] = useState<HqPlace[] | null>(null);
-  const [exposure, setExposure] = useState<{ pcode: string; data: any } | null>(null);
-  const [nearFacilities, setNearFacilities] = useState<{ name: string; type: string; km: number; id: string }[] | null>(null);
   const [namesReady, setNamesReady] = useState(false);
   const riverLabelsRef = useRef<RiverLabel[]>([]);
   const riverMarkersRef = useRef(new Map<string, { marker: maplibregl.Marker; el: HTMLDivElement; l: RiverLabel }>());
@@ -237,59 +919,47 @@ export const FloodMapExplorer: React.FC<Props> = ({ lang, targetDate, onChangeTa
     return () => mq.removeEventListener("change", update);
   }, []);
 
-  const layer = layerById(layerId);
-  const predictionMap = useMemo(() => new Map(predictions.map((p) => [p.pcode, p])), [predictions]);
+  // The forecast layer, re-drawn with the demo's four levels (the shared layer list has only three).
+  // Colours, legend, tooltips and badges all read the real four-level value from `levels`.
+  const forecastLayer: LayerDef = useMemo(() => {
+    const base = layerById("forecast");
+    const W2 = (en: string, b: string) => ({ en, bn: b });
+    return {
+      ...base,
+      label: W2("Flood forecast (simulated)", "বন্যার পূর্বাভাস (সিমুলেটেড)"),
+      what: W2(
+        "Simulated chance of flooding in the district on the chosen day, from the demo scenario. Not a real forecast.",
+        "বেছে নেওয়া দিনে জেলায় বন্যার সিমুলেটেড সম্ভাবনা, ডেমো দৃশ্যপট থেকে। আসল পূর্বাভাস নয়।"
+      ),
+      source: W2("Demo data: simulated scenario · not an official warning (ffwc.gov.bd)", "ডেমো তথ্য: সিমুলেটেড দৃশ্যপট · সরকারি সতর্কবার্তা নয় (ffwc.gov.bd)"),
+      classes: [
+        ...[3, 2, 1, 0].map((i) => ({ id: LEVELS[i].id, color: LEVELS[i].color, label: W2(LEVELS[i].en, LEVELS[i].bn) })),
+        { id: "unsupported", color: NOT_COVERED_COLOR, label: W2("Not covered", "আওতার বাইরে"), nodata: true },
+      ],
+      value: (pcode, d, b) => {
+        const p = d.predictions.get(pcode);
+        if (!p || p.status === "unsupported" || p.probability == null) return { cls: "unsupported", text: W2("Not covered", "আওতার বাইরে") };
+        const lev = levels.get(pcode) ?? 0;
+        const pctTxt = p.probability > 0.95 ? (b ? ">৯৫%" : ">95 %") : b ? `${toBnNum(String(Math.round(p.probability * 100)))}%` : `${Math.round(p.probability * 100)} %`;
+        return { cls: LEVELS[lev].id, text: W2(`${LEVELS[lev].en} · ${pctTxt}`, `${LEVELS[lev].bn} · ${pctTxt}`) };
+      },
+    };
+  }, [levels]);
+  const getLayer = useCallback((id: LayerId) => (id === "forecast" ? forecastLayer : layerById(id)), [forecastLayer]);
+  const layer = getLayer(layerId);
+  const predictionMap = useMemo(() => new Map(dayData.predictions.map((p) => [p.pcode, p])), [dayData]);
   const data: LayerData = useMemo(
-    () => ({ predictions: predictionMap, forecastLoaded: !isForecastLoading, satellite, history, rainForecast }),
-    [predictionMap, isForecastLoading, satellite, history, rainForecast]
+    () => ({ predictions: predictionMap, forecastLoaded: true, satellite, history, rainForecast }),
+    [predictionMap, satellite, history, rainForecast]
   );
-  const issuedAt = predictions.find((p) => p.issued_at)?.issued_at;
-  const today = dhakaToday();
+  const issuedAt = dayData.predictions.find((p) => p.issued_at)?.issued_at;
   const byPcode = useMemo(() => new Map((index || []).map((p) => [p.pcode, p])), [index]);
   const districtsOf = useCallback((divisionPcode: string) => (index || []).filter((p) => p.level === 2 && p.division_pcode === divisionPcode), [index]);
   const upazilasOf = useCallback((districtPcode: string) => (index || []).filter((p) => p.level === 3 && p.district_pcode === districtPcode), [index]);
 
   // Latest values for map event handlers (they are registered once).
-  const live = useRef({ sel, layer, data, bn, index: byPcode, stations, showStations, selStation, showPlaces, showRivers, exposure });
-  live.current = { sel, layer, data, bn, index: byPcode, stations, showStations, selStation, showPlaces, showRivers, exposure };
-
-  // ---------- data: satellite (per day), history (once), model (once) ----------
-  useEffect(() => {
-    const needSat = layerId === "observed" || !!sel.district || !!point;
-    if (!needSat) return;
-    const cached = satCache.current.get(targetDate);
-    if (cached) return setSatellite(cached);
-    setSatellite(null);
-    let cancelled = false;
-    getLatestSatelliteObservations(targetDate).then((rows) => {
-      const m = new Map(rows.map((r: any) => [r.pcode, r as SatelliteLatest]));
-      satCache.current.set(targetDate, m);
-      if (!cancelled) setSatellite(m);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [layerId, targetDate, sel.district, point]);
-
-  useEffect(() => {
-    if (history) return;
-    getFloodDistricts().then((rows: any[]) => setHistory(new Map(rows.map((r) => [r.pcode, r as HistoryRow]))));
-  }, [history]);
-
-  useEffect(() => {
-    getModelStatus().then(setModel);
-  }, []);
-
-  // Latest rain forecast (all districts, one request), when it is shown or a place is open.
-  useEffect(() => {
-    if (rainForecast || !(layerId === "rainfc" || sel.district || point)) return;
-    getRainForecastSummary(72).then((d: any) => {
-      const rows: RainForecastRow[] = d?.districts || [];
-      setRainForecast(new Map(rows.filter((r) => r.district_pcode).map((r) => [r.district_pcode, r])));
-      const withData = rows.filter((r) => r.total_mm != null);
-      setRainForecastMeta({ start: withData[0]?.window_start ?? null, end: withData[0]?.window_end ?? null, fetched: d?.latest_fetched_at ?? null });
-    });
-  }, [layerId, sel.district, point, rainForecast]);
+  const live = useRef({ sel, layer, data, bn, index: byPcode, stations, showStations, selStation, showPlaces, showRivers });
+  live.current = { sel, layer, data, bn, index: byPcode, stations, showStations, selStation, showPlaces, showRivers };
 
   // Context data: small files, loaded once.
   useEffect(() => {
@@ -507,6 +1177,51 @@ export const FloodMapExplorer: React.FC<Props> = ({ lang, targetDate, onChangeTa
           },
         });
 
+        // Demo shelter routes: the previously chosen route (thin grey dashes), and the chosen one as a bright
+        // line with a white casing and a slowly flowing dash on top. Shelter markers and labels are HTML.
+        map.addSource("shelter-route-prev", { type: "geojson", data: EMPTY_FC });
+        map.addSource("shelter-route", { type: "geojson", data: EMPTY_FC });
+        const round = { "line-cap": "round", "line-join": "round" } as const;
+        map.addLayer({ id: "shelter-route-prev", type: "line", source: "shelter-route-prev", layout: round, paint: { "line-color": "#56645D", "line-width": ["interpolate", ["linear"], ["zoom"], 10, 2, 14, 3.5], "line-dasharray": [1.5, 1.5], "line-opacity": 0, "line-opacity-transition": { duration: 500 } } as any });
+        map.addLayer({ id: "shelter-route-halo", type: "line", source: "shelter-route", layout: round, paint: { "line-color": "#FFFFFF", "line-opacity": 0.9, "line-blur": 1, "line-width": ["interpolate", ["linear"], ["zoom"], 10, 9, 14, 18] } });
+        map.addLayer({ id: "shelter-route-casing", type: "line", source: "shelter-route", layout: round, paint: { "line-color": ROUTE_DARK, "line-width": ["interpolate", ["linear"], ["zoom"], 10, 6, 14, 11.5] } });
+        map.addLayer({ id: "shelter-route-line", type: "line", source: "shelter-route", layout: round, paint: { "line-color": ROUTE_BLUE, "line-width": ["interpolate", ["linear"], ["zoom"], 10, 4, 14, 8] } });
+        map.addLayer({ id: "shelter-route-flow", type: "line", source: "shelter-route", layout: round, paint: { "line-color": "#BFDBFF", "line-opacity": 0.85, "line-width": ["interpolate", ["linear"], ["zoom"], 10, 1.2, 14, 2.4], "line-dasharray": [0, 4, 3] } });
+        // Direction chevrons along the route: an icon-only symbol layer (needs no glyphs), drawn on a canvas here.
+        try {
+          const c = document.createElement("canvas");
+          c.width = c.height = 40;
+          const g = c.getContext("2d");
+          if (g) {
+            g.lineCap = "round";
+            g.lineJoin = "round";
+            g.strokeStyle = "#FFFFFF";
+            g.lineWidth = 6;
+            g.beginPath();
+            g.moveTo(14, 9);
+            g.lineTo(26, 20);
+            g.lineTo(14, 31);
+            g.stroke();
+            map.addImage("rk-route-arrow", g.getImageData(0, 0, 40, 40), { pixelRatio: 2 });
+            map.addLayer({
+              id: "shelter-route-arrows",
+              type: "symbol",
+              source: "shelter-route",
+              layout: {
+                "symbol-placement": "line",
+                "symbol-spacing": ["interpolate", ["linear"], ["zoom"], 11, 50, 15, 90],
+                "icon-image": "rk-route-arrow",
+                "icon-size": ["interpolate", ["linear"], ["zoom"], 10, 0.55, 14, 0.95],
+                "icon-allow-overlap": true,
+                "icon-ignore-placement": true,
+                "icon-rotation-alignment": "map",
+              } as any,
+            });
+          }
+        } catch {
+          // No canvas: the route still reads from the line and the flowing dash.
+        }
+
         // Labels as HTML (Bangla needs the browser's text shaping; map-glyph fonts cannot shape Bengali).
         labelsRef.current = idx
           .filter((p) => p.level === 1 || p.level === 2)
@@ -531,20 +1246,44 @@ export const FloodMapExplorer: React.FC<Props> = ({ lang, targetDate, onChangeTa
   }, []);
 
   // ---------- colour every district for the active layer (feature-state: no data re-upload) ----------
+  // Colours ease from the old to the new value over ~0.5 s when the day or layer changes (instant with
+  // reduced motion). MapLibre does not animate feature-state, so the tween is done here per frame.
+  const shownColors = useRef(new Map<string, string>());
+  const tweenRef = useRef(0);
   useEffect(() => {
     const map = mapRef.current;
     if (!ready || !map || !index) return;
     const focus = sel.district?.pcode;
     const focusDivision = sel.division?.pcode;
+    const moves: { id: string; from: string; to: string }[] = [];
     for (const p of index) {
       if (p.level !== 2) continue;
       const v = layer.value(p.pcode, data, bn);
       const dim = focus ? p.pcode !== focus : focusDivision ? p.division_pcode !== focusDivision : false;
-      map.setFeatureState(
-        { source: "districts", id: p.pcode },
-        showFill ? { color: classColor(layer, v.cls), nodata: isNodata(layer, v.cls), dim } : { color: "#F4F0E6", nodata: false, dim }
-      );
+      const to = showFill ? classColor(layer, v.cls) : "#F4F0E6";
+      map.setFeatureState({ source: "districts", id: p.pcode }, { nodata: showFill ? isNodata(layer, v.cls) : false, dim });
+      moves.push({ id: p.pcode, from: shownColors.current.get(p.pcode) ?? to, to });
     }
+    cancelAnimationFrame(tweenRef.current);
+    const paint = (t: number) => {
+      for (const m of moves) {
+        const c = t >= 1 ? m.to : lerpHex(m.from, m.to, t);
+        shownColors.current.set(m.id, c);
+        map.setFeatureState({ source: "districts", id: m.id }, { color: c });
+      }
+    };
+    if (prefersReducedMotion() || moves.every((m) => m.from === m.to)) {
+      paint(1);
+      return;
+    }
+    const t0 = performance.now();
+    const step = (now: number) => {
+      const k = Math.min(1, (now - t0) / 500);
+      paint(k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2);
+      if (k < 1) tweenRef.current = requestAnimationFrame(step);
+    };
+    tweenRef.current = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(tweenRef.current);
   }, [ready, index, layer, data, bn, sel.district?.pcode, sel.division?.pcode, showFill]);
 
   // ---------- labels: visibility by zoom and selection, then collision culling ----------
@@ -640,24 +1379,26 @@ export const FloodMapExplorer: React.FC<Props> = ({ lang, targetDate, onChangeTa
     };
   }, [ready, updateLabels, sel, bn, showStations, selStation, stations]);
 
-  // ---------- river-flow stations: load once, draw, colour by status ----------
+  // ---------- river-flow stations (simulated series): draw once, re-colour by status for the chosen day ----------
+  const stationsDrawn = useRef(false);
   useEffect(() => {
-    if (!showStations || stations) return;
-    loadStations(today)
-      .then(setStations)
-      .catch(() => setStationError(true));
-  }, [showStations, stations, today]);
+    const map = mapRef.current;
+    if (!ready || !map || !stations || !stationsDrawn.current) return;
+    stations.forEach((st) => map.setFeatureState({ source: "stations", id: st.id }, { color: STATION_STATUS[st.status].color }));
+  }, [ready, stations]);
 
   useEffect(() => {
     const map = mapRef.current;
-    if (!ready || !map || !stations) return;
+    if (!ready || !map || !stationSeries.length) return;
+    const sts = live.current.stations || [];
+    stationsDrawn.current = true;
     (map.getSource("stations") as maplibregl.GeoJSONSource).setData({
       type: "FeatureCollection",
-      features: stations.map((st) => ({ type: "Feature", properties: { id: st.id, name: st.name, river: st.river }, geometry: { type: "Point", coordinates: [st.lng, st.lat] } })),
+      features: sts.map((st) => ({ type: "Feature", properties: { id: st.id, name: st.name, river: st.river }, geometry: { type: "Point", coordinates: [st.lng, st.lat] } })),
     });
-    stations.forEach((st) => map.setFeatureState({ source: "stations", id: st.id }, { color: STATION_STATUS[st.status].color }));
+    sts.forEach((st) => map.setFeatureState({ source: "stations", id: st.id }, { color: STATION_STATUS[st.status].color }));
     stationLabelsRef.current.forEach((l) => l.marker.remove());
-    stationLabelsRef.current = stations.map((st) => {
+    stationLabelsRef.current = sts.map((st) => {
       const el = document.createElement("div");
       el.className = "rk-map-label rk-map-label--station";
       el.setAttribute("aria-hidden", "true");
@@ -665,7 +1406,7 @@ export const FloodMapExplorer: React.FC<Props> = ({ lang, targetDate, onChangeTa
       return { st, el, marker: new maplibregl.Marker({ element: el, anchor: "left", offset: [10, 0] }).setLngLat([st.lng, st.lat]).addTo(map) };
     });
     updateLabels();
-  }, [ready, stations, updateLabels]);
+  }, [ready, stationSeries, updateLabels]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -678,11 +1419,12 @@ export const FloodMapExplorer: React.FC<Props> = ({ lang, targetDate, onChangeTa
     map.setLayoutProperty("facilities", "visibility", vis(showFacilities));
     map.setLayoutProperty("osm", "visibility", vis(basemap === "streets"));
     // With terrain shown, district colours are lighter so the relief reads through them.
-    const k = showTerrain ? 0.55 : 1;
+    // With a shelter route shown, they are lighter still so the route, you and the shelters read first.
+    const k = (showTerrain ? 0.55 : 1) * (routeMode ? 0.3 : 1);
     const hover = ["boolean", ["feature-state", "hover"], false];
     map.setPaintProperty("district-fill", "fill-opacity", ["case", hover, 0.9 * k, ["boolean", ["feature-state", "dim"], false], 0.28 * k, 0.74 * k] as any);
     updateLabels();
-  }, [ready, showRivers, showStations, showTerrain, showPlaces, showFacilities, basemap, updateLabels]);
+  }, [ready, showRivers, showStations, showTerrain, showPlaces, showFacilities, basemap, updateLabels, routeMode]);
 
   // Unnamed river lines: downloaded once, the first time someone zooms in far enough to see them.
   useEffect(() => {
@@ -728,38 +1470,8 @@ export const FloodMapExplorer: React.FC<Props> = ({ lang, targetDate, onChangeTa
     map.setFilter("river-highlight", selRiver ? ["any", ["==", ["get", "en"], selRiver], ["==", ["get", "bn"], selRiver]] : ["==", ["get", "en"], "__none__"]);
   }, [ready, selRiver]);
 
-  // Registered facilities of the selected district and their own flood record (GET /assets/exposure).
-  useEffect(() => {
-    const map = mapRef.current;
-    const code = sel.district?.pcode;
-    if (!ready || !map) return;
-    const source = map.getSource("facilities") as maplibregl.GeoJSONSource;
-    if (!code) {
-      source.setData(EMPTY_FC);
-      return;
-    }
-    let cancelled = false;
-    // Exposure gives each facility's own flags; the facility list gives its location. Joined by ID.
-    Promise.all([getAssetsExposure(code), listDistrictAssets(code).catch(() => [])]).then(([d, list]: [any, any[]]) => {
-      if (cancelled) return;
-      setExposure({ pcode: code, data: d });
-      const where = new Map((list || []).map((a: any) => [a.id, a.location]));
-      const assets: any[] = d?.assets || [];
-      source.setData({
-        type: "FeatureCollection",
-        features: assets
-          .filter((a) => where.get(a.asset_id))
-          .map((a) => ({
-            type: "Feature",
-            properties: { id: a.asset_id, name: a.name, type: a.asset_type, flag: a.flags?.observed_flooding ? "observed" : a.flags?.modelled_hazard_100yr ? "hazard" : "none" },
-            geometry: where.get(a.asset_id),
-          })),
-      });
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [ready, sel.district?.pcode]);
+  // Registered facility points need real locations, which only the backend has: in the demo the facilities
+  // layer stays empty and the district panel shows a clearly labelled demo estimate instead.
 
   const prevStation = useRef<string | null>(null);
   useEffect(() => {
@@ -898,10 +1610,21 @@ export const FloodMapExplorer: React.FC<Props> = ({ lang, targetDate, onChangeTa
       setPointResult({ loading: true, check: null, place: null, failed: false });
       if (map) {
         if (!pointMarkerRef.current) {
+          // "You are here": a person in a blue disc (the route's colour), a soft pulse and a name tag.
           const el = document.createElement("div");
-          el.className = "rk-point-marker";
-          el.innerHTML = '<span class="rk-point-ring"></span><span class="rk-point-dot"></span>';
-          pointMarkerRef.current = new maplibregl.Marker({ element: el });
+          el.className = "rk-person-marker";
+          el.style.cssText = "width:40px;height:40px;z-index:6;pointer-events:none;";
+          const pulse = document.createElement("div");
+          pulse.style.cssText = `position:absolute;inset:-12px;border-radius:9999px;background:${ROUTE_BLUE};opacity:.22;`;
+          if (!prefersReducedMotion()) pulse.animate([{ transform: "scale(.55)", opacity: 0.45 }, { transform: "scale(1.35)", opacity: 0 }], { duration: 2000, iterations: Infinity, easing: "ease-out" });
+          const disc = document.createElement("div");
+          disc.style.cssText = `position:absolute;inset:0;border-radius:9999px;background:${ROUTE_BLUE};border:3px solid #fff;box-shadow:0 3px 10px rgba(11,71,161,.55);display:flex;align-items:center;justify-content:center;`;
+          disc.innerHTML = SVG_PERSON;
+          const tag = document.createElement("div");
+          tag.className = "rk-person-tag";
+          tag.style.cssText = `position:absolute;bottom:calc(100% + 6px);left:50%;transform:translateX(-50%);white-space:nowrap;padding:3px 8px;border-radius:9999px;background:${ROUTE_DARK};color:#fff;font:700 11.5px/1.2 var(--font-inter), var(--font-noto-bengali), sans-serif;box-shadow:0 2px 6px rgba(11,71,161,.4);`;
+          el.append(pulse, disc, tag);
+          pointMarkerRef.current = new maplibregl.Marker({ element: el, anchor: "center" });
         }
         pointMarkerRef.current.setLngLat([pt.lng, pt.lat]).addTo(map);
         // On phones the details sheet covers the lower part: keep the point in the visible part above it.
@@ -914,18 +1637,25 @@ export const FloodMapExplorer: React.FC<Props> = ({ lang, targetDate, onChangeTa
           duration: prefersReducedMotion() ? 0 : 900,
         });
       }
-      const [check, place] = await Promise.all([checkPointFlood(pt.lng, pt.lat), getPlaceName(pt.lng, pt.lat)]);
-      setPointResult({ loading: false, check, place, failed: !check && !place });
-      setNearFacilities(null);
-      if (place?.district) {
-        getNearestAssets(pt.lng, pt.lat, 10000)
-          .then((rs: any[]) =>
-            setNearFacilities(
-              rs.slice(0, 4).map((r) => ({ id: r.asset.id, name: r.asset.name, type: r.asset.asset_type, km: (r.distance_meters ?? r.distance_m ?? 0) / 1000 }))
-            )
-          )
-          .catch(() => setNearFacilities([]));
-      }
+      // Local lookup in the boundary files the map already loaded; the district's real flood record comes
+      // from the static history file. No spot-level (~90 m cell) record in the demo.
+      const place = await demoPlaceAt(pt.lng, pt.lat).catch(() => null);
+      const h = place ? HISTORY.get(place.district.pcode) : undefined;
+      const check: PointFloodCheck | null = place
+        ? {
+            district: { ...place.district, rank: h?.rank, events_observed: h?.events_observed, events_flooded: h?.events_flooded, max_flooded_share: h?.max_flooded_share ?? undefined },
+            cell: null,
+          }
+        : null;
+      setPointResult({ loading: false, check, place, failed: false });
+      // Demo shelters and routes around the exact point (curated near a demo spot, seeded grid elsewhere).
+      const districtsFc = await loadDistricts().catch(() => null);
+      const set = buildShelterSet(pt, districtsFc, place?.district.pcode ?? null);
+      setShelterSet(set);
+      setSelShelter(set.bestId ?? set.shelters[0]?.id ?? null);
+      // Phones: fold the details sheet down so the route is visible first (the sheet still opens on tap).
+      if (set.shelters.length && window.innerWidth < 1024) setSheetOpen(false);
+      if (pt.source === "gps") setGpsIssue(place ? null : "outside");
       // Keep the breadcrumb in step with where the point really is.
       const idx = live.current.index;
       const district = place?.district ? idx.get(place.district.pcode) : undefined;
@@ -940,6 +1670,232 @@ export const FloodMapExplorer: React.FC<Props> = ({ lang, targetDate, onChangeTa
   useEffect(() => {
     if (!point) pointMarkerRef.current?.remove();
   }, [point]);
+
+  useEffect(() => {
+    const tag = pointMarkerRef.current?.getElement().querySelector(".rk-person-tag");
+    if (tag) tag.textContent = bn ? "আপনি এখানে" : "You are here";
+  }, [bn, point]);
+
+  // ---------- demo shelters: route line (draw-in + flowing dash), previous route, camera ----------
+  const routeAnimRef = useRef(0);
+  const prevShelterRef = useRef<{ set: ShelterSet | null; id: string | null }>({ set: null, id: null });
+  const fittedRef = useRef("");
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !map) return;
+    const src = map.getSource("shelter-route") as maplibregl.GeoJSONSource;
+    const prevSrc = map.getSource("shelter-route-prev") as maplibregl.GeoJSONSource;
+    cancelAnimationFrame(routeAnimRef.current);
+    const lineFc = (coords: [number, number][]): GeoJSON.FeatureCollection =>
+      coords.length > 1 ? { type: "FeatureCollection", features: [{ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: coords } }] } : EMPTY_FC;
+    const set = activeShelters;
+    const chosen = set?.shelters.find((x) => x.id === selShelter);
+    // The route shown before this one (same point) stays as a thin grey dashed line.
+    const prev = prevShelterRef.current;
+    const prevShelter = set && prev.set === set && prev.id && prev.id !== selShelter ? set.shelters.find((x) => x.id === prev.id) : undefined;
+    prevSrc.setData(prevShelter ? lineFc(prevShelter.route) : EMPTY_FC);
+    map.setPaintProperty("shelter-route-prev", "line-opacity", 0);
+    if (prevShelter) requestAnimationFrame(() => map.getLayer("shelter-route-prev") && map.setPaintProperty("shelter-route-prev", "line-opacity", 0.75));
+    prevShelterRef.current = { set, id: selShelter };
+    if (!set || !chosen) {
+      src.setData(EMPTY_FC);
+      fittedRef.current = "";
+      return;
+    }
+    // Fit the user and the chosen shelter (not the whole 10 km).
+    const key = `${set.point.lng},${set.point.lat}|${chosen.id}`;
+    if (fittedRef.current !== key) {
+      fittedRef.current = key;
+      // The route plus the shelters close around you (incl. the "closer by air, longer by road" one), not all 10 km.
+      const near = set.shelters.filter((x) => x.air <= Math.max(2.3, chosen.air * 1.2)).map((x) => [x.lng, x.lat] as [number, number]);
+      const xs = [...chosen.route, ...near].map((c) => c[0]);
+      const ys = [...chosen.route, ...near].map((c) => c[1]);
+      const mobile = window.innerWidth < 1024;
+      // The point check's first easeTo leaves a persistent padding (phones: 62 % at the bottom); clear it so
+      // only the padding below applies.
+      map.stop();
+      map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 });
+      map.fitBounds([[Math.min(...xs), Math.min(...ys)], [Math.max(...xs), Math.max(...ys)]], {
+        padding: mobile ? { top: 250, bottom: 170, left: 70, right: 80 } : { top: 170, bottom: 160, left: 340, right: 120 },
+        maxZoom: 15,
+        duration: prefersReducedMotion() ? 0 : 1200,
+        essential: true,
+      });
+    }
+    const coords = chosen.route;
+    if (prefersReducedMotion()) {
+      src.setData(lineFc(coords));
+      map.setPaintProperty("shelter-route-flow", "line-dasharray", [2, 2]);
+      return;
+    }
+    // Draw the line in over ~0.8 s, then let a dash flow slowly along it.
+    const cum = [0];
+    for (let i = 1; i < coords.length; i++) cum.push(cum[i - 1] + Math.hypot(coords[i][0] - coords[i - 1][0], coords[i][1] - coords[i - 1][1]));
+    const total = cum[cum.length - 1] || 1;
+    const partial = (t: number): [number, number][] => {
+      const target = total * t;
+      const out: [number, number][] = [coords[0]];
+      for (let i = 1; i < coords.length; i++) {
+        if (cum[i] <= target) {
+          out.push(coords[i]);
+          continue;
+        }
+        const k = (target - cum[i - 1]) / (cum[i] - cum[i - 1] || 1);
+        out.push([coords[i - 1][0] + (coords[i][0] - coords[i - 1][0]) * k, coords[i - 1][1] + (coords[i][1] - coords[i - 1][1]) * k]);
+        break;
+      }
+      return out;
+    };
+    const t0 = performance.now();
+    let drawn = false;
+    let lastStep = -1;
+    const frame = (now: number) => {
+      const el = now - t0;
+      if (el < 800) {
+        const k = el / 800;
+        src.setData(lineFc(partial(1 - (1 - k) ** 3)));
+      } else {
+        if (!drawn) {
+          drawn = true;
+          src.setData(lineFc(coords));
+        }
+        const step = Math.floor((el - 800) / 90) % FLOW_DASH.length;
+        if (step !== lastStep && map.getLayer("shelter-route-flow")) {
+          lastStep = step;
+          map.setPaintProperty("shelter-route-flow", "line-dasharray", FLOW_DASH[step]);
+        }
+      }
+      routeAnimRef.current = requestAnimationFrame(frame);
+    };
+    routeAnimRef.current = requestAnimationFrame(frame);
+    return () => cancelAnimationFrame(routeAnimRef.current);
+  }, [ready, activeShelters, selShelter]);
+
+  // ---------- demo shelters: shelter pins + labels (HTML, like the other map labels) ----------
+  const shelterMarkersRef = useRef<maplibregl.Marker[]>([]);
+  useEffect(() => {
+    const map = mapRef.current;
+    shelterMarkersRef.current.forEach((m) => m.remove());
+    shelterMarkersRef.current = [];
+    if (!ready || !map || !activeShelters) return;
+    const B = bn;
+    const num = (v: string | number) => (B ? toBnNum(String(v)) : String(v));
+    const kmTxt = (km: number) => `${num(km.toFixed(1))} ${B ? "কিমি" : "km"}`;
+    const minTxt = (km: number) => `${num(walkMinutes(km))} ${B ? "মিনিট" : "min"}`;
+    const font = "var(--font-inter), var(--font-noto-bengali), sans-serif";
+    const chosenId = selShelter;
+    // Chosen shelter last, so it is drawn on top.
+    const ordered = [...activeShelters.shelters].sort((a, b) => (a.id === chosenId ? 1 : 0) - (b.id === chosenId ? 1 : 0) || b.rank - a.rank);
+    for (const sh of ordered) {
+      const chosen = sh.id === chosenId;
+      const full = sh.status === "full";
+      const best = sh.id === activeShelters.bestId;
+      const color = SHELTER_STATUS[sh.status].color;
+      const size = chosen ? 46 : full ? 30 : 36;
+      const name = B ? sh.bn : sh.en;
+      const status = B ? SHELTER_STATUS[sh.status].bn : SHELTER_STATUS[sh.status].en;
+
+      // A map pin (tip on the shelter) with a shelter-house icon, coloured by status, and a rank badge.
+      const el = document.createElement("div");
+      el.className = "rk-shelter-marker";
+      el.setAttribute("role", "button");
+      el.tabIndex = 0;
+      el.setAttribute("aria-label", `${num(sh.rank)}. ${name}, ${kmTxt(sh.routeKm)}, ${status}`);
+      el.title = `${name} · ${status}`;
+      el.style.cssText = `width:${size}px;height:${Math.round(size * 1.21)}px;cursor:pointer;z-index:${chosen ? 5 : full ? 1 : 3};${full ? "opacity:.7;filter:grayscale(.4);" : ""}`;
+      const pin = document.createElement("div");
+      pin.style.cssText = `position:absolute;left:0;top:0;width:${size}px;height:${size}px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:${color};border:${chosen ? 3.5 : 2.5}px solid #fff;box-shadow:${chosen ? `0 0 0 5px ${color}40, ` : ""}0 3px 8px rgba(23,61,50,.45);box-sizing:border-box;`;
+      const icon = document.createElement("div");
+      icon.style.cssText = `position:absolute;left:0;top:0;width:${size}px;height:${size}px;display:flex;align-items:center;justify-content:center;`;
+      icon.innerHTML = SVG_SHELTER(Math.round(size * 0.5));
+      const badge = document.createElement("div");
+      badge.textContent = num(sh.rank);
+      badge.style.cssText = `position:absolute;top:${chosen ? -7 : -6}px;right:${chosen ? -9 : -8}px;min-width:${chosen ? 22 : 19}px;height:${chosen ? 22 : 19}px;padding:0 4px;box-sizing:border-box;border-radius:9999px;background:${best ? ROUTE_DARK : "#173D32"};color:#fff;border:2px solid #fff;display:flex;align-items:center;justify-content:center;font:800 ${chosen ? 12 : 11}px/1 ${font};`;
+      el.append(pin, icon, badge);
+
+      // Label: the chosen shelter gets a card (name, distance, time); the others a small distance tag.
+      const tag = document.createElement("div");
+      tag.className = "rk-shelter-tag";
+      tag.style.cssText = `position:absolute;left:calc(100% + 8px);top:${Math.round(size / 2)}px;transform:translateY(-50%);pointer-events:none;font-family:${font};`;
+      const narrow = map.getContainer().clientWidth < 640;
+      if (chosen && narrow) {
+        // Phones: the route card at the top already names the shelter, so a small blue side tag is enough.
+        tag.textContent = `${best ? (B ? "নিকটতম" : "Nearest") : (B ? "বেছে নেওয়া" : "Chosen")} · ${kmTxt(sh.routeKm)}`;
+        tag.style.cssText += `white-space:nowrap;padding:3px 9px;border-radius:9999px;background:${ROUTE_BLUE};border:2px solid #fff;box-shadow:0 2px 8px rgba(11,71,161,.4);color:#fff;font-weight:800;font-size:12px;line-height:1.25;`;
+      } else if (chosen) {
+        // Above the pin (centred), compact: the route label and the map card carry distance and time too.
+        tag.className = "rk-shelter-tag-top";
+        tag.style.cssText = `position:absolute;left:50%;bottom:calc(100% + 8px);transform:translateX(-50%);pointer-events:none;font-family:${font};`;
+        tag.innerHTML = `<div style="max-width:190px;width:max-content;padding:5px 9px;border-radius:10px;background:#fff;border:2px solid ${ROUTE_BLUE};box-shadow:0 4px 12px rgba(11,71,161,.28);text-align:center;">
+          <div style="font:800 9.5px/1.2 ${font};letter-spacing:.06em;text-transform:uppercase;color:${ROUTE_BLUE};">${best ? (B ? "নিকটতম আশ্রয়কেন্দ্র" : "Nearest shelter") : (B ? "বেছে নেওয়া আশ্রয়কেন্দ্র" : "Chosen shelter")}</div>
+          <div style="margin-top:1px;font:700 12.5px/1.25 ${font};color:#173D32;">${esc(name)}</div>
+        </div>`;
+      } else {
+        tag.textContent = full ? `${B ? "পূর্ণ" : "Full"} · ${kmTxt(sh.routeKm)}` : kmTxt(sh.routeKm);
+        tag.style.cssText += `white-space:nowrap;padding:2px 7px;border-radius:9999px;background:rgba(255,255,255,.96);border:1px solid ${full ? "#C9C5BA" : color};box-shadow:0 1px 4px rgba(23,61,50,.2);color:${full ? "#7A766C" : "#173D32"};font-weight:700;font-size:11px;line-height:1.3;`;
+      }
+      el.appendChild(tag);
+
+      const choose = (ev: Event) => {
+        ev.stopPropagation();
+        setSelShelter(sh.id);
+      };
+      el.addEventListener("click", choose);
+      el.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter" || ev.key === " ") choose(ev);
+      });
+      const marker = new maplibregl.Marker({ element: el, anchor: "bottom" }).setLngLat([sh.lng, sh.lat]).addTo(map);
+      el.setAttribute("aria-label", `${num(sh.rank)}. ${name}, ${kmTxt(sh.routeKm)}, ${status}`); // MapLibre sets a generic label
+      shelterMarkersRef.current.push(marker);
+    }
+    // Labels go on the side of the pin facing the middle of the map, so they are never cut off at an edge.
+    const placeTags = () => {
+      const w = map.getContainer().clientWidth;
+      for (const m of shelterMarkersRef.current) {
+        const x = map.project(m.getLngLat()).x;
+        const top = m.getElement().querySelector<HTMLElement>(".rk-shelter-tag-top");
+        if (top) {
+          // Centred above the pin, but slid inwards near the left or right edge.
+          const shift = x < 110 ? "-18%" : x > w - 110 ? "-82%" : "-50%";
+          top.style.transform = `translateX(${shift})`;
+        }
+        const tag = m.getElement().querySelector<HTMLElement>(".rk-shelter-tag");
+        if (!tag) continue;
+        const right = x > w * 0.62;
+        tag.style.left = right ? "auto" : "calc(100% + 8px)";
+        tag.style.right = right ? "calc(100% + 8px)" : "auto";
+      }
+    };
+    // Walking time on the middle of the chosen route (hidden when it would sit on top of a pin).
+    const chosen = activeShelters.shelters.find((x) => x.id === chosenId);
+    let midMarker: maplibregl.Marker | null = null;
+    const placeMid = () => {
+      if (!midMarker || !chosen) return;
+      const m = map.project(midMarker.getLngLat());
+      const ends = [map.project([chosen.lng, chosen.lat]), map.project([activeShelters.point.lng, activeShelters.point.lat])];
+      const crowded = ends.some((e) => Math.abs(e.x - m.x) < 85 && Math.abs(e.y - m.y) < 48);
+      midMarker.getElement().style.visibility = crowded ? "hidden" : "visible";
+    };
+    if (chosen && chosen.route.length > 1) {
+      const mid = chosen.route[Math.floor(chosen.route.length / 2)];
+      const el = document.createElement("div");
+      el.setAttribute("aria-hidden", "true");
+      el.innerHTML = `${SVG_WALK}<span>${kmTxt(chosen.routeKm)} · ~${minTxt(chosen.routeKm)}</span>`;
+      el.style.cssText = `pointer-events:none;display:flex;align-items:center;gap:4px;white-space:nowrap;padding:4px 10px 4px 8px;border-radius:9999px;background:${ROUTE_BLUE};color:#fff;font:700 12.5px/1.2 ${font};box-shadow:0 2px 8px rgba(11,71,161,.45);border:2px solid #fff;z-index:4;`;
+      midMarker = new maplibregl.Marker({ element: el, anchor: "center" }).setLngLat(mid).addTo(map);
+      shelterMarkersRef.current.push(midMarker);
+    }
+    placeTags();
+    placeMid();
+    map.on("moveend", placeTags);
+    map.on("zoom", placeMid);
+    return () => {
+      map.off("moveend", placeTags);
+      map.off("zoom", placeMid);
+      shelterMarkersRef.current.forEach((m) => m.remove());
+      shelterMarkersRef.current = [];
+    };
+  }, [ready, activeShelters, selShelter, bn]);
 
   // ---------- pointer interaction (registered once) ----------
   useEffect(() => {
@@ -968,6 +1924,11 @@ export const FloodMapExplorer: React.FC<Props> = ({ lang, targetDate, onChangeTa
       if (frame) return;
       frame = requestAnimationFrame(() => {
         frame = 0;
+        if ((e.originalEvent?.target as Element | null)?.closest?.(".rk-shelter-marker")) {
+          setHover(null);
+          popupRef.current?.remove();
+          return;
+        }
         const f = pick(e);
         if (!f) {
           setHover(null);
@@ -994,14 +1955,15 @@ export const FloodMapExplorer: React.FC<Props> = ({ lang, targetDate, onChangeTa
           const st = S?.find((x) => x.id === id);
           const status = st ? STATION_STATUS[st.status] : null;
           popupRef.current!.setHTML(
-            `<strong>${esc(st?.name ?? id)} <span>${B ? "নদী-প্রবাহ স্টেশন" : "River-flow station"}</span></strong><em>${B ? "মডেলের প্রবাহ" : "Modelled flow"}: ${esc(status ? (B ? status.bn : status.en) : "—")}</em>`
+            `<strong>${esc(st?.name ?? id)} <span>${B ? "নদী-প্রবাহ স্টেশন" : "River-flow station"}</span></strong><em>${B ? "সিমুলেটেড প্রবাহ" : "Simulated flow"}: ${esc(status ? (B ? status.bn : status.en) : "—")}</em>`
           );
         } else if (changed) {
           const props = f.properties as any;
           const districtCode = source === "upazilas" ? props.district_pcode : id;
           const value = L.value(districtCode, D, B);
           const title = source === "upazilas" ? `${esc(placeName({ level: 3, pcode: id, name: props.name }, B))} <span>${B ? "উপজেলা" : "Upazila"}</span>` : `${esc(placeName(I.get(id) ?? { level: 2, pcode: id, name: props.name }, B))} <span>${esc(B ? "জেলা" : "District")}</span>`;
-          popupRef.current!.setHTML(`<strong>${title}</strong><em>${esc(B ? L.short.bn : L.short.en)}${source === "upazilas" ? (B ? " (জেলা)" : " (district)") : ""}: ${esc(B ? value.text.bn : value.text.en)}</em>`);
+          const sw = `<i style="display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px;background:${classColor(L, value.cls)};border:1px ${isNodata(L, value.cls) ? "dashed #6F7F73" : "solid rgba(0,0,0,.15)"}"></i>`;
+          popupRef.current!.setHTML(`<strong>${title}</strong><em>${sw}${esc(B ? L.short.bn : L.short.en)}${source === "upazilas" ? (B ? " (জেলা)" : " (district)") : ""}: ${esc(B ? value.text.bn : value.text.en)}</em>`);
         }
         popupRef.current!.setLngLat(e.lngLat).addTo(map);
       });
@@ -1011,6 +1973,8 @@ export const FloodMapExplorer: React.FC<Props> = ({ lang, targetDate, onChangeTa
       popupRef.current?.remove();
     };
     const onClick = (e: maplibregl.MapMouseEvent) => {
+      // Shelter markers handle their own clicks (select that shelter); never treat them as a map click.
+      if ((e.originalEvent?.target as Element | null)?.closest?.(".rk-shelter-marker")) return;
       const f = pick(e);
       const { sel: s, index: I, bn: B } = live.current;
       if (pickingRef.current && f) {
@@ -1102,9 +2066,18 @@ export const FloodMapExplorer: React.FC<Props> = ({ lang, targetDate, onChangeTa
       checkPoint({ lng, lat, source: "gps" }, true);
     } catch (e) {
       setNotice((e as Error).message);
+      setGpsIssue((e as Error).message || "unavailable");
     } finally {
       setLocating(false);
     }
+  };
+
+  /** A demo chip: check the curated spot's anchor, which runs the whole Point Check + shelter flow. */
+  const tryDemoSpot = (spot: DemoSpot) => {
+    setPicking(false);
+    setGpsIssue(null);
+    setNotice(null);
+    checkPoint({ lng: spot.anchor[0], lat: spot.anchor[1], source: "demo" }, true);
   };
 
   const submitCoords = (e: React.FormEvent) => {
@@ -1132,30 +2105,54 @@ export const FloodMapExplorer: React.FC<Props> = ({ lang, targetDate, onChangeTa
   }, [index, layer, data, bn, sel.division]);
   const formatIssued = (iso?: string) =>
     iso ? n(new Date(iso).toLocaleString(bn ? "bn-BD" : "en-GB", { timeZone: "Asia/Dhaka", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })) : null;
-  const dateLabel = n(new Date(`${targetDate}T00:00:00Z`).toLocaleDateString(bn ? "bn-BD" : "en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }));
+  const dateLabel = n(new Date(`${day}T00:00:00Z`).toLocaleDateString(bn ? "bn-BD" : "en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }));
+  const shortDay = (iso: string) => n(new Date(`${iso}T00:00:00Z`).toLocaleDateString(bn ? "bn-BD" : "en-GB", { day: "numeric", month: "short", timeZone: "UTC" }));
+  const offsetLabel = (o: number) => (o === 0 ? tr("Today", "আজ") : o > 0 ? `+${n(o)}` : `−${n(-o)}`);
+  const levelName = (lev: Level) => (bn ? LEVELS[lev].bn : LEVELS[lev].en);
+  const districtName = (pcode: string) => {
+    const p = byPcode.get(pcode);
+    if (p) return placeName(p, bn);
+    const d = DISTRICTS.find((x) => x.pcode === pcode);
+    return d ? placeName({ level: 2, pcode, name: d.name }, bn) : pcode;
+  };
+  /** "District, Division" in the current language (the demo's place name for a checked point). */
+  const pointLabel = (place: DemoPlace | null | undefined) =>
+    place ? `${placeName({ level: 2, pcode: place.district.pcode, name: place.district.name }, bn)}, ${placeName({ level: 1, pcode: "", name: place.district.division }, bn)}` : null;
+  const chanceText = (p: number | undefined) => (p == null ? "—" : p > 0.95 ? tr(">95%", ">৯৫%") : `${n(Math.round(p * 100))}%`);
+  /** Level name always written out next to its colour, never colour alone. */
+  const levelBadge = (lev: Level, extra = "") => (
+    <span className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-bold ${extra}`} style={{ background: LEVELS[lev].color, color: LEVELS[lev].on }}>
+      {levelName(lev)}
+    </span>
+  );
+  const isForecastDay = day > today;
+  const demoBadge = (dense = false) => (
+    <span className={`inline-flex items-center gap-1.5 rounded-full border border-[#8B1A2E]/30 bg-[#FFF7E6] font-semibold text-[#7A1426] ${dense ? "px-2 py-0.5 text-[11px]" : "px-2.5 py-1 text-[12px]"}`}>
+      <Info className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+      {tr("Demo data: simulated scenario, not a real forecast", "ডেমো তথ্য: সিমুলেটেড দৃশ্যপট, আসল পূর্বাভাস নয়")}
+    </span>
+  );
 
+  // In the demo, forecast / observed / input data are simulated; history and hazard are real static records.
+  const DEMO_KIND: Partial<Record<keyof typeof KIND_LABEL, { en: string; bn: string }>> = {
+    forecast: { en: "Simulated forecast", bn: "সিমুলেটেড পূর্বাভাস" },
+    observed: { en: "Simulated satellite", bn: "সিমুলেটেড স্যাটেলাইট" },
+    "model-input": { en: "Simulated input", bn: "সিমুলেটেড ইনপুট" },
+  };
   const kindBadge = (kind: keyof typeof KIND_LABEL) => (
     <span
       className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold font-mono uppercase tracking-wide ${kind === "forecast" ? "bg-rk-warning-soft text-rk-warning" : kind === "observed" ? "bg-rk-info-soft text-rk-info" : kind === "historical" || kind === "modelled" ? "bg-rk-secondary text-rk-clay-text" : "bg-rk-brand-soft text-rk-brand-strong"
         }`}
     >
-      {bn ? KIND_LABEL[kind].bn : KIND_LABEL[kind].en}
+      {bn ? (DEMO_KIND[kind] ?? KIND_LABEL[kind]).bn : (DEMO_KIND[kind] ?? KIND_LABEL[kind]).en}
     </span>
   );
 
-  // Data status, only with meanings that are really implemented: the server's daily data, the saved sample
-  // (backend unreachable), a fixed historical/model record, or nothing for this day.
-  const PART: Record<string, DataPart> = { forecast: "predictions", rain: "predictions", river: "predictions", observed: "satellite", history: "history", hazard: "history" };
+  // Data status in the demo: simulated, a fixed real record, or (satellite, future day) no pass yet.
   const statusOf = (L: typeof layer): { en: string; bn: string; tone: string } => {
-    if (sampleParts.includes(PART[L.id])) return { en: "Saved sample", bn: "সংরক্ষিত নমুনা", tone: "bg-rk-warning-soft text-rk-warning" };
-    if (L.latest) {
-      if (rainForecast && !rainForecastMeta?.start) return { en: "Not available yet", bn: "এখনো নেই", tone: "bg-rk-danger-soft text-rk-danger" };
-      return { en: "Daily update", bn: "দৈনিক হালনাগাদ", tone: "bg-rk-success-soft text-rk-success" };
-    }
-    if (!L.dateDependent) return { en: "Fixed record", bn: "স্থায়ী রেকর্ড", tone: "bg-rk-secondary text-rk-clay-text" };
-    if (L.needs === "predictions" && !isForecastLoading && predictions.length === 0) return { en: "Not available for this day", bn: "এই দিনের জন্য নেই", tone: "bg-rk-danger-soft text-rk-danger" };
-    if (L.needs === "rainforecast" && rainForecast && !rainForecastMeta?.start) return { en: "Not available yet", bn: "এখনো নেই", tone: "bg-rk-danger-soft text-rk-danger" };
-    return { en: "Daily update", bn: "দৈনিক হালনাগাদ", tone: "bg-rk-success-soft text-rk-success" };
+    if (L.id === "history" || L.id === "hazard") return { en: "Fixed record", bn: "স্থায়ী রেকর্ড", tone: "bg-rk-secondary text-rk-clay-text" };
+    if (L.id === "observed" && isForecastDay) return { en: "No pass yet for this day", bn: "এই দিনের ছবি এখনো নেই", tone: "bg-rk-secondary text-rk-muted" };
+    return { en: "Simulated (demo)", bn: "সিমুলেটেড (ডেমো)", tone: "bg-rk-warning-soft text-rk-warning" };
   };
   const statusBadge = (L: typeof layer) => {
     const st = statusOf(L);
@@ -1183,8 +2180,8 @@ export const FloodMapExplorer: React.FC<Props> = ({ lang, targetDate, onChangeTa
       ? (pointResult.place?.district?.pcode ?? pointResult.check?.district?.pcode)
       : null;
     const districtCode = activePointCode || sel.district?.pcode;
-    const locationName = point && pointResult?.place?.label
-      ? pointResult.place.label
+    const locationName = point && pointResult?.place
+      ? pointLabel(pointResult.place)
       : sel.district
         ? placeName(sel.district, bn)
         : null;
@@ -1195,144 +2192,50 @@ export const FloodMapExplorer: React.FC<Props> = ({ lang, targetDate, onChangeTa
           <Loader2 className="w-5 h-5 shrink-0 text-rk-brand animate-spin" aria-hidden="true" />
           <div className="min-w-0">
             <p className="text-[13px] font-bold text-rk-forest">{tr("Checking this spot…", "যাচাই হচ্ছে…")}</p>
-            <p className="text-[11px] text-rk-muted truncate">{tr("Analysing flood signals…", "বন্যা সংকেত যাচাই করা হচ্ছে…")}</p>
-          </div>
-        </div>
-      );
-    }
-
-    if (point && pointResult?.failed) {
-      return (
-        <div className="flex items-start gap-2.5 rounded-xl bg-red-50 border border-red-200 p-3">
-          <AlertTriangle className="w-5 h-5 shrink-0 text-red-600 mt-0.5" aria-hidden="true" />
-          <div className="flex-1 min-w-0">
-            <p className="text-[14px] font-bold text-red-700">{tr("Check failed", "যাচাই ব্যর্থ")}</p>
-            <p className="text-[12px] text-red-600 mt-0.5">{tr("Could not reach the server. Try again.", "সার্ভারে পৌঁছানো যায়নি। আবার চেষ্টা করুন।")}</p>
           </div>
         </div>
       );
     }
 
     if (districtCode) {
-      const forecast = layerById("forecast").value(districtCode, data, bn);
-      const observed = layerById("observed").value(districtCode, data, bn);
-      const hist = data.history?.get(districtCode);
-      const pred = predictionMap.get(districtCode);
-      const safety = assessPlaceSafety({
-        forecastLoaded: data.forecastLoaded,
-        historyLoaded: !!data.history,
-        forecastCls: forecast?.cls,
-        observedCls: observed?.cls,
-        eventsObserved: hist?.events_observed,
-        eventsFlooded: hist?.events_flooded,
-      });
-      const chance =
-        pred?.probability == null
-          ? null
-          : pred.probability > 0.95
-            ? tr(">95%", ">৯৫%")
-            : pred.probability < 0.01
-              ? tr("<1%", "<১%")
-              : `${n(Math.round(pred.probability * 100))}%`;
-      const histLine =
-        hist && hist.events_observed > 0
-          ? tr(
-              `Flooded in ${hist.events_flooded} of ${hist.events_observed} recorded events (2016–2024).`,
-              `${n(hist.events_observed)}টি রেকর্ডেড ঘটনার ${n(hist.events_flooded)}টিতে প্লাবিত (২০১৬–২০২৪)।`
-            )
-          : null;
-
-      if (safety.level === "loading") {
+      const lev = levels.get(districtCode);
+      const prob = dayData.prob.get(districtCode);
+      if (lev == null) {
         return (
-          <div className="flex items-center gap-2.5 rounded-xl bg-rk-secondary p-3">
-            <Loader2 className="w-5 h-5 shrink-0 text-rk-brand animate-spin" aria-hidden="true" />
-            <div className="min-w-0">
-              <p className="text-[13px] font-bold text-rk-forest">{tr("Checking flood risk…", "বন্যার ঝুঁকি যাচাই হচ্ছে…")}</p>
-              <p className="text-[11px] text-rk-muted truncate">{locationName || tr("Loading model and history", "মডেল ও ইতিহাস লোড হচ্ছে")}</p>
-            </div>
+          <div className="rounded-xl bg-rk-secondary/80 p-3">
+            <p className="text-[14px] font-bold text-rk-forest">{tr("Not covered by the simulated forecast", "সিমুলেটেড পূর্বাভাসের আওতার বাইরে")}</p>
+            <p className="text-[12px] text-rk-muted mt-0.5 leading-snug">{tr("This district is outside the forecast model's coverage. No signal is not the same as no risk.", "এই জেলা পূর্বাভাস মডেলের আওতার বাইরে। সংকেত নেই মানে ঝুঁকি নেই, তা নয়।")}</p>
+            {locationName && (
+              <p className="mt-2 text-[11px] font-medium text-rk-muted flex items-center gap-1 truncate">
+                <MapPin className="w-3 h-3 shrink-0" aria-hidden="true" /> {locationName}
+              </p>
+            )}
           </div>
         );
       }
-
-      if (safety.level === "warning") {
-        return (
-          <div className="rounded-xl bg-red-50/95 border border-red-200 p-3">
-            <div className="flex items-start gap-2.5">
-              <AlertTriangle className="w-5 h-5 shrink-0 text-red-600 mt-0.5" aria-hidden="true" />
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center justify-between gap-1">
-                  <p className="text-[14px] font-bold text-red-700">{tr("Flood risk warning", "বন্যার ঝুঁকির সতর্কতা")}</p>
-                  <span className="shrink-0 rounded-full bg-red-100 px-2 py-0.5 text-[10px] font-bold text-red-800 uppercase tracking-wide">
-                    {tr("High Risk", "উচ্চ ঝুঁকি")}
-                  </span>
-                </div>
-                <p className="text-[12px] text-red-600 mt-1 leading-snug">
-                  {chance
-                    ? tr(`Model flood chance ${chance}. Be prepared and follow local official advice.`, `মডেলের বন্যার সম্ভাবনা ${chance}। প্রস্তুত থাকুন ও সরকারি নির্দেশনা মানুন।`)
-                    : tr("Flood warning active. Be prepared and follow local official advice.", "বন্যার সতর্কতা চলছে। প্রস্তুত থাকুন ও সরকারি নির্দেশনা মানুন।")}
-                </p>
-                {locationName && (
-                  <p className="mt-2 text-[11px] font-medium text-red-800/80 flex items-center gap-1 truncate">
-                    <MapPin className="w-3 h-3 shrink-0" aria-hidden="true" /> {locationName}
-                  </p>
-                )}
-              </div>
-            </div>
-          </div>
-        );
-      }
-
-      if (safety.level === "caution") {
-        const fromHistory = safety.source === "history";
-        return (
-          <div className="rounded-xl bg-amber-50/95 border border-amber-200 p-3">
-            <div className="flex items-start gap-2.5">
-              <AlertTriangle className="w-5 h-5 shrink-0 text-amber-600 mt-0.5" aria-hidden="true" />
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center justify-between gap-1">
-                  <p className="text-[14px] font-bold text-amber-800">
-                    {fromHistory
-                      ? tr("Elevated flood risk", "উচ্চ বন্যার ঝুঁকি")
-                      : tr("Caution — flood water nearby", "সতর্ক থাকুন — কাছে বন্যার পানি")}
-                  </p>
-                  <span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800 uppercase tracking-wide">
-                    {tr("Caution", "সতর্কতা")}
-                  </span>
-                </div>
-                <p className="text-[12px] text-amber-700 mt-1 leading-snug">
-                  {fromHistory
-                    ? histLine || tr("This district has flooded often in past events. Stay prepared.", "এই জেলা অতীতে বারবার প্লাবিত হয়েছে। প্রস্তুত থাকুন।")
-                    : tr("Satellite detected flood water in this area recently.", "এই এলাকায় সম্প্রতি স্যাটেলাইটে বন্যার পানি দেখা গেছে।")}
-                </p>
-                {locationName && (
-                  <p className="mt-2 text-[11px] font-medium text-amber-900/80 flex items-center gap-1 truncate">
-                    <MapPin className="w-3 h-3 shrink-0" aria-hidden="true" /> {locationName}
-                  </p>
-                )}
-              </div>
-            </div>
-          </div>
-        );
-      }
-
+      const L = LEVELS[lev];
+      const title = [tr("No flood signal", "বন্যার সংকেত নেই"), tr("Flood watch", "বন্যা নজরদারি"), tr("Flood warning", "বন্যা সতর্কতা"), tr("Severe flood warning", "চরম বন্যা সতর্কতা")][lev];
+      const advice = [
+        tr("No high flood risk signal in the simulation for this day.", "এই দিনের সিমুলেশনে উচ্চ বন্যার ঝুঁকির সংকেত নেই।"),
+        tr("Get prepared and keep watching the water.", "প্রস্তুতি নিন ও পানির দিকে নজর রাখুন।"),
+        tr("Be ready to move. Follow local official advice.", "সরে যাওয়ার প্রস্তুতি নিন। স্থানীয় সরকারি নির্দেশনা মানুন।"),
+        tr("Move to safety if told to. Follow local official advice.", "নির্দেশ পেলে নিরাপদ স্থানে যান। স্থানীয় সরকারি নির্দেশনা মানুন।"),
+      ][lev];
+      const Icon = lev >= 2 ? AlertTriangle : lev === 1 ? ShieldAlert : CheckCircle2;
       return (
-        <div className="rounded-xl bg-emerald-50/95 border border-emerald-200 p-3">
+        <div className="rounded-xl border p-3 transition-colors duration-500 motion-reduce:transition-none" style={{ background: L.soft, borderColor: L.color }}>
           <div className="flex items-start gap-2.5">
-            <CheckCircle2 className="w-5 h-5 shrink-0 text-emerald-600 mt-0.5" aria-hidden="true" />
+            <Icon className="w-5 h-5 shrink-0 mt-0.5" style={{ color: L.color }} aria-hidden="true" />
             <div className="flex-1 min-w-0">
               <div className="flex items-center justify-between gap-1">
-                <p className="text-[14px] font-bold text-emerald-800">{tr("You appear to be safe", "আপনি নিরাপদ বলে মনে হচ্ছে")}</p>
-                <span className="shrink-0 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800 uppercase tracking-wide">
-                  {tr("Low risk", "কম ঝুঁকি")}
-                </span>
+                <p className="text-[14px] font-bold" style={{ color: L.ink }}>{title}</p>
+                {levelBadge(lev)}
               </div>
-              <p className="text-[12px] text-emerald-700 mt-1 leading-snug">
-                {chance
-                  ? tr(`Model flood chance ${chance}. No high flood risk signal right now.`, `মডেলের বন্যার সম্ভাবনা ${chance}। এখন উচ্চ বন্যার ঝুঁকির সংকেত নেই।`)
-                  : tr("No high flood risk signal right now.", "এখন উচ্চ বন্যার ঝুঁকির সংকেত নেই।")}
+              <p className="text-[12px] mt-1 leading-snug" style={{ color: L.ink }}>
+                {tr(`Simulated flood chance ${chanceText(prob)} on ${dateLabel}.`, `${dateLabel}: সিমুলেটেড বন্যার সম্ভাবনা ${chanceText(prob)}।`)} {advice}
               </p>
               {locationName && (
-                <p className="mt-2 text-[11px] font-medium text-emerald-900/80 flex items-center gap-1 truncate">
+                <p className="mt-2 text-[11px] font-medium flex items-center gap-1 truncate" style={{ color: L.ink }}>
                   <MapPin className="w-3 h-3 shrink-0" aria-hidden="true" /> {locationName}
                 </p>
               )}
@@ -1372,7 +2275,7 @@ export const FloodMapExplorer: React.FC<Props> = ({ lang, targetDate, onChangeTa
     { title: { en: "Background", bn: "পটভূমি" }, ids: ["history", "hazard"] },
   ];
 const factRow = (id: LayerId, pcode: string) => {
-  const L = layerById(id);
+  const L = getLayer(id);
   const v = L.value(pcode, data, bn);
   return (
     <button
@@ -1393,17 +2296,72 @@ const factRow = (id: LayerId, pcode: string) => {
 };
 const DistrictFacts = ({ pcode }: { pcode: string }) => {
   const p = predictionMap.get(pcode);
+  const lev = levels.get(pcode);
+  const was = prevDayData.levels.get(pcode);
+  const dName = districtName(pcode);
   return (
     <div className="space-y-2.5">
+      {lev != null ? (
+        <div className="rounded-xl border-2 bg-rk-surface p-3 transition-colors duration-500 motion-reduce:transition-none" style={{ borderColor: LEVELS[lev].color, background: LEVELS[lev].soft }}>
+          <div className="flex items-center justify-between gap-2">
+            <p className="font-mono text-[11px] uppercase tracking-wider" style={{ color: LEVELS[lev].ink }}>{tr("Simulated flood level", "সিমুলেটেড বন্যার স্তর")} · {shortDay(day)}</p>
+            {levelBadge(lev)}
+          </div>
+          <p className="mt-1 text-[22px] font-extrabold leading-tight" style={{ color: LEVELS[lev].ink }}>
+            {levelName(lev)} <span className="text-[15px] font-bold">· {chanceText(p?.probability ?? undefined)}</span>
+          </p>
+          {was != null && (
+            <p className="mt-0.5 flex items-center gap-1 text-[12px]" style={{ color: LEVELS[lev].ink }}>
+              {lev > was ? <TrendingUp className="w-3.5 h-3.5" aria-hidden="true" /> : lev < was ? <TrendingDown className="w-3.5 h-3.5" aria-hidden="true" /> : <Minus className="w-3.5 h-3.5" aria-hidden="true" />}
+              {lev === was
+                ? tr(`Same level as the day before (${levelName(was)})`, `আগের দিনের মতোই (${levelName(was)})`)
+                : tr(`${lev > was ? "Up" : "Down"} from ${levelName(was)} the day before`, `আগের দিনের ${levelName(was)} থেকে ${lev > was ? "বেড়েছে" : "কমেছে"}`)}
+            </p>
+          )}
+          {/* This district across the demo window: one cell per day, level written in the tooltip and for screen readers. */}
+          <ol className="mt-2 grid grid-cols-8 gap-1" aria-label={tr(`${dName}: level for each day`, `${dName}: প্রতিদিনের স্তর`)}>
+            {scenario.days.map((d) => {
+              const l = d.levels.get(pcode) ?? 0;
+              return (
+                <li key={d.date}>
+                  <button
+                    type="button"
+                    onClick={() => setDay(d.date)}
+                    title={`${shortDay(d.date)} · ${levelName(l)}`}
+                    className={`w-full rounded-md py-1 text-[10px] font-bold leading-none ${d.date === day ? "ring-2 ring-rk-forest ring-offset-1" : ""}`}
+                    style={{ background: LEVELS[l].color, color: LEVELS[l].on }}
+                  >
+                    {offsetLabel(d.offset)}
+                    <span className="sr-only"> {levelName(l)}</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
+        </div>
+      ) : (
+        <p className="rounded-xl bg-rk-secondary px-3 py-2 text-[13px] text-rk-ink">{tr("Not covered by the simulated forecast.", "সিমুলেটেড পূর্বাভাসের আওতার বাইরে।")}</p>
+      )}
+      <button
+        type="button"
+        onClick={() => onOpenDistrictReport(pcode, DISTRICTS.find((d) => d.pcode === pcode)?.name ?? dName)}
+        className="h-10 w-full rounded-xl bg-rk-brand px-3 text-[14px] font-semibold text-white inline-flex items-center justify-center gap-2 hover:bg-rk-brand-strong"
+      >
+        <FileText className="w-4 h-4" aria-hidden="true" /> {tr("Open district report", "জেলার প্রতিবেদন খুলুন")}
+      </button>
       {FACT_GROUPS.map((g) => (
         <div key={g.title.en}>
           <h4 className="mb-1 font-mono text-[11px] uppercase tracking-wider text-rk-muted">{bn ? g.title.bn : g.title.en}</h4>
           <div className="divide-y divide-rk-line rounded-xl border border-rk-line bg-rk-surface overflow-hidden">{g.ids.map((id) => factRow(id, pcode))}</div>
         </div>
       ))}
+      <div>
+        <h4 className="mb-1 font-mono text-[11px] uppercase tracking-wider text-rk-muted">{tr("Facilities (demo estimate)", "স্থাপনা (ডেমো অনুমান)")}</h4>
+        <div className="rounded-xl border border-rk-line bg-rk-surface px-3 py-2 text-[14px] text-rk-ink">{exposureBlock(pcode)}</div>
+      </div>
       {p?.data_through && p.status === "predicted" && (
         <p className="font-mono text-xs text-rk-muted">
-          {tr("Forecast for", "পূর্বাভাস")} {formatDay(p.target_date, bn ? "bn" : "en")} · {tr("data through", "তথ্য পর্যন্ত")} {p.data_through ? formatDay(p.data_through, bn ? "bn" : "en") : "—"}
+          {tr("Simulated forecast for", "সিমুলেটেড পূর্বাভাস")} {formatDay(p.target_date, bn ? "bn" : "en")} · {tr("inputs through", "তথ্য পর্যন্ত")} {p.data_through ? formatDay(p.data_through, bn ? "bn" : "en") : "—"}
           {p.issued_at ? ` · ${tr("issued", "তৈরি")} ${formatIssued(p.issued_at)}` : ""}
         </p>
       )}
@@ -1468,28 +2426,15 @@ const terrainBlock = (code: string | undefined, label: string) => {
   );
 };
 const exposureBlock = (pcode: string) => {
-  const ex = exposure && exposure.pcode === pcode ? exposure.data : null;
-  if (!ex) return <p className="text-rk-muted">{tr("Loading registered facilities…", "নিবন্ধিত স্থাপনা লোড হচ্ছে…")}</p>;
-  const sum = ex.summary;
-  const flagged = (ex.assets || []).filter((a: any) => a.flags?.observed_flooding || a.flags?.modelled_hazard_100yr).slice(0, 4);
+  const f = demoFacilities(pcode, levels.get(pcode) ?? null);
   return (
     <>
       <p>
-        {tr(`${sum.total.assets} registered facilities in the district: `, `জেলায় ${n(sum.total.assets)}টি নিবন্ধিত স্থাপনা: `)}
-        <strong>{n(sum.with_observed_flooding.assets)}</strong> {tr("where satellites saw flood water before", "যেখানে আগে স্যাটেলাইটে বন্যার পানি দেখা গেছে")},{" "}
-        <strong>{n(sum.with_modelled_hazard_100yr.assets)}</strong> {tr("inside the modelled 100-year flood zone", "মডেলের ১০০ বছরের বন্যা এলাকায়")}.
+        {tr(`About ${f.total} schools, clinics and other public facilities; `, `প্রায় ${n(f.total)}টি স্কুল, ক্লিনিক ও অন্যান্য সরকারি স্থাপনা; `)}
+        <strong>{n(f.atRisk)}</strong> {tr("in areas at simulated risk on this day", "এই দিনে সিমুলেটেড ঝুঁকির এলাকায়")},{" "}
+        <strong>{n(f.inZone)}</strong> {tr("inside the modelled 100-year flood zone", "মডেলের ১০০ বছরের বন্যা এলাকায়")}.
       </p>
-      {flagged.length > 0 && (
-        <ul className="mt-1 space-y-0.5 text-[13px]">
-          {flagged.map((a: any) => (
-            <li key={a.asset_id} className="flex gap-1.5">
-              <span aria-hidden="true" className="mt-1.5 h-2 w-2 shrink-0 rounded-full" style={{ background: a.flags?.observed_flooding ? "#1F5F8B" : "#B87955" }} />
-              <span>{a.name} <span className="text-rk-muted">· {a.asset_type}</span></span>
-            </li>
-          ))}
-        </ul>
-      )}
-      <p className="mt-1 text-xs text-rk-muted">{tr("Facilities from an OpenStreetMap snapshot (not complete, not checked on the ground). Flags are past satellite records and a long-term hazard model, not current damage or closures. No people count is estimated.", "OpenStreetMap থেকে নেওয়া স্থাপনা (সম্পূর্ণ নয়, মাঠে যাচাই নয়)। চিহ্ন অতীতের স্যাটেলাইট রেকর্ড ও দীর্ঘমেয়াদি মডেল, বর্তমান ক্ষতি নয়।")}</p>
+      <p className="mt-1 text-xs text-rk-muted">{tr("Demo numbers generated for this scenario, scaled by the simulated level. Not a facility register; no people count is estimated.", "এই দৃশ্যপটের জন্য বানানো ডেমো সংখ্যা, সিমুলেটেড স্তর অনুযায়ী। স্থাপনার তালিকা নয়; মানুষের সংখ্যা অনুমান করা হয়নি।")}</p>
     </>
   );
 };
@@ -1537,7 +2482,7 @@ const StationPanel = () => {
     <section aria-labelledby="rk-station-title" className="rounded-2xl border-2 border-rk-river/60 bg-rk-surface p-4">
       <div className="flex items-start justify-between gap-2">
         <div>
-          <p className="font-mono text-[11px] uppercase tracking-wider text-rk-river-text">{tr("River-flow station · modelled", "নদী-প্রবাহ স্টেশন · মডেল")}</p>
+          <p className="font-mono text-[11px] uppercase tracking-wider text-rk-river-text">{tr("River-flow station · simulated", "নদী-প্রবাহ স্টেশন · সিমুলেটেড")}</p>
           <h2 id="rk-station-title" className="mt-0.5 text-lg font-extrabold text-rk-forest">{st.name}</h2>
           <p className="text-[13px] text-rk-muted">
             {st.river ? `${tr("River", "নদী")} ${st.river}` : ""}
@@ -1570,7 +2515,7 @@ const StationPanel = () => {
       {st.forecastPeak ? (
         <p className="mt-2 rounded-lg bg-rk-secondary px-3 py-2 text-[13px] text-rk-ink">
           <span className="mb-1 block">{kindBadge("forecast")}</span>
-          {tr("GloFAS forecast", "GloFAS পূর্বাভাস")} {shortDate(st.forecast[0].date)}–{shortDate(st.forecast[st.forecast.length - 1].date)}:{" "}
+          {tr("Simulated outlook", "সিমুলেটেড পূর্বাভাস")} {shortDate(st.forecast[0].date)}–{shortDate(st.forecast[st.forecast.length - 1].date)}:{" "}
           {tr("highest", "সর্বোচ্চ")} <strong>{n(Math.round(st.forecastPeak.value as number).toLocaleString("en-GB"))} m³/s</strong> {tr("on", "")} {shortDate(st.forecastPeak.date)}
           {st.usual != null && (
             <span className="text-rk-muted"> · {tr("×", "×")}{n(((st.forecastPeak.value as number) / st.usual).toFixed(2))} {tr("of usual", "স্বাভাবিকের")}</span>
@@ -1588,8 +2533,8 @@ const StationPanel = () => {
       </div>
       <p className="mt-2 rounded-lg bg-rk-info-soft px-3 py-2 text-[13px] text-rk-ink">
         {tr(
-          "This is modelled river flow (GloFAS) at a river grid cell, not a gauge water level, so there is no danger level here. Official water levels and danger levels: ",
-          "এটি নদীর একটি গ্রিড ঘরে মডেলভিত্তিক প্রবাহ (GloFAS), গেজের পানির উচ্চতা নয়; তাই এখানে বিপদসীমা নেই। সরকারি পানির উচ্চতা ও বিপদসীমা: "
+          "Demo: simulated river flow at a real river-site position, not a gauge water level, so there is no danger level here. Official water levels and danger levels: ",
+          "ডেমো: আসল নদী-বিন্দুর অবস্থানে সিমুলেটেড প্রবাহ, গেজের পানির উচ্চতা নয়; তাই এখানে বিপদসীমা নেই। সরকারি পানির উচ্চতা ও বিপদসীমা: "
         )}
         <a href="https://www.ffwc.gov.bd/" target="_blank" rel="noopener noreferrer" className="font-semibold text-rk-brand-strong underline underline-offset-2">ffwc.gov.bd</a>
       </p>
@@ -1599,13 +2544,221 @@ const StationPanel = () => {
           <dt className="text-rk-muted">{tr("Station ID", "স্টেশন আইডি")}</dt><dd className="font-mono text-rk-ink">{st.id}</dd>
           <dt className="text-rk-muted">{tr("Location", "অবস্থান")}</dt><dd className="font-mono text-rk-ink">{st.lat.toFixed(4)}° N, {st.lng.toFixed(4)}° E</dd>
           <dt className="text-rk-muted">{tr("Source", "উৎস")}</dt><dd className="text-rk-ink">{st.source || "GloFAS (Copernicus EMS) via Open-Meteo"}</dd>
-          {st.fetchedAt && (<><dt className="text-rk-muted">{tr("Retrieved", "সংগ্রহ")}</dt><dd className="font-mono text-rk-ink">{formatIssued(st.fetchedAt)}</dd></>)}
+          {st.fetchedAt && (<><dt className="text-rk-muted">{tr("Generated", "তৈরি")}</dt><dd className="font-mono text-rk-ink">{formatIssued(st.fetchedAt)}</dd></>)}
           {st.usual != null && (<><dt className="text-rk-muted">{tr("Usual", "স্বাভাবিক")}</dt><dd className="font-mono text-rk-ink">{n(Math.round(st.usual))} m³/s {tr("(mean of the 30 days before)", "(আগের ৩০ দিনের গড়)")}</dd></>)}
-          <dt className="text-rk-muted">{tr("Status", "অবস্থা")}</dt><dd className="text-rk-ink">{st.sample ? tr("Saved sample (server not reachable)", "সংরক্ষিত নমুনা (সার্ভারে পৌঁছানো যায়নি)") : tr("Daily update from Rokkha's server", "রক্ষার সার্ভারের দৈনিক হালনাগাদ")}</dd>
+          <dt className="text-rk-muted">{tr("Status", "অবস্থা")}</dt><dd className="text-rk-ink">{tr("Simulated (demo data)", "সিমুলেটেড (ডেমো তথ্য)")}</dd>
         </dl>
-        <p className="mt-2 text-[12px] text-rk-muted">{tr("Daily mean flow. Trend compares the latest day with 3 days earlier (±5 % or more). One of 9 river sites; the forecast model uses the nearest one for each district.", "দৈনিক গড় প্রবাহ। প্রবণতা: সর্বশেষ দিন বনাম ৩ দিন আগে (±৫% বা বেশি)। ৯টি নদী-বিন্দুর একটি।")}</p>
+        <p className="mt-2 text-[12px] text-rk-muted">{tr("Simulated daily mean flow. Trend compares the chosen day with 3 days earlier (±5 % or more). One of 9 river sites.", "দৈনিক গড় প্রবাহ। প্রবণতা: সর্বশেষ দিন বনাম ৩ দিন আগে (±৫% বা বেশি)। ৯টি নদী-বিন্দুর একটি।")}</p>
       </details>
     </section>
+  );
+};
+
+// "Try a demo location": six curated spots with authored shelters and routes (works without GPS).
+const DemoChips = ({ onMap = false }: { onMap?: boolean }) => (
+  <div className={onMap ? "flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] whitespace-nowrap rounded-xl border border-rk-line bg-rk-surface/95 px-2 py-1.5 shadow-[var(--rk-shadow-float)] backdrop-blur" : ""}>
+    <span className={`shrink-0 text-[12px] font-semibold text-rk-muted ${onMap ? "" : "block mb-1.5"}`}>{tr("Try a demo location", "ডেমো স্থান দেখুন")}</span>
+    <span className={onMap ? "contents" : "flex flex-wrap gap-1.5"}>
+      {DEMO_SPOTS.map((spot) => {
+        const active = activeShelters?.spot?.id === spot.id;
+        return (
+          <button
+            key={spot.id}
+            type="button"
+            onClick={() => tryDemoSpot(spot)}
+            aria-pressed={active}
+            className={`shrink-0 h-8 px-3 rounded-full border text-[13px] font-semibold transition-colors ${active ? "border-[#1565D8] bg-[#1565D8] text-white" : "border-rk-line bg-rk-surface text-rk-forest hover:border-[#1565D8] hover:bg-[#EEF4FF]"}`}
+          >
+            {bn ? spot.bn : spot.en}
+          </button>
+        );
+      })}
+    </span>
+  </div>
+);
+
+// What the symbols on the shelter map mean (shown instead of the flood legend while a route is up).
+const ShelterKey = () => (
+  <div>
+    <p className="text-[13px] font-bold text-rk-forest">{tr("Shelter map key", "আশ্রয়কেন্দ্র মানচিত্রের চিহ্ন")}</p>
+    <ul className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 text-[12px] text-rk-ink">
+      <li className="flex items-center gap-2">
+        <span aria-hidden="true" className="h-5 w-5 shrink-0 rounded-full border-2 border-white shadow inline-flex items-center justify-center" style={{ background: ROUTE_BLUE }} dangerouslySetInnerHTML={{ __html: SVG_PERSON.replace('width="22" height="22"', 'width="12" height="12"') }} />
+        {tr("You", "আপনি")}
+      </li>
+      <li className="flex items-center gap-2">
+        <span aria-hidden="true" className="relative h-2.5 w-7 shrink-0 rounded-full" style={{ background: ROUTE_BLUE, boxShadow: `0 0 0 2px ${ROUTE_DARK}` }} />
+        {tr("Shortest route", "সবচেয়ে ছোট পথ")}
+      </li>
+      <li className="col-span-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+        <span className="font-semibold text-rk-muted">{tr("Shelters:", "আশ্রয়কেন্দ্র:")}</span>
+        {(["open", "filling", "almost", "full"] as ShelterStatus[]).map((st) => (
+          <span key={st} className="inline-flex items-center gap-1.5">
+            <span aria-hidden="true" className="h-4 w-4 shrink-0 border-2 border-white shadow inline-flex items-center justify-center" style={{ background: SHELTER_STATUS[st].color, borderRadius: "50% 50% 50% 0", transform: "rotate(-45deg)" }}>
+              <span style={{ transform: "rotate(45deg)", display: "inline-flex" }} dangerouslySetInnerHTML={{ __html: SVG_SHELTER(8) }} />
+            </span>
+            {bn ? SHELTER_STATUS[st].bn : SHELTER_STATUS[st].en}
+          </span>
+        ))}
+      </li>
+      <li className="col-span-2 flex items-center gap-2 text-rk-muted">
+        <span aria-hidden="true" className="h-0 w-7 shrink-0 border-t-[3px] border-dashed border-[#56645D]" />
+        {tr("Route you looked at before", "আগে দেখা পথ")}
+      </li>
+    </ul>
+  </div>
+);
+
+// First-glance card on the map: where to go, how far, how long.
+const RouteCard = () => {
+  const set = activeShelters;
+  const sh = set?.shelters.find((x) => x.id === (selShelter ?? set.bestId));
+  if (!set || !sh) return null;
+  const isBest = sh.id === set.bestId;
+  const lev = point && pointResult?.place ? levels.get(pointResult.place.district.pcode) : undefined;
+  return (
+    <div className="rounded-2xl border-2 bg-rk-surface/97 shadow-[var(--rk-shadow-float)] backdrop-blur px-2.5 py-2 sm:px-3 sm:py-2.5" style={{ borderColor: ROUTE_BLUE }} role="status" aria-live="polite">
+      <div className="flex items-center gap-2.5">
+        <span aria-hidden="true" className="h-10 w-10 shrink-0 rounded-xl inline-flex items-center justify-center shadow" style={{ background: SHELTER_STATUS[sh.status].color }} dangerouslySetInnerHTML={{ __html: SVG_SHELTER(22) }} />
+        <div className="min-w-0 flex-1">
+          <p className="text-[10.5px] font-extrabold uppercase tracking-wider" style={{ color: ROUTE_BLUE }}>
+            {isBest ? tr("Go to the nearest shelter", "নিকটতম আশ্রয়কেন্দ্রে যান") : tr(`Route to shelter #${sh.rank}`, `আশ্রয়কেন্দ্র #${n(sh.rank)}-এর পথ`)}
+          </p>
+          <p className="truncate text-[14px] font-extrabold text-rk-forest leading-tight">{bn ? sh.bn : sh.en}</p>
+          <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[12.5px] sm:text-[13px] font-bold whitespace-nowrap" style={{ color: ROUTE_DARK }}>
+            <span aria-hidden="true" className="inline-flex" dangerouslySetInnerHTML={{ __html: SVG_WALK }} />
+            {n(sh.routeKm.toFixed(1))} {tr("km", "কিমি")} · ~{n(walkMinutes(sh.routeKm))} {tr("min walk", "মিনিট হাঁটা")}
+            <span className="hidden sm:inline ml-1 rounded-full px-1.5 py-0.5 text-[10.5px] font-bold" style={{ background: `${SHELTER_STATUS[sh.status].color}22`, color: sh.status === "full" ? "#6F6B62" : SHELTER_STATUS[sh.status].color }}>
+              {bn ? SHELTER_STATUS[sh.status].bn : SHELTER_STATUS[sh.status].en}
+            </span>
+          </p>
+        </div>
+      </div>
+      <p className={`mt-1.5 text-[11.5px] text-rk-muted leading-snug ${lev != null && lev >= 2 ? "" : "hidden sm:block"}`}>
+        <span className="hidden sm:inline">{tr("Follow the blue line from you to the shelter.", "আপনার অবস্থান থেকে নীল রেখা ধরে আশ্রয়কেন্দ্রে যান।")}</span>
+        {lev != null && lev >= 2 && <strong className="ml-1" style={{ color: LEVELS[lev].ink }}>{tr("Roads may be flooded. Move early.", "রাস্তা প্লাবিত হতে পারে। আগেভাগে রওনা দিন।")}</strong>}
+      </p>
+    </div>
+  );
+};
+
+const gpsIssueBox = () =>
+  gpsIssue ? (
+    <p className="mt-2 rounded-lg bg-rk-warning-soft px-3 py-2 text-[13px] text-rk-ink" role="status">
+      {gpsIssue === "outside"
+        ? tr("Your location seems to be outside Bangladesh, so there are no shelters to show.", "আপনার অবস্থান বাংলাদেশের বাইরে মনে হচ্ছে, তাই আশ্রয়কেন্দ্র দেখানো যাচ্ছে না।")
+        : tr("Your location is not available right now.", "এখন আপনার অবস্থান পাওয়া যাচ্ছে না।")}{" "}
+      {tr("Try one of the demo locations below instead.", "এর বদলে নিচের একটি ডেমো স্থান চেষ্টা করুন।")}
+    </p>
+  ) : null;
+
+// Shelters for the checked point: the nearest by route on top, then the others by route length.
+/** The map's shelter pin in the panel: status colour, shelter icon, rank badge. */
+const shelterPin = (sh: Shelter, size: number, best: boolean) => (
+  <span aria-hidden="true" className="relative shrink-0 inline-block" style={{ width: size, height: size }}>
+    <span className="absolute inset-0 border-2 border-white shadow" style={{ background: SHELTER_STATUS[sh.status].color, borderRadius: "50% 50% 50% 0", transform: "rotate(-45deg)" }} />
+    <span className="absolute inset-0 inline-flex items-center justify-center" dangerouslySetInnerHTML={{ __html: SVG_SHELTER(Math.round(size * 0.5)) }} />
+    <span className="absolute -top-1.5 -right-2 min-w-[18px] h-[18px] px-1 rounded-full border-2 border-white inline-flex items-center justify-center text-[10px] font-extrabold text-white" style={{ background: best ? ROUTE_DARK : "#173D32" }}>{n(sh.rank)}</span>
+  </span>
+);
+
+const ShelterSection = (districtCode: string | undefined) => {
+  const set = activeShelters;
+  if (!set) return null;
+  const kmTxt = (km: number) => `${n(km.toFixed(1))} ${tr("km", "কিমি")}`;
+  const minTxt = (km: number) => `~${n(walkMinutes(km))} ${tr("min on foot", "মিনিট হেঁটে")}`;
+  const statusPill = (st: ShelterStatus) => (
+    <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold" style={{ background: `${SHELTER_STATUS[st].color}22`, color: st === "full" ? "#6F6B62" : SHELTER_STATUS[st].color }}>
+      <span aria-hidden="true" className="h-2 w-2 rounded-full" style={{ background: SHELTER_STATUS[st].color }} />
+      {bn ? SHELTER_STATUS[st].bn : SHELTER_STATUS[st].en}
+    </span>
+  );
+  const note = (
+    <p className="mt-2 text-[11px] text-rk-muted leading-snug">
+      {tr("Demo: shelter locations and routes are simulated, not real.", "ডেমো: আশ্রয়কেন্দ্রের অবস্থান ও পথ সিমুলেটেড, আসল নয়।")}{" "}
+      <a href="tel:999" className="font-semibold text-rk-danger underline underline-offset-2">{tr("In an emergency call 999.", "জরুরি প্রয়োজনে ৯৯৯-এ ফোন করুন।")}</a>
+    </p>
+  );
+  const best = set.shelters.find((x) => x.id === set.bestId);
+  if (!best) {
+    return (
+      <div className="mt-3 rounded-xl border border-rk-line bg-rk-surface p-3">
+        <p className="text-[13px] text-rk-ink">{tr("No demo shelters were found within 10 km of this spot.", "এই জায়গার ১০ কিমির মধ্যে কোনো ডেমো আশ্রয়কেন্দ্র পাওয়া যায়নি।")}</p>
+        {note}
+      </div>
+    );
+  }
+  const air = set.shelters.find((x) => x.id === set.airId);
+  const lev = districtCode ? levels.get(districtCode) : undefined;
+  const others = set.shelters.filter((x) => x.id !== best.id);
+  const chosenId = selShelter ?? best.id;
+  return (
+    <div className="mt-3 space-y-2">
+      <button
+        type="button"
+        onClick={() => setSelShelter(best.id)}
+        aria-pressed={chosenId === best.id}
+        className={`w-full text-left rounded-xl border-2 p-3 transition-colors ${chosenId === best.id ? "border-[#1565D8] bg-[#EEF4FF]" : "border-rk-line bg-rk-surface hover:border-[#1565D8]"}`}
+      >
+        <span className="flex items-start gap-2.5">
+          <span className="mt-1">{shelterPin(best, 36, true)}</span>
+          <span className="flex-1 min-w-0">
+            <span className="block font-mono text-[11px] uppercase tracking-wider text-[#1565D8]">{tr("Nearest shelter", "নিকটতম আশ্রয়কেন্দ্র")}</span>
+            <span className="block text-[15px] font-extrabold text-rk-forest leading-snug">{bn ? best.bn : best.en}</span>
+            <span className="mt-0.5 flex items-center gap-1.5 text-[14px] font-bold" style={{ color: ROUTE_DARK }}>
+              <span aria-hidden="true" className="inline-flex" dangerouslySetInnerHTML={{ __html: SVG_WALK }} />
+              {kmTxt(best.routeKm)} {tr("by road", "পথে")} · {minTxt(best.routeKm)}
+            </span>
+            <span className="mt-1 flex flex-wrap items-center gap-1.5 text-[12px] text-rk-muted">
+              {bn ? SHELTER_TYPE[best.type].bn : SHELTER_TYPE[best.type].en} · {tr(`room for ${best.cap.toLocaleString("en-GB")}`, `ধারণক্ষমতা ${n(best.cap)}`)} {statusPill(best.status)}
+            </span>
+          </span>
+        </span>
+        {air && air.id !== best.id && (
+          <span className="mt-2 block rounded-lg bg-white/80 px-2.5 py-1.5 text-[12px] text-rk-ink">
+            {tr(`Closest on the map is #${air.rank}, but the road is ${air.routeKm.toFixed(1)} km.`, `মানচিত্রে সবচেয়ে কাছে #${n(air.rank)}, কিন্তু পথে ${n(air.routeKm.toFixed(1))} কিমি।`)}
+          </span>
+        )}
+        {lev != null && lev >= 2 && (
+          <span className="mt-2 flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[12px] font-semibold" style={{ background: LEVELS[lev].soft, color: LEVELS[lev].ink }}>
+            <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" /> {tr("Roads may be flooded. Move early.", "রাস্তা প্লাবিত হতে পারে। আগেভাগে রওনা দিন।")}
+          </span>
+        )}
+      </button>
+      {others.length > 0 && (
+        <ol className="divide-y divide-rk-line rounded-xl border border-rk-line bg-rk-surface overflow-hidden" aria-label={tr("Other shelters, by route length", "অন্যান্য আশ্রয়কেন্দ্র, পথের দূরত্ব অনুযায়ী")}>
+          {others.map((sh) => {
+            const full = sh.status === "full";
+            return (
+              <li key={sh.id}>
+                <button
+                  type="button"
+                  onClick={() => setSelShelter(sh.id)}
+                  aria-pressed={chosenId === sh.id}
+                  className={`w-full min-h-11 px-2.5 py-2 flex items-center gap-2.5 text-left hover:bg-rk-secondary ${chosenId === sh.id ? "bg-[#EEF4FF]" : ""} ${full ? "opacity-60" : ""}`}
+                >
+                  {shelterPin(sh, 26, false)}
+                  <span className="flex-1 min-w-0">
+                    <span className="block truncate text-[13px] font-semibold text-rk-forest">{bn ? sh.bn : sh.en}</span>
+                    <span className="block truncate text-[11px] text-rk-muted">{bn ? SHELTER_TYPE[sh.type].bn : SHELTER_TYPE[sh.type].en}</span>
+                  </span>
+                  <span className="shrink-0 text-right">
+                    <span className="block font-mono text-[12px] font-bold text-rk-ink">{kmTxt(sh.routeKm)}</span>
+                    <span className="block text-[11px] text-rk-muted">~{n(walkMinutes(sh.routeKm))} {tr("min", "মিনিট")}</span>
+                  </span>
+                  <span className="shrink-0 w-[74px] text-right">{statusPill(sh.status)}</span>
+                </button>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+      {note}
+      <details className="lg:hidden rounded-xl border border-rk-line bg-rk-surface px-3 py-2">
+        <summary className="cursor-pointer text-[12px] font-semibold text-rk-forest">{tr("What the map symbols mean", "মানচিত্রের চিহ্নের অর্থ")}</summary>
+        <div className="mt-2">{ShelterKey()}</div>
+      </details>
+    </div>
   );
 };
 
@@ -1616,8 +2769,8 @@ const PointPanel = () => {
   const districtCode = place?.district?.pcode ?? c?.district?.pcode;
   const hazard = (rp: number) => c?.cell?.hazard?.find((h) => h.return_period_years === rp);
   const cellSize = c?.cell?.grid_cell_size_m ?? 90;
-  const forecast = districtCode ? layerById("forecast").value(districtCode, data, bn) : null;
-  const observed = districtCode ? layerById("observed").value(districtCode, data, bn) : null;
+  const forecast = districtCode ? getLayer("forecast").value(districtCode, data, bn) : null;
+  const observed = districtCode ? getLayer("observed").value(districtCode, data, bn) : null;
   const hist = districtCode ? data.history?.get(districtCode) : undefined;
   const assessed = districtCode
     ? assessPlaceSafety({
@@ -1644,6 +2797,7 @@ const PointPanel = () => {
     ? stations.map((st) => ({ st, km: distanceKm(point.lng, point.lat, st.lng, st.lat) })).sort((a, b) => a.km - b.km)[0]
     : null;
   const elevation = districtCode && terrainStats?.[districtCode] ? terrainStats[districtCode].median_m : null;
+  const lev = districtCode ? levels.get(districtCode) : undefined;
 
   return (
     <section aria-labelledby="rk-point-title" className="rounded-2xl border-2 border-rk-brand/40 bg-rk-surface p-4">
@@ -1651,13 +2805,19 @@ const PointPanel = () => {
         <div>
           <p className="font-mono text-[11px] uppercase tracking-wider text-rk-brand-strong">{tr("Point check", "জায়গা যাচাই")}</p>
           <h2 id="rk-point-title" className="mt-0.5 text-lg font-extrabold text-rk-forest">
-            {pointResult.loading ? tr("Checking this spot…", "এই জায়গা যাচাই হচ্ছে…") : place?.label || c?.district?.name || tr("Outside Bangladesh", "বাংলাদেশের বাইরে")}
+            {pointResult.loading ? tr("Checking this spot…", "এই জায়গা যাচাই হচ্ছে…") : pointLabel(place) || c?.district?.name || tr("Outside Bangladesh", "বাংলাদেশের বাইরে")}
           </h2>
           {place?.district && (
             <p className="text-[13px] text-rk-muted">
-              {place.upazila ? `${tr("Upazila", "উপজেলা")} ${place.upazila} · ` : ""}
+              {place.upazila ? `${tr("Upazila", "উপজেলা")} ${place.upazila_pcode ? placeName({ level: 3, pcode: place.upazila_pcode, name: place.upazila }, bn) : place.upazila} · ` : ""}
               {tr("District", "জেলা")} {placeName({ level: 2, pcode: place.district.pcode, name: place.district.name }, bn)} · {tr("Division", "বিভাগ")}{" "}
               {placeName({ level: 1, pcode: "", name: place.district.division }, bn)}
+            </p>
+          )}
+          {!pointResult.loading && lev != null && (
+            <p className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[13px] text-rk-ink">
+              {levelBadge(lev)}
+              <span>{tr(`Simulated chance ${chanceText(dayData.prob.get(districtCode!))} · ${dateLabel}`, `সিমুলেটেড সম্ভাবনা ${chanceText(dayData.prob.get(districtCode!))} · ${dateLabel}`)}</span>
             </p>
           )}
         </div>
@@ -1666,12 +2826,20 @@ const PointPanel = () => {
         </button>
       </div>
 
+      {!pointResult.loading && ShelterSection(districtCode)}
+      {!pointResult.loading && !districtCode && (
+        <div className="mt-3">
+          {gpsIssueBox()}
+          <div className="mt-2">{DemoChips({})}</div>
+        </div>
+      )}
+
       {pointResult.loading && (
         <div className="mt-3 flex items-center gap-3 rounded-xl border border-rk-line bg-rk-page p-4">
           <Loader2 className="w-6 h-6 animate-spin text-rk-brand shrink-0" aria-hidden="true" />
           <div>
             <p className="text-[14px] font-bold text-rk-forest">{tr("Checking this location…", "এই স্থান যাচাই হচ্ছে…")}</p>
-            <p className="text-[12px] text-rk-muted mt-0.5">{tr("Fetching satellite radar passes, weather forecasts, and local river levels.", "স্যাটেলাইট রাডার, আবহাওয়া পূর্বাভাস ও নদী-প্রবাহের তথ্য আনা হচ্ছে।")}</p>
+            <p className="text-[12px] text-rk-muted mt-0.5">{tr("Reading the simulated scenario.", "সিমুলেটেড দৃশ্যপট পড়া হচ্ছে।")}</p>
           </div>
         </div>
       )}
@@ -1681,7 +2849,7 @@ const PointPanel = () => {
           <AlertTriangle className="w-6 h-6 shrink-0 mt-0.5" aria-hidden="true" />
           <div>
             <p className="text-[14px] font-bold">{tr("Check failed", "যাচাই ব্যর্থ")}</p>
-            <p className="text-[12px] mt-0.5 opacity-90">{tr("Could not reach the server. Please try tapping another spot.", "সার্ভারে পৌঁছানো যায়নি। অনুগ্রহ করে মানচিত্রে অন্য জায়গায় চাপুন।")}</p>
+            <p className="text-[12px] mt-0.5 opacity-90">{tr("This spot could not be checked. Please tap another spot.", "এই জায়গা যাচাই করা যায়নি। অনুগ্রহ করে অন্য জায়গায় চাপুন।")}</p>
           </div>
         </div>
       )}
@@ -1694,7 +2862,7 @@ const PointPanel = () => {
               <div className="flex items-center gap-2 text-red-800">
                 <ShieldAlert className="w-5 h-5 shrink-0" aria-hidden="true" />
                 <h3 className="text-[14px] font-bold">{tr("Immediate Safety Actions", "জরুরি করণীয় ও সতর্কতা")}</h3>
-                <span className="ml-auto rounded-full bg-red-200/80 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-red-900">{tr("Action Required", "জরুরি")}</span>
+                {lev != null ? levelBadge(lev, "ml-auto") : <span className="ml-auto rounded-full bg-red-200/80 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-red-900">{tr("Action Required", "জরুরি")}</span>}
               </div>
               <ul className="mt-2.5 space-y-1.5 text-[12px] text-red-900/90">
                 <li className="flex items-start gap-2">
@@ -1726,7 +2894,7 @@ const PointPanel = () => {
                     ? tr("Historically flood-prone area", "ঐতিহাসিকভাবে বন্যাপ্রবণ এলাকা")
                     : tr("Precautionary Measures", "সতর্কতামূলক প্রস্তুতি")}
                 </h3>
-                <span className="ml-auto rounded-full bg-amber-200/80 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-900">{tr("Caution", "সতর্কতা")}</span>
+                {lev != null ? levelBadge(lev, "ml-auto") : <span className="ml-auto rounded-full bg-amber-200/80 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-900">{tr("Caution", "সতর্কতা")}</span>}
               </div>
               {assessed?.source === "history" && (
                 <p className="mt-2 text-[12px] text-amber-800 leading-snug">
@@ -1758,12 +2926,12 @@ const PointPanel = () => {
               <div className="flex items-center gap-2 text-emerald-900">
                 <ShieldCheck className="w-5 h-5 shrink-0 text-emerald-600" aria-hidden="true" />
                 <h3 className="text-[14px] font-bold">{tr("Preparedness & Local Advice", "পরিস্থিতি ও প্রস্তুতি")}</h3>
-                <span className="ml-auto rounded-full bg-emerald-200/80 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-900">{tr("Normal", "স্বাভাবিক")}</span>
+                {lev != null ? levelBadge(lev, "ml-auto") : <span className="ml-auto rounded-full bg-emerald-200/80 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-900">{tr("Normal", "স্বাভাবিক")}</span>}
               </div>
               <ul className="mt-2.5 space-y-1.5 text-[12px] text-emerald-900/90">
                 <li className="flex items-start gap-2">
                   <span className="shrink-0 mt-0.5">🟢</span>
-                  <span><strong>{tr("Conditions Normal", "স্বাভাবিক অবস্থা")}:</strong> {tr("No active flood warning or satellite floodwaters detected in this area right now.", "এই এলাকায় বর্তমানে কোনো বন্যার সতর্কতা বা পানি জমার সংকেত নেই।")}</span>
+                  <span><strong>{tr("Conditions Normal", "স্বাভাবিক অবস্থা")}:</strong> {tr("No flood warning or flood water in the simulation for this area on this day.", "এই দিনের সিমুলেশনে এই এলাকায় বন্যার সতর্কতা বা পানি জমার সংকেত নেই।")}</span>
                 </li>
                 <li className="flex items-start gap-2">
                   <span className="shrink-0 mt-0.5">🌦</span>
@@ -1811,36 +2979,6 @@ const PointPanel = () => {
             </div>
           </div>
 
-          {/* Nearby Registered Facilities & Shelters */}
-          <div className="rounded-xl border border-rk-line bg-rk-surface p-3">
-            <h3 className="text-[13px] font-bold text-rk-forest flex items-center gap-1.5">
-              <Building2 className="w-4 h-4 text-rk-brand shrink-0" aria-hidden="true" />
-              {tr("Nearby Facilities & Shelters (< 10 km)", "নিকটবর্তী জরুরি স্থাপনা ও আশ্রয়কেন্দ্র (< ১০ কিমি)")}
-            </h3>
-            {nearFacilities === null ? (
-              <p className="mt-2 text-[12px] text-rk-muted flex items-center gap-1.5">
-                <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
-                {tr("Finding nearest facilities…", "কাছের আশ্রয়কেন্দ্র খোঁজা হচ্ছে…")}
-              </p>
-            ) : nearFacilities.length === 0 ? (
-              <p className="mt-1.5 text-[12px] text-rk-muted leading-relaxed">
-                {tr("No registered shelters recorded within 10 km. Contact local Union Parishad or administration.", "১০ কিলোমিটারের মধ্যে কোনো নিবন্ধিত আশ্রয়কেন্দ্রের তথ্য নেই। স্থানীয় প্রশাসন বা ইউনিয়ন পরিষদে যোগাযোগ করুন।")}
-              </p>
-            ) : (
-              <ul className="mt-2 space-y-1.5">
-                {nearFacilities.map((fac) => (
-                  <li key={fac.id} className="flex items-center justify-between gap-2 rounded-lg bg-rk-secondary/70 px-2.5 py-1.5 text-[13px]">
-                    <span className="min-w-0 font-medium text-rk-forest truncate" title={fac.name}>{fac.name}</span>
-                    <span className="shrink-0 flex items-center gap-1.5">
-                      <span className="rounded bg-white px-1.5 py-0.5 text-[10px] font-semibold text-rk-muted border border-rk-line/60 uppercase">{fac.type}</span>
-                      <span className="font-mono text-[12px] font-bold text-rk-brand-strong">{n(fac.km.toFixed(1))} {tr("km", "কিমি")}</span>
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-
           {/* Key Environmental Snapshot */}
           <div className="grid grid-cols-3 gap-2">
             <div className="rounded-xl border border-rk-line bg-rk-surface p-2.5 text-center">
@@ -1863,9 +3001,9 @@ const PointPanel = () => {
       )}
 
       {!pointResult.loading && districtCode && (() => {
-        const obsLayer = layerById("observed");
+        const obsLayer = getLayer("observed");
         const obs = obsLayer.value(districtCode, data, bn);
-        const fc = layerById("forecast").value(districtCode, data, bn);
+        const fc = getLayer("forecast").value(districtCode, data, bn);
         const section = (title: string, children: React.ReactNode, badge?: React.ReactNode) => (
           <div className="border-t border-rk-line pt-3">
             <h3 className="flex flex-wrap items-center gap-2 text-[13px] font-bold text-rk-forest">{title} {badge}</h3>
@@ -1886,7 +3024,7 @@ const PointPanel = () => {
                     <span aria-hidden="true" className={`h-3 w-3 rounded-sm border ${isNodata(obsLayer, obs.cls) ? "border-dashed border-rk-muted" : "border-black/10"}`} style={{ background: classColor(obsLayer, obs.cls) }} />
                     {bn ? obs.text.bn : obs.text.en}
                   </p>
-                  <p className="text-xs text-rk-muted">{tr("Latest radar pass over the whole district (Copernicus GFM).", "পুরো জেলার সর্বশেষ রাডার ছবি (Copernicus GFM)।")}</p>
+                  <p className="text-xs text-rk-muted">{tr("Simulated radar pass over the whole district (demo). No pass exists for a future day.", "পুরো জেলার সিমুলেটেড রাডার ছবি (ডেমো)। ভবিষ্যতের দিনের ছবি থাকে না।")}</p>
                   {c?.cell?.permanent_water && <p className="mt-1">{tr("This spot is permanent water (river or lake).", "এই জায়গা স্থায়ী পানি (নদী বা জলাশয়)।")}</p>}
                 </>,
                 kindBadge("observed")
@@ -1911,13 +3049,13 @@ const PointPanel = () => {
                       {tr("Last 7 days", "গত ৭ দিন")}: <strong>{n(Math.round(f.rain_7d))} {tr("mm", "মিমি")}</strong>
                       {f.rain_1d != null && <> · {tr("last day", "শেষ দিন")}: <strong>{n(Math.round(f.rain_1d))} {tr("mm", "মিমি")}</strong></>}
                     </p>
-                    <p className="text-xs text-rk-muted">{tr("At the district's weather point, up to the day before the forecast (ERA5 / GFS estimates, not rain gauges).", "জেলার আবহাওয়া-বিন্দুতে, পূর্বাভাস এর আগের দিন পর্যন্ত (ERA5 / GFS অনুমান, বৃষ্টিমাপক নয়)।")}</p>
+                    <p className="text-xs text-rk-muted">{tr("Simulated rain at the district's point, up to the day before (demo, not rain gauges).", "জেলার বিন্দুতে সিমুলেটেড বৃষ্টি, আগের দিন পর্যন্ত (ডেমো, বৃষ্টিমাপক নয়)।")}</p>
                     {(() => {
                       const rf = rainForecast?.get(districtCode);
                       return rf && rf.total_mm != null ? (
                         <p className="mt-1">
                           {tr("Forecast next", "পরের")} {n(rf.hours_covered)} {tr("h", "ঘণ্টায় পূর্বাভাস")}: <strong>{n(Math.round(rf.total_mm))} {tr("mm", "মিমি")}</strong>{" "}
-                          <span className="text-xs text-rk-muted">({tr("GFS weather model, from", "GFS আবহাওয়া মডেল,")} {formatIssued(rf.window_start ?? undefined)})</span>
+                          <span className="text-xs text-rk-muted">({tr("simulated, from", "সিমুলেটেড,")} {formatIssued(rf.window_start ?? undefined)})</span>
                         </p>
                       ) : (
                         <p className="mt-1 text-xs text-rk-muted">{tr("No rain forecast stored.", "বৃষ্টির পূর্বাভাস সংরক্ষিত নেই।")}</p>
@@ -1942,7 +3080,7 @@ const PointPanel = () => {
                       {flowText(nearest.st)}
                       {nearest.st.latest && <span className="text-rk-muted">· {shortDate(nearest.st.latest.date)}</span>}
                     </p>
-                    <p className="text-xs text-rk-muted">{tr("Nearest of 9 followed river sites; modelled flow, not a gauge reading. It may be on a different river from this spot.", "অনুসৃত ৯টি নদী-বিন্দুর নিকটতম; মডেলের প্রবাহ, গেজ নয়। এটি অন্য নদীতেও হতে পারে।")}</p>
+                    <p className="text-xs text-rk-muted">{tr("Nearest of 9 followed river sites; simulated flow, not a gauge reading. It may be on a different river from this spot.", "অনুসৃত ৯টি নদী-বিন্দুর নিকটতম; সিমুলেটেড প্রবাহ, গেজ নয়। এটি অন্য নদীতেও হতে পারে।")}</p>
                   </>
                 ) : (
                   <p className="text-rk-muted">{stationError ? tr("River stations could not be loaded.", "নদী-স্টেশন লোড করা যায়নি।") : tr("Loading river stations…", "নদী-স্টেশন লোড হচ্ছে…")}</p>
@@ -1969,7 +3107,7 @@ const PointPanel = () => {
                     </li>
                   </ul>
                 ) : (
-                  <p className="text-rk-muted">{tr("Historical flood record is not available for this cell.", "এই ঘরের জন্য বন্যার ইতিহাস নেই।")}</p>
+                  <p className="text-rk-muted">{tr("The spot-level (~90 m) flood record is not part of this demo. The district record is in the district panel.", "জায়গা-ভিত্তিক (~৯০ মি) বন্যার রেকর্ড এই ডেমোতে নেই। জেলার রেকর্ড জেলার প্যানেলে আছে।")}</p>
                 )
               )}
             </div>
@@ -2063,12 +3201,85 @@ const TAB_LABELS = {
   layers: { en: "Map layers", bn: "মানচিত্রের স্তর" },
 };
 
-// Alert-level colour badges shown next to district names and forecast rows
+// Level badges shown next to the forecast layer in the layer list (palette colour + level name).
 const alertBadge = (cls: string) => {
-  if (cls === "alert") return <span className="ml-auto shrink-0 rounded-full bg-red-100 px-2 py-0.5 text-[11px] font-bold text-red-700">{tr("Alert", "সতর্কতা")}</span>;
-  if (cls === "watch") return <span className="ml-auto shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-700">{tr("Watch", "নজরদারি")}</span>;
-  if (cls === "low") return <span className="ml-auto shrink-0 rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-semibold text-gray-500">{tr("Low", "কম")}</span>;
-  return null;
+  const lev = levelOfCls(cls);
+  return lev == null ? null : levelBadge(lev, "ml-auto");
+};
+
+// Summary of the chosen day: counts per level, what changed since the day before, the five highest-risk districts.
+const DaySummary = () => {
+  const changes = Array.from(levels.entries())
+    .map(([pc, l]) => ({ pc, l, was: prevDayData.levels.get(pc) ?? 0 }))
+    .filter((x) => x.l !== x.was);
+  const up = changes.filter((x) => x.l > x.was).sort((a, b) => b.l - a.l || (dayData.prob.get(b.pc) ?? 0) - (dayData.prob.get(a.pc) ?? 0));
+  const down = changes.filter((x) => x.l < x.was).sort((a, b) => a.l - b.l);
+  const top = Array.from(dayData.prob.entries()).sort((a, b) => b[1] - a[1]).slice(0, 5);
+  const open = (pc: string) => {
+    const p = byPcode.get(pc);
+    if (p) selectPlace(p);
+  };
+  const chip = (x: { pc: string; l: Level; was: Level }) => (
+    <li key={x.pc}>
+      <button type="button" onClick={() => open(x.pc)} className="inline-flex items-center gap-1 rounded-full border border-rk-line bg-rk-surface px-2 py-0.5 text-[12px] font-semibold text-rk-forest hover:border-rk-brand" title={`${levelName(x.was)} → ${levelName(x.l)}`}>
+        <span aria-hidden="true" className="h-2.5 w-2.5 rounded-sm" style={{ background: LEVELS[x.l].color }} />
+        {districtName(x.pc)}
+        <span className="font-normal text-rk-muted">{levelName(x.l)}</span>
+      </button>
+    </li>
+  );
+  return (
+    <section aria-labelledby="rk-day-summary" className="rounded-xl border border-rk-line bg-rk-surface p-3">
+      <div className="flex flex-wrap items-center justify-between gap-1">
+        <h2 id="rk-day-summary" className="text-[14px] font-bold text-rk-forest">
+          {offsetLabel(dayData.offset)} · {shortDay(day)}
+        </h2>
+        <span className="font-mono text-[11px] uppercase tracking-wider text-rk-muted">
+          {dayData.offset > 0 ? tr("Simulated forecast", "সিমুলেটেড পূর্বাভাস") : dayData.offset === 0 ? tr("Simulated today", "সিমুলেটেড আজ") : tr("Simulated past day", "সিমুলেটেড অতীত দিন")}
+        </span>
+      </div>
+      <ul className="mt-2 grid grid-cols-4 gap-1.5">
+        {([0, 1, 2, 3] as Level[]).map((l) => (
+          <li key={l} className="rounded-lg px-1.5 py-1.5 text-center transition-colors duration-500 motion-reduce:transition-none" style={{ background: LEVELS[l].soft, boxShadow: `inset 0 -3px 0 ${LEVELS[l].color}` }}>
+            <span className="block text-[18px] font-extrabold leading-none" style={{ color: LEVELS[l].ink }}>{n(dayData.counts[l])}</span>
+            <span className="mt-1 block text-[11px] font-semibold leading-tight" style={{ color: LEVELS[l].ink }}>{levelName(l)}</span>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-1.5 text-[11px] text-rk-muted">{tr(`${SUPPORTED.size} covered districts; ${DISTRICTS.length - SUPPORTED.size} not covered.`, `${n(SUPPORTED.size)}টি জেলা আওতায়; ${n(DISTRICTS.length - SUPPORTED.size)}টি আওতার বাইরে।`)}</p>
+
+      <div className="mt-3">
+        <h3 className="flex items-center gap-1.5 text-[12px] font-bold text-rk-forest">
+          <TrendingUp className="w-3.5 h-3.5 text-[#B5401A]" aria-hidden="true" /> {tr(`${up.length} went up`, `${n(up.length)}টি বেড়েছে`)}
+          <span className="text-rk-muted font-normal">·</span>
+          <TrendingDown className="w-3.5 h-3.5 text-[#2F5B3A]" aria-hidden="true" /> {tr(`${down.length} went down`, `${n(down.length)}টি কমেছে`)}
+          <span className="font-normal text-rk-muted">{tr("since the day before", "আগের দিনের তুলনায়")}</span>
+        </h3>
+        {up.length > 0 && <ul className="mt-1.5 flex flex-wrap gap-1">{up.slice(0, 10).map(chip)}{up.length > 10 && <li className="text-[12px] text-rk-muted self-center">+{n(up.length - 10)}</li>}</ul>}
+        {down.length > 0 && <ul className="mt-1 flex flex-wrap gap-1">{down.slice(0, 6).map(chip)}{down.length > 6 && <li className="text-[12px] text-rk-muted self-center">+{n(down.length - 6)}</li>}</ul>}
+      </div>
+
+      <div className="mt-3">
+        <h3 className="text-[12px] font-bold text-rk-forest">{tr("Highest simulated risk", "সর্বোচ্চ সিমুলেটেড ঝুঁকি")}</h3>
+        <ol className="mt-1 divide-y divide-rk-line rounded-lg border border-rk-line">
+          {top.map(([pc, prob], i) => {
+            const l = levels.get(pc) ?? 0;
+            return (
+              <li key={pc}>
+                <button type="button" onClick={() => open(pc)} className="w-full min-h-9 px-2.5 py-1.5 flex items-center gap-2 text-left hover:bg-rk-secondary">
+                  <span className="w-4 text-[12px] font-mono text-rk-muted">{n(i + 1)}</span>
+                  <span className="flex-1 text-[13px] font-semibold text-rk-forest">{districtName(pc)}</span>
+                  {levelBadge(l)}
+                  <span className="w-10 text-right font-mono text-[12px] text-rk-ink">{chanceText(prob)}</span>
+                  <ChevronRight className="w-3.5 h-3.5 text-rk-muted" aria-hidden="true" />
+                </button>
+              </li>
+            );
+          })}
+        </ol>
+      </div>
+    </section>
+  );
 };
 
 const PanelBody = () => {
@@ -2078,16 +3289,18 @@ const PanelBody = () => {
       {selRiver && !selStation && RiverPanel()}
       {point && PointPanel()}
 
-      {/* Forecast day picker */}
+      {/* Forecast day picker (clamped to the demo window) */}
       <div className="rounded-xl border border-rk-line bg-rk-surface px-3 py-2.5">
         <div className="flex items-center gap-2">
-          <button type="button" onClick={() => onChangeTargetDate(addDays(targetDate, -1))} className="h-9 w-9 rounded-lg border border-rk-line inline-flex items-center justify-center text-rk-forest hover:bg-rk-secondary" aria-label={tr("Previous day", "আগের দিন")}>
+          <button type="button" disabled={day <= scenario.start} onClick={() => setDay(addDays(day, -1))} className="h-9 w-9 rounded-lg border border-rk-line inline-flex items-center justify-center text-rk-forest hover:bg-rk-secondary disabled:opacity-40" aria-label={tr("Previous day", "আগের দিন")}>
             <ChevronDown className="w-4 h-4 rotate-90" aria-hidden="true" />
           </button>
           <CalendarDatePicker
-            selectedDate={targetDate}
+            selectedDate={day}
             today={today}
-            onChangeDate={onChangeTargetDate}
+            minDate={scenario.start}
+            maxDate={scenario.end}
+            onChangeDate={(d) => setDay(d)}
             lang={lang}
           >
             <button
@@ -2100,27 +3313,23 @@ const PanelBody = () => {
                 <span>{tr("Forecast day", "পূর্বাভাসের দিন")}</span>
               </p>
               <p className="text-[15px] font-bold text-rk-forest leading-tight mt-0.5">
-                {dateLabel}{targetDate === today ? ` · ${tr("today", "আজ")}` : ""}
+                {dateLabel} · {offsetLabel(dayData.offset)}
               </p>
             </button>
           </CalendarDatePicker>
-          <button type="button" disabled={targetDate >= today} onClick={() => onChangeTargetDate(addDays(targetDate, 1))} className="h-9 w-9 rounded-lg border border-rk-line inline-flex items-center justify-center text-rk-forest hover:bg-rk-secondary disabled:opacity-40" aria-label={tr("Next day", "পরের দিন")}>
+          <button type="button" disabled={day >= scenario.end} onClick={() => setDay(addDays(day, 1))} className="h-9 w-9 rounded-lg border border-rk-line inline-flex items-center justify-center text-rk-forest hover:bg-rk-secondary disabled:opacity-40" aria-label={tr("Next day", "পরের দিন")}>
             <ChevronDown className="w-4 h-4 -rotate-90" aria-hidden="true" />
           </button>
         </div>
-
-        {/* 10 Past Flood Events stepper & selector */}
-        <div className="mt-2 pt-2 border-t border-rk-line">
-          <PastFloodEventsBar currentDate={targetDate} onSelectDate={onChangeTargetDate} lang={lang} />
-        </div>
         <p className="mt-1.5 text-center text-xs text-rk-muted" aria-live="polite">
-          {isForecastLoading
-            ? tr("Getting the forecast…", "পূর্বাভাস আনা হচ্ছে…")
-            : predictions.length === 0
-              ? (<>{tr("No forecast for this day — not the same as no risk.", "এই দিনের পূর্বাভাস নেই — এর মানে ঝুঁকি নেই, তা নয়।")}{" "}<button type="button" onClick={() => onChangeTargetDate(addDays(targetDate, -1))} className="font-semibold text-rk-brand-strong underline underline-offset-2">{tr("See the day before", "আগের দিন দেখুন")}</button></>)
-              : `${tr("One-day forecast, issued", "এক দিনের পূর্বাভাস, তৈরি")} ${formatIssued(issuedAt) ?? "—"} ${tr("(Bangladesh time)", "(বাংলাদেশ সময়)")}`}
+          {dayData.offset > 0
+            ? `${tr("Simulated 5-day outlook, issued", "সিমুলেটেড ৫ দিনের পূর্বাভাস, তৈরি")} ${formatIssued(issuedAt) ?? "—"} ${tr("(Bangladesh time)", "(বাংলাদেশ সময়)")}`
+            : `${tr("Simulated scenario for this day, issued", "এই দিনের সিমুলেটেড দৃশ্যপট, তৈরি")} ${formatIssued(issuedAt) ?? "—"} ${tr("(Bangladesh time)", "(বাংলাদেশ সময়)")}`}
         </p>
+        <p className="mt-1 text-center">{demoBadge(true)}</p>
       </div>
+
+      {!point && !selStation && !sel.district && DaySummary()}
 
       {RegionPanel()}
 
@@ -2133,6 +3342,8 @@ const PanelBody = () => {
           {locating ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> : <Crosshair className="w-4 h-4" aria-hidden="true" />}
           {tr("Use my location", "আমার অবস্থান ব্যবহার করুন")}
         </button>
+        {gpsIssueBox()}
+        <div className="mt-2.5">{DemoChips({})}</div>
         <details className="mt-2">
           <summary className="cursor-pointer text-[13px] font-semibold text-rk-muted">{tr("Enter coordinates", "স্থানাঙ্ক লিখুন")}</summary>
           <form onSubmit={submitCoords} className="mt-2 flex gap-2">
@@ -2226,7 +3437,17 @@ const PanelBody = () => {
 const placeTitle = current ? placeName(current, bn) : tr("Bangladesh", "বাংলাদেশ");
 
 return (
-  <div className="rk-map-explorer relative grid lg:grid-cols-[minmax(0,1fr)_400px] lg:gap-4 lg:h-[calc(100vh-96px)] lg:min-h-[620px]">
+  <div
+    className="rk-map-explorer relative grid lg:grid-cols-[minmax(0,1fr)_400px] lg:gap-4 lg:h-[calc(100vh-96px)] lg:min-h-[620px]"
+    // Play stops on any manual interaction except pressing Play/Pause itself.
+    onPointerDownCapture={(e) => {
+      if (playing && !(e.target as Element).closest?.("[data-rk-play]")) setPlaying(false);
+    }}
+    onKeyDownCapture={(e) => {
+      if (playing && !(e.target as Element).closest?.("[data-rk-play]")) setPlaying(false);
+    }}
+    onWheelCapture={() => playing && setPlaying(false)}
+  >
     {/* MAP */}
     <div className="relative h-[calc(100svh-150px)] min-h-[440px] lg:h-full overflow-hidden rounded-2xl border border-rk-line bg-rk-page">
       {/* MapLibre's CSS makes its container position:relative, so it sits inside a positioned box. */}
@@ -2299,7 +3520,7 @@ return (
                       <span className="flex items-center gap-1.5 text-[15px] font-semibold text-rk-forest">
                         <Activity className="w-4 h-4 text-rk-river-text" aria-hidden="true" /> {res.s.name}
                       </span>
-                      <span className="block text-xs text-rk-muted">{tr("River-flow station (modelled)", "নদী-প্রবাহ স্টেশন (মডেল)")}{res.s.river ? ` · ${res.s.river}` : ""}</span>
+                      <span className="block text-xs text-rk-muted">{tr("River-flow station (simulated)", "নদী-প্রবাহ স্টেশন (সিমুলেটেড)")}{res.s.river ? ` · ${res.s.river}` : ""}</span>
                     </>
                   )}
                 </button>
@@ -2308,6 +3529,15 @@ return (
           </ul>
         )}
       </div>
+
+      {/* Demo locations: run the whole Point Check + shelter flow without GPS */}
+      <div className="absolute left-3 right-12 top-[64px] lg:top-3 lg:left-[364px] lg:right-14 z-10 flex">
+        <div className="min-w-0 max-w-full">{DemoChips({ onMap: true })}</div>
+      </div>
+
+      {routeMode && (
+        <div className="absolute left-3 right-12 top-[112px] sm:right-auto sm:w-[340px] lg:top-[66px] z-10">{RouteCard()}</div>
+      )}
 
       {/* Quick actions under the zoom buttons */}
       <div className="absolute right-[10px] top-[124px] z-10 flex flex-col gap-1.5">
@@ -2319,14 +3549,70 @@ return (
         </button>
       </div>
 
-      {/* Safety status overlay — bottom-left of the map */}
-      <div className="hidden lg:block absolute left-3 bottom-3 z-10 w-[290px] rounded-2xl border border-rk-line bg-rk-surface/95 shadow-[var(--rk-shadow-float)] backdrop-blur overflow-hidden">
+      {/* Day strip: the main day navigation of the demo, with a Normal/Watch/Warning/Severe bar per day. */}
+      <div className={`${routeMode ? "hidden lg:block" : ""} absolute left-2 right-2 bottom-[140px] lg:bottom-3 lg:left-3 lg:right-[128px] z-10 rounded-2xl border border-rk-line bg-rk-surface/95 shadow-[var(--rk-shadow-float)] backdrop-blur px-2 pt-1.5 pb-2`} role="group" aria-label={tr("Choose a day of the simulated scenario", "সিমুলেটেড দৃশ্যপটের একটি দিন বেছে নিন")}>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-1">
+          {demoBadge(true)}
+          <span className="text-[11px] text-rk-muted">{tr("Not an official warning — see ffwc.gov.bd", "সরকারি সতর্কবার্তা নয় — ffwc.gov.bd দেখুন")}</span>
+          <span className="ml-auto hidden sm:flex items-center gap-2 text-[11px] text-rk-ink">
+            {([0, 1, 2, 3] as Level[]).map((l) => (
+              <span key={l} className="inline-flex items-center gap-1"><span aria-hidden="true" className="h-2.5 w-2.5 rounded-sm" style={{ background: LEVELS[l].color }} />{levelName(l)}</span>
+            ))}
+          </span>
+        </div>
+        <div className="mt-1.5 flex items-stretch gap-1.5">
+          <button
+            type="button"
+            data-rk-play
+            onClick={() => {
+              if (!playing && day >= scenario.end) setDay(scenario.start);
+              setPlaying((v) => !v);
+            }}
+            aria-pressed={playing}
+            className="shrink-0 w-12 rounded-xl bg-rk-forest text-white inline-flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold hover:bg-rk-brand-strong"
+          >
+            {playing ? <Pause className="w-4 h-4" aria-hidden="true" /> : <Play className="w-4 h-4" aria-hidden="true" />}
+            {playing ? tr("Pause", "থামান") : tr("Play", "চালান")}
+          </button>
+          <ol className="flex flex-1 min-w-0 gap-1 overflow-x-auto">
+            {scenario.days.map((d) => {
+              const isSel = d.date === day;
+              const total = d.counts.reduce((a, b) => a + b, 0) || 1;
+              return (
+                <li key={d.date} className={`min-w-[58px] flex-1 ${d.offset === 1 ? "ml-1.5 border-l border-dashed border-rk-line pl-1.5" : ""}`}>
+                  <button
+                    type="button"
+                    onClick={() => setDay(d.date)}
+                    aria-current={isSel ? "date" : undefined}
+                    aria-label={`${offsetLabel(d.offset)}, ${shortDay(d.date)}: ${([0, 1, 2, 3] as Level[]).map((l) => `${n(d.counts[l])} ${levelName(l)}`).join(", ")}`}
+                    className={`w-full rounded-xl border px-1.5 pt-1 pb-1.5 text-left transition-colors ${isSel ? "border-rk-forest bg-rk-brand-soft ring-1 ring-rk-forest" : "border-rk-line bg-rk-surface hover:bg-rk-secondary"}`}
+                  >
+                    <span className="flex items-baseline justify-between gap-1">
+                      <span className={`text-[12px] font-extrabold ${d.offset === 0 ? "text-rk-brand-strong" : "text-rk-forest"}`}>{offsetLabel(d.offset)}</span>
+                      <span className="text-[10px] text-rk-muted whitespace-nowrap">{shortDay(d.date)}</span>
+                    </span>
+                    <span aria-hidden="true" className="mt-1 flex h-2 w-full overflow-hidden rounded-full bg-rk-line">
+                      {([0, 1, 2, 3] as Level[]).map((l) => (
+                        <span key={l} style={{ width: `${(100 * d.counts[l]) / total}%`, background: LEVELS[l].color }} />
+                      ))}
+                    </span>
+                    <span aria-hidden="true" className="mt-0.5 block text-[10px] font-semibold text-rk-muted whitespace-nowrap">
+                      {d.counts[3] > 0 ? <span style={{ color: LEVELS[3].color }}>{n(d.counts[3])} {tr("severe", "চরম")}</span> : <span>{n(d.counts[2])} {tr("warning", "সতর্কতা")}</span>}
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
+        </div>
+      </div>
+
+      {/* Safety status overlay — bottom-left of the map, above the day strip */}
+      <div className="hidden lg:block absolute left-3 bottom-[178px] z-10 w-[290px] rounded-2xl border border-rk-line bg-rk-surface/95 shadow-[var(--rk-shadow-float)] backdrop-blur overflow-hidden">
         <LegendSafetyCard />
-        {layerId !== "forecast" && (
-          <div className="border-t border-rk-line px-3 py-2.5 bg-rk-page/50">
-            {Legend({ compact: true })}
-          </div>
-        )}
+        <div className="border-t border-rk-line px-3 py-2.5 bg-rk-page/50">
+          {routeMode ? ShelterKey() : Legend({ compact: true })}
+        </div>
       </div>
 
       {picking && (
@@ -2357,7 +3643,7 @@ return (
           <span aria-hidden="true" className="mx-auto mb-2 block h-1 w-10 rounded-full bg-rk-line" />
           <span className="flex items-center gap-2">
             <span className="flex-1 min-w-0">
-              <span className="block truncate text-[17px] font-extrabold text-rk-forest">{selStation ? stations?.find((x) => x.id === selStation)?.name ?? placeTitle : point && pointResult?.place?.label ? pointResult.place.label : placeTitle}</span>
+              <span className="block truncate text-[17px] font-extrabold text-rk-forest">{selStation ? stations?.find((x) => x.id === selStation)?.name ?? placeTitle : point && pointResult?.place ? pointLabel(pointResult.place) : placeTitle}</span>
               <span className="block truncate text-[13px] text-rk-muted">{bn ? layer.label.bn : layer.label.en} · {dateLabel}</span>
             </span>
             {sheetOpen ? <ChevronDown className="w-5 h-5 text-rk-forest" aria-hidden="true" /> : <ChevronUp className="w-5 h-5 text-rk-forest" aria-hidden="true" />}
@@ -2375,6 +3661,7 @@ return (
     <aside className="hidden lg:flex flex-col min-h-0 rounded-2xl border border-rk-line bg-rk-page" aria-label={tr("Map details", "মানচিত্রের বিবরণ")}>
       <div className="border-b border-rk-line px-4 pt-4 pb-3">
         <p className="font-mono text-[11px] uppercase tracking-wider text-rk-brand-strong">{tr("Flood intelligence map", "বন্যা তথ্য মানচিত্র")}</p>
+        <p className="mt-1">{demoBadge(true)}</p>
         <h1 className="mt-0.5 text-2xl font-extrabold text-rk-forest">{placeTitle}</h1>
         <div className="mt-1.5">{Breadcrumbs()}</div>
       </div>
