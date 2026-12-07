@@ -14,10 +14,11 @@ import { teamPositionAt } from "@/lib/opsGeo";
 import type { OpsPerson, OpsTeam, PublicState } from "@/services/operations";
 import { BANGLADESH_BBOX, loadMask, loadUpazilas } from "../map/geoData";
 import { POLL_MS, useOpsState, type OpsMode } from "./useOpsState";
+import { CommandMapLegend } from "./CommandMapLegend";
 import {
-  AREA_FILL_PAINT, AREA_LINE_PAINT, BASE_STYLE, DASH_STEPS, EMPTY_FC, MAX_BOUNDS, STATE_COLOR, STATE_TEXT,
+  AREA_FILL_PAINT, AREA_LINE_PAINT, BASE_STYLE, DASH_STEPS, EMPTY_FC, MAX_BOUNDS,
   areaFeatures, areaTip, clusterBubble, districtOf, ensureStyles, geometryBounds, paintTeamBadge, peopleFeatures, teamLabel,
-  personPin, remainingRoute, teamFraction, tr, type AreaLike, type Selection,
+  personPin, remainingRoute, teamFraction, type AreaLike, type Selection,
 } from "./commandMapLayers";
 
 export type { Selection } from "./commandMapLayers";
@@ -159,6 +160,7 @@ export const CommandMap = forwardRef<CommandMapHandle, Props>(function CommandMa
     map.on("click", (e) => {
       const pick = live.current.onPickPoint;
       if (pick) return pick({ lng: e.lngLat.lng, lat: e.lngLat.lat });
+      if (!map.getLayer("area-fill")) return;
       const f = map.queryRenderedFeatures(e.point, { layers: ["area-fill"] })[0];
       if (f) live.current.onSelect({ kind: "area", id: String(f.properties.pcode) });
     });
@@ -334,6 +336,7 @@ export const CommandMap = forwardRef<CommandMapHandle, Props>(function CommandMa
     let lastRoutes = 0;
     let lastDash = 0;
     let step = 0;
+    let drawn = true; // routes on the map: skip the work while no team is moving
     const frame = () => {
       const now = Date.now();
       for (const t of teamsRef.current) {
@@ -353,9 +356,10 @@ export const CommandMap = forwardRef<CommandMapHandle, Props>(function CommandMa
           const isSel = sel?.kind === "team" && sel.id === t.id;
           features.push({ type: "Feature", geometry: { type: "LineString", coordinates: rest }, properties: { color: t.color || "#173D32", sel: isSel } });
         }
-        (map.getSource("routes") as maplibregl.GeoJSONSource | undefined)?.setData({ type: "FeatureCollection", features });
+        if (features.length || drawn) (map.getSource("routes") as maplibregl.GeoJSONSource | undefined)?.setData({ type: "FeatureCollection", features });
+        drawn = features.length > 0;
       }
-      if (motion && now - lastDash > 90 && map.getLayer("route-dash")) {
+      if (motion && drawn && now - lastDash > 90 && map.getLayer("route-dash")) {
         lastDash = now;
         step = (step + 1) % DASH_STEPS.length;
         map.setPaintProperty("route-dash", "line-dasharray", DASH_STEPS[step]);
@@ -390,10 +394,11 @@ export const CommandMap = forwardRef<CommandMapHandle, Props>(function CommandMa
   }, [people, areas, teamPos]);
 
   useEffect(() => {
-    if (!ready || fitted.current || !state || shapesVersion === 0) return;
+    // Wait for the upazila shapes when there are areas; with none, fit the teams and people straight away.
+    if (!ready || fitted.current || !state || (areas.length > 0 && shapesVersion === 0)) return;
     fitted.current = true;
     fitAll();
-  }, [ready, state, shapesVersion, fitAll]);
+  }, [ready, state, areas.length, shapesVersion, fitAll]);
 
   const flyTo = useCallback((s: Selection) => {
     const map = mapRef.current;
@@ -416,7 +421,6 @@ export const CommandMap = forwardRef<CommandMapHandle, Props>(function CommandMa
 
   useImperativeHandle(ref, () => ({ flyTo, fitAll }), [flyTo, fitAll]);
 
-  const legend: (keyof typeof STATE_TEXT)[] = ["red", "amber", "green", "over"];
   return (
     <div className="relative h-full w-full overflow-hidden">
       <div ref={containerRef} className="h-full w-full" />
@@ -429,17 +433,7 @@ export const CommandMap = forwardRef<CommandMapHandle, Props>(function CommandMa
       >
         <Maximize2 className="h-4 w-4" />
       </button>
-      <div className="pointer-events-none absolute bottom-3 left-3 z-10 rounded-xl bg-white/92 px-3 py-2 text-[11.5px] font-semibold text-slate-700 shadow-md backdrop-blur">
-        {legend.map((k) => (
-          <div key={k} className="flex items-center gap-2 leading-5">
-            <span className="h-2.5 w-2.5 rounded-full" style={{ background: STATE_COLOR[k] }} />
-            {tr(STATE_TEXT[k], bn)}
-          </div>
-        ))}
-        <div className="mt-1 border-t border-slate-200 pt-1 text-[10.5px] text-slate-500">
-          {bn ? "ডেমো: ড্যাশ সীমানা ও “ডেমো” চিহ্ন" : "Demo: dashed outline, “demo” tag"}
-        </div>
-      </div>
+      <CommandMapLegend mode={mode} bn={bn} />
       {!state && (
         <div className="absolute left-1/2 top-3 z-10 -translate-x-1/2 rounded-full bg-white/95 px-3 py-1.5 text-xs font-bold text-slate-700 shadow animate-pulse">
           {bn ? "লাইভ তথ্য আসছে…" : "Loading the live picture…"}

@@ -32,6 +32,9 @@ export function RescueConsole({ user, lang, onEntered, onOpenLogin }: Props) {
     if (moderator) setView("command");
   }, [moderator]);
   const allowed = user?.role === "rescuer" || user?.role === "admin";
+  const opsMode = moderator ? "moderator" : "member";
+  // A rescuer who signs in after a moderator must not land on the moderators' tab.
+  const shown = view === "command" && !moderator ? "missions" : view;
 
   if (!allowed) {
     return (
@@ -59,7 +62,7 @@ export function RescueConsole({ user, lang, onEntered, onOpenLogin }: Props) {
     { id: "board" as const, label: tr("Live SOS board", "লাইভ SOS বোর্ড"), Icon: ListChecks },
   ];
   return (
-    <OpsStateProvider mode={user?.role === "admin" ? "moderator" : "member"}>
+    <OpsStateProvider mode={opsMode}>
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="inline-flex rounded-xl border border-rk-line bg-white p-1 shadow-xs" role="tablist">
@@ -68,9 +71,9 @@ export function RescueConsole({ user, lang, onEntered, onOpenLogin }: Props) {
               key={t.id}
               type="button"
               role="tab"
-              aria-selected={view === t.id}
+              aria-selected={shown === t.id}
               onClick={() => setView(t.id)}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-bold transition ${view === t.id ? "bg-rk-forest text-white" : "text-rk-muted hover:bg-rk-page"}`}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-bold transition ${shown === t.id ? "bg-rk-forest text-white" : "text-rk-muted hover:bg-rk-page"}`}
             >
               <t.Icon className="h-4 w-4" />
               {t.label}
@@ -78,18 +81,18 @@ export function RescueConsole({ user, lang, onEntered, onOpenLogin }: Props) {
           ))}
         </div>
         <span className="text-xs text-rk-muted">
-          {view === "command"
+          {shown === "command"
             ? tr("Live picture of every team and request", "সব দল ও অনুরোধের লাইভ চিত্র")
-            : view === "missions"
+            : shown === "missions"
             ? tr("Demo requests, real road routes", "ডেমো অনুরোধ, আসল সড়ক পথ")
             : tr("Real requests sent with the SOS button", "SOS বোতামে পাঠানো আসল অনুরোধ")}
         </span>
       </div>
-      {view === "command" ? (
+      {shown === "command" ? (
         <div className="h-[72vh] min-h-[420px] overflow-hidden rounded-2xl border border-rk-line shadow-sm">
           <CommandMap
             ref={mapRef}
-            mode="moderator"
+            mode={opsMode}
             selected={selected}
             onSelect={(s) => {
               setSelected(s);
@@ -98,7 +101,7 @@ export function RescueConsole({ user, lang, onEntered, onOpenLogin }: Props) {
             bn={bn}
           />
         </div>
-      ) : view === "missions" ? (
+      ) : shown === "missions" ? (
         <RescueMissions lang={lang} teamName={user?.team ? `${user.team.name}` : null} />
       ) : (
         <RescuePanel user={user} lang={lang} onOpenLogin={onOpenLogin} />
