@@ -83,8 +83,21 @@ def _centres():
 
     districts = {feature.properties["pcode"]: point(shape) for shape, feature in _district_shapes()}
     upazilas = {(props["parent_pcode"], _plain(props["name"])): point(shape) for shape, props in _upazila_shapes()}
+    by_pcode = {props["pcode"]: point(shape) for shape, props in _upazila_shapes()}
 
-    return districts, upazilas
+    return districts, upazilas, by_pcode
+
+
+def blurred(lng: float, lat: float) -> dict:
+
+    # A public stand-in for an exact point: the centre of its upazila (else rounded to 0.01°, ~1 km).
+    area = area_of(lng, lat)
+    centre = _centres()[2].get(area["pcode"]) if area else None
+
+    if centre is None:
+        return {"lng": round(lng, 2), "lat": round(lat, 2)}
+
+    return {"lng": centre[0], "lat": centre[1]}
 
 
 def approximate_point(district_pcode: str | None, upazila_text: str | None):
@@ -94,7 +107,7 @@ def approximate_point(district_pcode: str | None, upazila_text: str | None):
     if not district_pcode:
         return None
 
-    districts, upazilas = _centres()
+    districts, upazilas, _ = _centres()
     pcode = district_pcode.strip().upper()
 
     if upazila_text and (pcode, _plain(upazila_text)) in upazilas:

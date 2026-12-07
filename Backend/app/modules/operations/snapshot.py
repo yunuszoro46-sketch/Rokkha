@@ -9,7 +9,9 @@ change" lookup; nothing per item. The demo world is computed, not stored.
 from datetime import datetime, timezone
 
 from app.core.config import settings
-from app.modules.operations import access, coverage, demo_world, geo, repository, teams
+from app.core.database import get_db
+from app.modules.operations import access, coverage, demo_world, repository, teams
+from app.modules.operations import people as persons_view
 from app.modules.prediction import service as prediction_service
 from app.modules.rescue import repository as rescue_repository
 from app.modules.rescue import service as rescue_service
@@ -18,7 +20,6 @@ CHAT = "ops_chat"
 BUCKET_S = 30  # while the demo world runs, the picture changes on its own: a new version every 30 s
 MAX_REQUESTS = 2000
 ACTIVE = ("en_route", "on_site", "returning")
-FAKE_NAMES = ["Rahim", "Karima", "Abdul", "Shirin", "Jamal", "Nasima", "Habib", "Fatema", "Rafiq", "Morjina"]
 
 
 # ==========================================
@@ -65,98 +66,6 @@ async def version(now: datetime | None = None) -> str:
 
 
 # ==========================================
-# PEOPLE
-# ==========================================
-
-def _core(id_: str, kind: str, lng: float, lat: float, approximate: bool, source: dict, waited_min: float,
-          status: str, team_id: str | None, demo: bool) -> dict:
-
-    # What every viewer with a people list sees, plus the fields the triage rule needs.
-    return {"id": id_, "kind": kind, "lng": lng, "lat": lat, "approximate": approximate,
-            "status": status, "needs": source.get("needs") or [], "people": source.get("people", 1),
-            "vulnerable": source.get("vulnerable") or [], "team_id": team_id, "demo": demo,
-            "serious_injury": bool(source.get("serious_injury")), "water_rising": bool(source.get("water_rising")),
-            "waited_min": waited_min}
-
-
-def _real(request: dict, now: datetime) -> dict | None:
-
-    location = request.get("location")
-
-    if location:
-        lng, lat = location["coordinates"]
-        approximate = False
-    else:  # described place only: its upazila, else its district (drawn as approximate)
-        place = request.get("place") or {}
-        district = place.get("district_pcode") or (request.get("district") or {}).get("pcode")
-        point = geo.approximate_point(district, place.get("upazila"))
-        if point is None:
-            return None
-        lng, lat, _ = point
-        approximate = True
-
-    waited = (_aware(now) - _aware(request.get("received_at") or now)).total_seconds() / 60
-
-    return _core(request["id"], "sos", lng, lat, approximate, request, waited, request["status"],
-                 (request.get("team") or {}).get("id"), False)
-
-
-def _real_details(request: dict, user: dict, kind: str) -> dict:
-
-    if kind == "demo_moderator":  # anonymous pins only (6.6)
-        return {}
-
-    shown = rescue_service.for_viewer(request, user)  # contact details only for the teams on it, and moderators
-
-    return {"name": shown.get("contact_name"), "phone": shown.get("contact_phone"), "place": shown.get("place"),
-            "note": shown.get("note"), "reference": shown.get("reference")}
-
-
-def _demo_details(person: dict) -> dict:
-
-    # Made up, like the person: safe for every viewer with a people list.
-    n = int(person["id"].rsplit(":", 1)[1])
-    area, _, landmark = person["place"].partition(", ")
-
-    return {"name": f"{FAKE_NAMES[n % len(FAKE_NAMES)]} (demo)", "phone": f"+880 1000-{n:06d}",
-            "place": {"area": area, "landmark": landmark or None}, "note": person["note"],
-            "reference": f"DEMO-{person['area_id'][:3].upper()}-{n:02d}"}
-
-
-def _helped(team_views: list[dict]) -> dict[str, tuple[str, str]]:
-
-    # Demo people a team is heading to / working at: person id -> (status, team id).
-    out = {}
-
-    for team in team_views:
-        target = (team.get("order") or {}).get("target") or {}
-        if team["status"] in ("en_route", "on_site") and str(target.get("ref") or "").startswith("demo:"):
-            out[target["ref"]] = ("en_route" if team["status"] == "en_route" else "arrived", team["id"])
-
-    return out
-
-
-def _anonymous_order(team: dict) -> dict:
-
-    # A real team's order label can be an SOS reference or a typed place: not for the demo moderator.
-    order = team.get("order")
-
-    if team.get("demo") or not order or not order.get("target"):
-        return team
-
-    return {**team, "order": {**order, "target": {**order["target"], "label": None}}}
-
-
-def _shown(person: dict) -> dict:
-
-    area = geo.area_of(person["lng"], person["lat"])
-    hidden = ("serious_injury", "water_rising", "waited_min")
-
-    return {**{k: v for k, v in person.items() if k not in hidden},
-            "priority": coverage.priority(person), "area_pcode": area["pcode"] if area else None}
-
-
-# ==========================================
 # THE PICTURE
 # ==========================================
 
@@ -172,9 +81,9 @@ async def _risk(now: datetime) -> dict[str, float]:
     return {row["pcode"]: row.get("probability") or 0 for row in (stored or {}).get("predictions", [])}
 
 
-async def _picture(user: dict | None, kind: str, since: str | None) -> dict | None:
+async def _current(now: datetime) -> tuple[str, bool, list[dict]]:
 
-    now = rescue_repository.now()
+    # The version, whether the demo world is on, and every team (one query per collection).
     sos_latest = await repository.latest_update(rescue_repository.REQUESTS)
     chat_latest = await repository.latest_update(CHAT)
     settings_latest, demo_on = await _settings()
@@ -183,10 +92,19 @@ async def _picture(user: dict | None, kind: str, since: str | None) -> dict | No
         await demo_world.ensure_demo_teams()  # once per process
 
     all_teams = await repository.list_teams()
-    current = _compose([sos_latest, chat_latest, settings_latest] + [t.get("updated_at") for t in all_teams], demo_on, now)
+    stamps = [sos_latest, chat_latest, settings_latest] + [t.get("updated_at") for t in all_teams]
 
-    if since is not None and since == current:
-        return None
+    return _compose(stamps, demo_on, now), demo_on, all_teams
+
+
+def _split(items, test=lambda item: True) -> dict:
+
+    return {"real": sum(1 for i in items if test(i) and not i["demo"]), "demo": sum(1 for i in items if test(i) and i["demo"])}
+
+
+async def _build(now: datetime, current: str, demo_on: bool, all_teams: list[dict]) -> dict:
+
+    """The picture shared by every viewer (no personal field applied yet). Never mutated after building."""
 
     requests = await rescue_repository.list_requests({"status": {"$in": rescue_service.OPEN}}, MAX_REQUESTS)
     risk = await _risk(now)
@@ -197,77 +115,99 @@ async def _picture(user: dict | None, kind: str, since: str | None) -> dict | No
         simulated, served = demo_world.advance([t for t in all_teams if _simulated(t) and t.get("base")], persons, now)
 
     team_views = [teams.view(t, now) for t in simulated + [t for t in all_teams if not _simulated(t)]]
-    helped = _helped(team_views)
+    helped = persons_view.helped(team_views)
 
-    people, details = [], {}
+    people, sources = [], {}
     for request in requests:
-        core = _real(request, now)
-        if core is not None:
+        core = persons_view.real(request, now)
+        if core is not None:  # an SOS that cannot be placed has no pin, but still counts below
             people.append(core)
-            details[core["id"]] = request
+            sources[core["id"]] = request
     for person in persons:
         if person["id"] not in served:
             status, team_id = helped.get(person["id"], ("available", None))
-            people.append(_core(person["id"], "demo", person["lng"], person["lat"], False, person,
+            people.append(persons_view.core(person["id"], "demo", person["lng"], person["lat"], False, person,
                                 person["waited_min"], status, team_id, True))
-            details[person["id"]] = person
+            sources[person["id"]] = person
 
     areas = coverage.areas(people, team_views, risk, now)
-    suggestions = coverage.suggest(areas, team_views, now)
-    shown = [_shown(p) for p in people]
-
-    if user is not None:  # personal fields, per viewer rights
-        for p in shown:
-            source = details[p["id"]]
-            p.update(_demo_details(source) if p["demo"] else _real_details(source, user, kind))
-
-    if kind == "demo_moderator":  # it can only act on the demo world, and sees real SOS anonymously
-        suggestions = [s for s in suggestions if s["demo"]]
-        team_views = [_anonymous_order(t) for t in team_views]
+    shown = [persons_view.shown(p) for p in people]
 
     return {
         "version": current,
         "teams": team_views,
         "people": shown,
+        "sources": sources,
         "areas": areas,
-        "suggestions": suggestions,
+        "suggestions": coverage.suggest(areas, team_views, now),
         "demo_world": demo_on,
+        # Real and demo apart, so made-up need never looks like real totals.
         "counts": {
-            "teams_active": sum(t["status"] in ACTIVE for t in team_views),
-            "under_served": sum(a["state"] in ("red", "amber") for a in areas),
-            "open_requests": len(shown),
+            "teams_active": _split(team_views, lambda t: t["status"] in ACTIVE),
+            "under_served": _split(areas, lambda a: a["state"] in ("red", "amber")),
+            "open_requests": {"real": len(requests), "demo": sum(1 for p in shown if p["demo"])},
         },
     }
+
+
+_built: dict = {"key": None, "picture": None}  # the latest picture only: repeated polls of one version reuse it
+
+
+async def _picture(since: str | None) -> dict | None:
+
+    now = rescue_repository.now()
+    current, demo_on, all_teams = await _current(now)
+
+    if since is not None and since == current:
+        return None
+
+    key = (id(get_db()), current)
+
+    if _built["key"] != key:
+        picture = await _build(now, current, demo_on, all_teams)
+        _built.update(key=key, picture=picture)
+
+    return _built["picture"]
 
 
 async def state(user: dict, since: str | None = None) -> dict | None:
 
     """The member / moderator view; None when `since` is still the current version (answer 304)."""
 
-    kind = access.viewer_kind(user)
-    picture = await _picture(user, kind, since)
+    picture = await _picture(since)
 
     if picture is None:
         return None
 
+    kind = access.viewer_kind(user)
     team = user.get("team") if kind == "member" else None
+    sources = picture["sources"]
+    shown_people = [{**p, **(persons_view.demo_details(sources[p["id"]]) if p["demo"]
+                             else persons_view.real_details(sources[p["id"]], user, kind))} for p in picture["people"]]
+    team_views, suggestions = picture["teams"], picture["suggestions"]
+
+    if kind == "demo_moderator":  # it can only act on the demo world, and sees real SOS anonymously
+        suggestions = [s for s in suggestions if s["demo"]]
+        team_views = [persons_view.anonymous_order(t) for t in team_views]
 
     return {"version": picture["version"], "viewer": {"kind": kind, "team_id": team["id"] if team else None},
-            **{k: v for k, v in picture.items() if k != "version"}}
+            "teams": team_views, "people": shown_people, "areas": picture["areas"], "suggestions": suggestions,
+            "demo_world": picture["demo_world"], "counts": picture["counts"]}
 
 
 async def public(since: str | None = None) -> dict | None:
 
-    """Aggregates only: teams, area coverage and counts. No people list, no personal field."""
+    """Aggregates only: teams, area coverage and counts. No people list, no personal field, no exact SOS point."""
 
-    picture = await _picture(None, "public", since)
+    picture = await _picture(since)
 
     if picture is None:
         return None
 
     return {
         "version": picture["version"],
-        "teams": [{k: t.get(k) for k in ("id", "name", "color", "status", "position", "demo")} for t in picture["teams"]],
+        "teams": [{**{k: t.get(k) for k in ("id", "name", "color", "status", "demo")}, "position": persons_view.public_position(t)}
+                  for t in picture["teams"]],
         "areas": [{k: a[k] for k in ("pcode", "name", "state", "waiting", "by_need", "demo")} for a in picture["areas"]],
         "counts": picture["counts"],
     }

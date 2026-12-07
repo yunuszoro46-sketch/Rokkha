@@ -12,7 +12,7 @@ from app.modules.operations import geo, snapshot
 from tests.test_api_ops_accounts import OPS, register
 from tests.test_api_rescue import SOS, account, database
 from tests.test_api_rescue_board import MANUAL_PLACE, send, setup_two_teams, team_member
-from tests.test_ops_orders import demo_moderator, order, sos_target, with_base
+from tests.test_ops_orders import HAOR, demo_moderator, order, set_status, sos_target, with_base
 
 PERSONAL = {"name", "phone", "place", "note", "reference", "email", "contact_name", "contact_phone"}
 STATE = f"{OPS}/state"
@@ -69,7 +69,9 @@ def test_state_contains_real_sos_and_demo_people_with_versions(client):
     assert any(t["demo"] for t in body["teams"])
     assert body["areas"] and {"state", "center", "demo", "pcode"} <= set(body["areas"][0])
     assert set(body["counts"]) == {"teams_active", "under_served", "open_requests"}
-    assert body["counts"]["open_requests"] == len(body["people"])
+    counts = body["counts"]
+    assert counts["open_requests"] == {"real": 1, "demo": len(demo)}
+    assert counts["teams_active"]["real"] == 0 and counts["teams_active"]["demo"] >= 0
     assert isinstance(body["suggestions"], list)
 
 
@@ -143,7 +145,7 @@ def test_public_view_has_no_personal_fields(client):
     assert all(set(a) == {"pcode", "name", "state", "waiting", "by_need", "demo"} for a in body["areas"])
     real = [a for a in body["areas"] if not a["demo"]]
     assert sum(a["waiting"] for a in real) == 5 + 5
-    assert body["counts"]["open_requests"] >= 2
+    assert body["counts"]["open_requests"]["real"] == 2 and body["counts"]["open_requests"]["demo"] > 0
 
 
 def test_pending_or_anonymous_cannot_read_state(client):
@@ -166,6 +168,12 @@ def test_member_sees_contact_details_only_for_own_requests(client):
     assert mine["viewer"] == {"kind": "member", "team_id": alpha_team["id"]}
     seen = person(mine, receipt["id"])
     assert seen["name"] == "Rahima" and seen["team_id"] == alpha_team["id"] and seen["status"] == "accepted"
+
+    # Only the fields the board's SosResponse shows, even if the stored place has extras.
+    database()["sos_requests"].update_one({"_id": receipt["id"]}, {"$set": {"place": {"village": "X", "secret": "s"}}})
+    database()["sos_requests"].update_one({"_id": receipt["id"]}, {"$currentDate": {"updated_at": True}})
+    place = person(state(client, alpha), receipt["id"])["place"]
+    assert place["village"] == "X" and "secret" not in place
 
     other = person(state(client, bravo), receipt["id"])
     assert other["name"] is None and other["phone"] is None
@@ -247,10 +255,76 @@ def test_order_on_command_centre_shows_on_board_and_state(client):
     assert team["status"] == "en_route" and team["order"]["target"]["ref"] == receipt["id"]
     seen = person(after, receipt["id"])
     assert seen["status"] == "en_route" and seen["team_id"] == alpha_team["id"]
-    assert after["counts"]["teams_active"] >= 1
+    assert after["counts"]["teams_active"]["real"] == 1
     assert team["order"]["target"]["label"]
 
     # The demo moderator sees the real team moving, but not the SOS reference it is labelled with.
     anonymous = state(client, demo_moderator(client))
     real_team = next(t for t in anonymous["teams"] if t["id"] == alpha_team["id"])
     assert real_team["status"] == "en_route" and real_team["order"]["target"]["label"] is None
+
+
+def public_points(client):
+    body = client.get(f"{OPS}/public").json()
+    return [(t["position"]["lng"], t["position"]["lat"]) for t in body["teams"] if t["position"]]
+
+
+def test_public_never_shows_a_point_near_a_real_sos(client):
+
+    admin, alpha, _, alpha_team, _ = setup_two_teams(client)
+    with_base(client, admin, alpha_team)
+    _, receipt = send(client)
+    assert order(client, admin, alpha_team["id"], sos_target(receipt["id"])).status_code == 200
+
+    en_route = public_points(client)
+    assert set_status(client, alpha, "on_site").status_code == 200
+    on_site = public_points(client)
+
+    # The moderator sees the team exactly at the person; the public only the upazila centre.
+    team = next(t for t in state(client, admin)["teams"] if t["id"] == alpha_team["id"])
+    assert (team["position"]["lng"], team["position"]["lat"]) == pytest.approx(tuple(HAOR))
+    assert en_route and on_site
+    for point in en_route + on_site:
+        assert geo.haversine_m(point, tuple(HAOR)) > 500
+
+
+def test_an_sos_that_cannot_be_placed_still_counts(client):
+
+    admin = account(client, "admin@example.org", "admin")
+    demo_off(client, admin)
+    _, receipt = send(client)
+    database()["sos_requests"].update_one({"_id": receipt["id"]}, {"$set": {
+        "location": None, "place": {"district_pcode": "BD9999", "village": "X"}, "district": {"pcode": "BD9999"}}})
+    database()["sos_requests"].update_one({"_id": receipt["id"]}, {"$currentDate": {"updated_at": True}})
+
+    body = state(client, admin)
+
+    assert body["people"] == []
+    assert body["counts"]["open_requests"] == {"real": 1, "demo": 0}
+    assert client.get(f"{OPS}/public").json()["counts"]["open_requests"] == {"real": 1, "demo": 0}
+
+
+def test_repeated_polls_of_one_version_build_the_picture_once(client, monkeypatch):
+
+    admin = account(client, "admin@example.org", "admin")
+    demo_off(client, admin)
+    send(client)
+    builds = []
+    real_build = snapshot._build
+
+    async def counting(*args):
+        builds.append(args[1])
+        return await real_build(*args)
+
+    monkeypatch.setattr(snapshot, "_build", counting)
+
+    first = client.get(f"{OPS}/public", params={"since": "bogus"}).json()
+    again = client.get(f"{OPS}/public", params={"since": "older"}).json()
+    seen = state(client, admin)
+
+    assert first == again and seen["version"] == first["version"]
+    assert len(builds) == 1
+
+    send(client)  # a change: a new version, built once more
+    client.get(f"{OPS}/public")
+    assert len(builds) == 2

@@ -145,11 +145,18 @@ class PublicArea(BaseModel):
     demo: bool
 
 
+class RealDemo(BaseModel):
+
+    real: int
+    demo: int
+
+
 class PublicCounts(BaseModel):
 
-    teams_active: int
-    under_served: int
-    open_requests: int
+    # Real and demo apart: made-up need must never look like real totals.
+    teams_active: RealDemo
+    under_served: RealDemo
+    open_requests: RealDemo
 
 
 class PublicState(BaseModel):
