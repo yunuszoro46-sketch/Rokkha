@@ -96,3 +96,28 @@ test("demo moderator sends a demo team to a demo person and chats in the demo ch
   await chat.getByRole("button", { name: "Send message" }).click();
   await expect(chat.getByText(text)).toBeVisible({ timeout: 15_000 });
 });
+
+test("a team member sees the shared live map, their team card and a chat button", async ({ page }) => {
+  const res = await page.request.post(`${API}/auth/demo`, { data: { role: "rescuer" } });
+  test.skip(res.status() === 404, "one-click demo entry is switched off on this backend");
+  const token = (await res.json()).token as string;
+  await page.addInitScript((t) => {
+    try {
+      localStorage.setItem("rokkha_token", t);
+      localStorage.setItem("rokkha_lang", "en");
+    } catch {}
+  }, token);
+  await page.goto("/rescue");
+  await expect(page.getByRole("tab", { name: "Mission map" })).toHaveAttribute("aria-selected", "true", { timeout: 60_000 });
+  // No moderator tab for a team member.
+  await expect(page.getByRole("tab", { name: "Command centre" })).toHaveCount(0);
+  // Core first: the map with teams and the member's own team card.
+  await expect(page.locator(".rk-cm-team").first()).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByRole("region", { name: "My team" })).toContainText("Rokkha Demo Rescue Team");
+  // Chat is one click away; a demo account only gets the demo channel.
+  await page.getByRole("button", { name: /^Chat/ }).click();
+  await expect(page.getByRole("region", { name: /Chat/ }).first()).toBeVisible();
+  // The SOS board tab reads the same data.
+  await page.getByRole("tab", { name: "Live SOS board" }).click();
+  await expect(page.getByRole("tab", { name: "Live SOS board" })).toHaveAttribute("aria-selected", "true");
+});

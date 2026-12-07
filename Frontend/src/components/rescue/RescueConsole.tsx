@@ -1,7 +1,7 @@
 "use client";
 
-// The rescue portal: the mission map (default) and the live SOS board with
-// the real requests citizens sent. Without a rescuer login it offers the
+// The rescue portal: the Command centre (moderators), the mission map and the
+// live SOS board — all reading the same shared live data. Without a rescuer login it offers the
 // one-click demo entry instead of a password form.
 
 import React, { useEffect, useState } from "react";
@@ -10,7 +10,7 @@ import { AccountUser } from "@/services/auth";
 import { Language } from "@/lib/translations";
 import { RescuePanel } from "../RescuePanel";
 import { QuickEntry } from "../QuickEntry";
-import { RescueMissions } from "./RescueMissions";
+import { MemberMissions } from "./MemberMissions";
 import { OpsStateProvider } from "./useOpsState";
 import { CommandCentre } from "./CommandCentre";
 
@@ -81,7 +81,7 @@ export function RescueConsole({ user, lang, onEntered, onOpenLogin }: Props) {
           {shown === "command"
             ? tr("Live picture of every team and request", "সব দল ও অনুরোধের লাইভ চিত্র")
             : shown === "missions"
-            ? tr("Demo requests, real road routes", "ডেমো অনুরোধ, আসল সড়ক পথ")
+            ? tr("Your team's order and the live map", "আপনার দলের নির্দেশ ও লাইভ মানচিত্র")
             : tr("Real requests sent with the SOS button", "SOS বোতামে পাঠানো আসল অনুরোধ")}
         </span>
       </div>
@@ -90,7 +90,7 @@ export function RescueConsole({ user, lang, onEntered, onOpenLogin }: Props) {
           <CommandCentre bn={bn} />
         </div>
       ) : shown === "missions" ? (
-        <RescueMissions lang={lang} teamName={user?.team ? `${user.team.name}` : null} />
+        <MemberMissions bn={bn} demo={Boolean(user?.email?.endsWith("@demo.rokkha.app"))} />
       ) : (
         <RescuePanel user={user} lang={lang} onOpenLogin={onOpenLogin} />
       )}
