@@ -5,7 +5,7 @@ from app.modules.accounts.schemas import UserResponse
 from app.modules.admin import audit
 from app.modules.operations import access, repository
 from app.modules.operations import teams
-from app.modules.operations.schemas import ApproveRequest, PendingAccountsResponse, TeamPatch
+from app.modules.operations.schemas import ApproveRequest, DemoWorldToggle, PendingAccountsResponse, TeamPatch
 from app.modules.rescue import repository as rescue_repository
 from app.modules.rescue import service as rescue_service
 
@@ -92,3 +92,16 @@ async def patch_team(team_id: str, data: TeamPatch, user: dict = Depends(access.
     updated = await repository.update_team(team_id, fields)
 
     return teams.view(updated, rescue_repository.now())
+
+
+# ==========================================
+# DEMO WORLD
+# ==========================================
+
+@router.put("/demo-world")
+async def set_demo_world(data: DemoWorldToggle, moderator: dict = Depends(access.real_moderator)):
+
+    await repository.set_demo_enabled(data.enabled)
+    await audit.record(moderator, "demo_world_toggled", "setting", "demo_world", "Demo world", details={"enabled": data.enabled})
+
+    return {"enabled": data.enabled}

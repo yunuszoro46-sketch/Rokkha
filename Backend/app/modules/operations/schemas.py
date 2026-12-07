@@ -51,3 +51,8 @@ class TeamPatch(BaseModel):
     color: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
     capabilities: list[Capability] | None = None
     base: Point | None = None
+
+
+class DemoWorldToggle(BaseModel):
+
+    enabled: bool

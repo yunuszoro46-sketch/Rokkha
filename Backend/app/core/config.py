@@ -43,6 +43,10 @@ class Settings(BaseSettings):
     # Set to false to switch the demo buttons off.
     DEMO_LOGIN_ENABLED: bool = True
 
+    # The Command centre's simulated people in need and moving demo teams.
+    # A real moderator can also switch them off at run time (PUT /ops/demo-world).
+    DEMO_WORLD_ENABLED: bool = True
+
     model_config = SettingsConfigDict(
         env_file=".env",
         extra="ignore"
