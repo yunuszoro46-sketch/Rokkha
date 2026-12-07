@@ -72,7 +72,7 @@ export function SuggestionBar({ suggestions, teams, bn, canSend, onSend, embedde
               )}
               {s.demo && <span className="ml-1 rounded bg-rk-page px-1 text-[10px] font-bold uppercase text-rk-muted">{tr("demo", "ডেমো")}</span>}
             </p>
-            <div className="flex shrink-0 items-center gap-1.5">
+            <div className={`flex shrink-0 items-center gap-1.5 ${embedded ? "w-full justify-end" : ""}`}>
               {canSend(s) && (
                 <button type="button" className={`${BTN_MAIN} px-3 py-1.5`} disabled={busy !== null} onClick={() => send(s)}>
                   {busy === key && <Loader2 className="h-3.5 w-3.5 animate-spin" />}

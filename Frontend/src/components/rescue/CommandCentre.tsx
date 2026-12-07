@@ -8,12 +8,14 @@
 // with the tabs Teams / Chat / AI. Every write goes through `act`.
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { MousePointerClick, Users } from "lucide-react";
+import { Eye, MessageSquare, MousePointerClick, UserPlus, Users } from "lucide-react";
 import { listPending, recallTeam, sendTeam, type LngLatPoint, type OpsState, type OpsSuggestion, type OpsTeam, type PendingAccount } from "@/services/operations";
 import { roadRoute } from "@/services/routing";
-import { CommandMap, FocusBar, type CommandMapHandle, type MapFocus, type Selection } from "./CommandMap";
+import { CommandMap, FocusBar, type CommandMapHandle, type Hover, type MapFocus, type Selection } from "./CommandMap";
 import { districtOf } from "./commandMapLayers";
 import { useOpsState } from "./useOpsState";
+import { useHazards } from "./useHazards";
+import { SideRail } from "./SideRail";
 import { StatsBar } from "./panels/StatsBar";
 import { TeamsPanel, teamSummary } from "./panels/TeamsPanel";
 import { ChatPanel, chatChannels, useChatUnread } from "./panels/ChatPanel";
@@ -25,7 +27,7 @@ import { ApproveDialog } from "./panels/ApproveDialog";
 import { CloseSosDialog, MoreMenu } from "./panels/MoreMenu";
 import { FacilitiesPanel } from "./panels/FacilitiesPanel";
 import {
-  BTN_SOFT, PANEL, areaDestination, canDirect, errorText, makeTr, n, personDestination, pointDestination, readStore, teamPoint, writeStore,
+  BTN_SOFT, PANEL, areaDestination, canDirect, errorText, makeTr, n, personDestination, pointDestination, readStore, showLiveMissions, teamPoint, useMedia, writeStore,
   type Destination,
 } from "./panels/ccShared";
 
@@ -54,6 +56,11 @@ export function CommandCentre({ bn }: { bn: boolean }) {
   const kind = state?.viewer.kind;
   const realModerator = kind === "moderator";
   const phone = useIsPhone();
+  // Wide screens: the map stays clean and everything else lives in a left and a right panel.
+  const wide = useMedia("(min-width: 1024px)");
+  const { forecast } = useHazards();
+  const [hot, setHot] = useState<Hover | null>(null);
+  const [rightTab, setRightTab] = useState<"details" | "chat">("details");
   const mapRef = useRef<CommandMapHandle>(null);
 
   const [selected, setSelected] = useState<Selection | null>(null);
@@ -79,6 +86,11 @@ export function CommandCentre({ bn }: { bn: boolean }) {
       return next;
     });
 
+  // Picking, sending or setting up something brings the details tab forward.
+  useEffect(() => {
+    if (selected || sending || settingsFor) setRightTab("details");
+  }, [selected, sending, settingsFor]);
+
   const say = useCallback((kindOf: "ok" | "error", text: string) => setNotice({ kind: kindOf, text }), []);
   useEffect(() => {
     if (notice?.kind !== "ok") return;
@@ -98,7 +110,7 @@ export function CommandCentre({ bn }: { bn: boolean }) {
   }, [realModerator, loadPending]);
 
   const channels = state ? chatChannels(kind, state.teams, state.viewer.team_id, bn) : [];
-  const chatOpen = phone ? sheet === "chat" : panels.chat;
+  const chatOpen = phone ? sheet === "chat" : wide ? rightTab === "chat" : panels.chat;
   const unread = useChatUnread(channels.map((c) => c.id), chatOpen || !state);
 
   const teamById = (id: string | null) => (id && state ? state.teams.find((t) => t.id === id) ?? null : null);
@@ -233,6 +245,171 @@ export function CommandCentre({ bn }: { bn: boolean }) {
     ? tr(`Click a person, an area or any point on the map to send ${armedTeam.name}.`, `${armedTeam.name} পাঠাতে মানচিত্রে একজন মানুষ, এলাকা বা যেকোনো বিন্দুতে ক্লিক করুন।`)
     : pick ? tr("Click the map to choose the point.", "বিন্দু বেছে নিতে মানচিত্রে ক্লিক করুন।") : null;
 
+  const dialogs = realModerator && state ? (
+    <>
+      <ApproveDialog open={approveOpen} onOpenChange={setApproveOpen} accounts={pending} teams={state.teams} bn={bn} onChanged={loadPending} onNotice={say} />
+      <CloseSosDialog open={closeOpen} onOpenChange={setCloseOpen} people={state.people} preselect={selected?.kind === "person" ? selected.id : null} bn={bn} onNotice={say} />
+    </>
+  ) : null;
+  const reconnecting = !state && offline ? (
+    <div className="absolute inset-x-0 top-1/3 z-10 mx-auto w-fit rounded-xl bg-white px-4 py-3 text-sm text-rk-muted shadow">
+      {tr("The server is waking up. Trying again…", "সার্ভার চালু হচ্ছে। আবার চেষ্টা করা হচ্ছে…")}
+      <button type="button" className={`${BTN_SOFT} ml-2 py-1`} onClick={() => window.location.reload()}>{tr("Reload", "আবার লোড")}</button>
+    </div>
+  ) : null;
+
+  if (wide) {
+    const tabBtn = (id: "details" | "chat", label: React.ReactNode) => (
+      <button
+        key={id}
+        type="button"
+        role="tab"
+        aria-selected={rightTab === id}
+        onClick={() => setRightTab(id)}
+        className={`relative -mb-px border-b-2 px-3 py-2.5 text-sm font-bold ${rightTab === id ? "border-rk-forest text-rk-forest" : "border-transparent text-rk-muted hover:text-rk-forest"}`}
+      >
+        {label}
+      </button>
+    );
+    return (
+      <div className="flex h-full w-full overflow-hidden bg-white">
+        <aside aria-label={tr("Districts and teams", "জেলা ও দল")} className="flex w-[300px] shrink-0 flex-col border-r border-rk-line bg-white xl:w-[340px]">
+          <SideRail
+            counts={state?.counts ?? null}
+            offline={offline}
+            demoOnly={kind === "demo_moderator"}
+            bn={bn}
+            areas={state?.areas ?? []}
+            teams={state?.teams ?? []}
+            forecast={forecast}
+            focus={focus}
+            hot={hot}
+            onHover={setHot}
+            onPickDistrict={(pcode) => mapRef.current?.focusDistrict(pcode)}
+            selectedTeamId={selected?.kind === "team" ? selected.id : null}
+            onPickTeam={(t) => select({ kind: "team", id: t.id })}
+            pending={pending.length}
+            onOpenPending={realModerator ? () => setApproveOpen(true) : undefined}
+          />
+        </aside>
+
+        <div className="relative min-w-0 flex-1">
+          <CommandMap
+            ref={mapRef}
+            mode="moderator"
+            selected={selected}
+            onSelect={select}
+            onPickPoint={onPickPoint}
+            bn={bn}
+            onFocusChange={setFocus}
+            preview={sending ? preview : null}
+            hot={hot}
+            onHover={setHot}
+            clean
+          />
+          {(hint || notice) && (
+            <div className="pointer-events-none absolute inset-x-0 top-14 z-20 flex flex-col items-center gap-1.5 px-14">
+              {hint && (
+                <div role="status" className="pointer-events-auto flex max-w-[560px] items-center gap-2 rounded-xl bg-rk-forest px-3 py-2 text-sm font-semibold text-white shadow-md">
+                  <MousePointerClick className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>{hint}</span>
+                  <button type="button" className="rounded-lg bg-white/15 px-2 py-0.5 text-xs font-bold hover:bg-white/25" onClick={() => { setArmed(null); setPick(null); }}>
+                    {tr("Cancel", "বাতিল")}
+                  </button>
+                </div>
+              )}
+              {notice && (
+                <div
+                  role={notice.kind === "error" ? "alert" : "status"}
+                  className={`pointer-events-auto flex max-w-[560px] items-center gap-2 rounded-xl px-3 py-2 text-sm font-semibold shadow-md ${notice.kind === "error" ? "bg-rk-danger-soft text-rk-danger" : "bg-rk-success-soft text-rk-success"}`}
+                >
+                  <span>{notice.text}</span>
+                  <button type="button" className="text-xs underline" onClick={() => setNotice(null)}>{tr("Close", "বন্ধ")}</button>
+                </div>
+              )}
+            </div>
+          )}
+          {empty && !card && (
+            <div className={`${PANEL} absolute inset-x-0 bottom-14 z-10 mx-auto max-w-md space-y-1.5 p-4 text-center`}>
+              <Users className="mx-auto h-6 w-6 text-rk-brand" aria-hidden="true" />
+              <h3 className="text-base font-extrabold text-rk-forest">{tr("No teams or requests yet", "এখনো কোনো দল বা অনুরোধ নেই")}</h3>
+              <p className="text-sm text-rk-muted">
+                {tr(
+                  "Volunteers sign up as rescuers on the login page. They appear under Pending approval; approve each one into a team and the team shows here. Requests appear as soon as someone presses SOS.",
+                  "স্বেচ্ছাসেবকরা লগ-ইন পাতায় উদ্ধারকারী হিসেবে নিবন্ধন করেন। তাঁরা 'অনুমোদনের অপেক্ষায়' তালিকায় আসেন; প্রত্যেককে একটি দলে অনুমোদন দিলে দলটি এখানে দেখা যাবে। কেউ SOS চাপলেই অনুরোধ এখানে আসে।"
+                )}
+              </p>
+            </div>
+          )}
+          {reconnecting}
+        </div>
+
+        <aside aria-label={tr("Details and chat", "বিবরণ ও চ্যাট")} className="flex w-[320px] shrink-0 flex-col border-l border-rk-line bg-rk-page xl:w-[370px]">
+          <div className="flex items-center gap-1 border-b border-rk-line bg-white px-2">
+            <div role="tablist" aria-label={tr("Right panel", "ডান প্যানেল")} className="flex">
+              {tabBtn("details", tr("Details", "বিবরণ"))}
+              {tabBtn(
+                "chat",
+                <span className="inline-flex items-center gap-1.5">
+                  <MessageSquare className="h-4 w-4" aria-hidden="true" />
+                  {tr("Chat", "চ্যাট")}
+                  {unread > 0 && <span className="rounded-full bg-rk-danger px-1.5 text-[11px] leading-[18px] text-white">{n(unread, bn)}</span>}
+                </span>
+              )}
+            </div>
+            <div className="ml-auto flex items-center gap-1.5 py-1.5">
+              {pending.length > 0 && realModerator && (
+                <button type="button" onClick={() => setApproveOpen(true)} className="inline-flex h-8 items-center gap-1 rounded-lg border border-rk-line bg-white px-2 text-xs font-bold text-rk-forest hover:bg-rk-page" aria-label={tr(`Pending approval (${pending.length})`, `অনুমোদনের অপেক্ষায় (${n(pending.length, bn)})`)}>
+                  <UserPlus className="h-4 w-4" aria-hidden="true" />
+                  <span className="rounded-full bg-rk-danger px-1.5 text-[11px] text-white">{n(pending.length, bn)}</span>
+                </button>
+              )}
+              {menu ?? (
+                <a
+                  href="/rescue?view=live"
+                  onClick={showLiveMissions}
+                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-rk-line bg-white px-2 text-xs font-bold text-rk-forest hover:bg-rk-page"
+                  aria-label={tr("Live missions map", "লাইভ মিশন মানচিত্র")}
+                >
+                  <Eye className="h-4 w-4" aria-hidden="true" />
+                  {tr("Live missions", "লাইভ মিশন")}
+                </a>
+              )}
+            </div>
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            {rightTab === "chat" ? (
+              state ? <ChatPanel channels={channels} bn={bn} embedded /> : <p className="p-4 text-sm text-rk-muted">{tr("Loading the live picture…", "লাইভ চিত্র লোড হচ্ছে…")}</p>
+            ) : (
+              <div className="space-y-3 p-3">
+                {facilities && realModerator && (
+                  <FacilitiesPanel bn={bn} onClose={() => setFacilities(false)} picking={pick?.purpose === "facility"} onPickPoint={(done) => setPick({ purpose: "facility", done })} />
+                )}
+                {card ?? (
+                  <>
+                    <p className="rounded-xl bg-white px-3 py-2.5 text-sm text-rk-muted">
+                      {tr(
+                        "Click a district, team or person on the map or in the lists on the left. Its details and the one main button show up here.",
+                        "মানচিত্রে বা বাঁ দিকের তালিকায় জেলা, দল বা মানুষের ওপর ক্লিক করুন। বিবরণ ও প্রধান বোতাম এখানে আসবে।"
+                      )}
+                    </p>
+                    <div>
+                      <h3 className="mb-1.5 px-1 text-[11px] font-bold uppercase tracking-wide text-rk-muted">{tr("AI suggestions", "এআই পরামর্শ")}</h3>
+                      <div className={`${PANEL} overflow-hidden`}>
+                        <SuggestionBar suggestions={suggestions} teams={teams} bn={bn} canSend={canSendSuggestion} onSend={sendSuggestion} embedded />
+                      </div>
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+        </aside>
+        {dialogs}
+      </div>
+    );
+  }
+
   return (
     <div className="relative h-full w-full overflow-hidden">
       <div className="absolute inset-0">
@@ -343,18 +520,8 @@ export function CommandCentre({ bn }: { bn: boolean }) {
           </div>
         )}
       </div>
-      {realModerator && state && (
-        <>
-          <ApproveDialog open={approveOpen} onOpenChange={setApproveOpen} accounts={pending} teams={state.teams} bn={bn} onChanged={loadPending} onNotice={say} />
-          <CloseSosDialog open={closeOpen} onOpenChange={setCloseOpen} people={state.people} preselect={selected?.kind === "person" ? selected.id : null} bn={bn} onNotice={say} />
-        </>
-      )}
-      {!state && offline && (
-        <div className="absolute inset-x-0 top-1/3 z-10 mx-auto w-fit rounded-xl bg-white px-4 py-3 text-sm text-rk-muted shadow">
-          {tr("The server is waking up. Trying again…", "সার্ভার চালু হচ্ছে। আবার চেষ্টা করা হচ্ছে…")}
-          <button type="button" className={`${BTN_SOFT} ml-2 py-1`} onClick={() => window.location.reload()}>{tr("Reload", "আবার লোড")}</button>
-        </div>
-      )}
+      {dialogs}
+      {reconnecting}
     </div>
   );
 }

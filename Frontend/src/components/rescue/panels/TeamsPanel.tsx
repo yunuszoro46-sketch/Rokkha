@@ -33,6 +33,9 @@ interface Props {
   embedded?: boolean;
   /** The district the map is focused on: nearest teams first. */
   focus?: MapFocus | null;
+  /** The team the mouse is on (map or list): its row lights up. */
+  hotId?: string | null;
+  onHoverTeam?: (id: string | null) => void;
 }
 
 export function teamSummary(teams: OpsTeam[], bn: boolean): string {
@@ -67,7 +70,7 @@ function useDistrictAt() {
   }, [fc]);
 }
 
-export function TeamsPanel({ teams, bn, open, onToggle, selectedId, onPick, pending, onOpenPending, embedded, focus }: Props) {
+export function TeamsPanel({ teams, bn, open, onToggle, selectedId, onPick, pending, onOpenPending, embedded, focus, hotId, onHoverTeam }: Props) {
   const tr = makeTr(bn);
   const [filter, setFilter] = useState<Filter>("all");
   const [grouping, setGrouping] = useState<Grouping>("status");
@@ -179,8 +182,12 @@ export function TeamsPanel({ teams, bn, open, onToggle, selectedId, onPick, pend
                   data-demo={String(t.demo)}
                   data-placed={String(!!(t.position || t.base))}
                   onClick={() => onPick(t)}
+                  onMouseEnter={() => onHoverTeam?.(t.id)}
+                  onMouseLeave={() => onHoverTeam?.(null)}
+                  onFocus={() => onHoverTeam?.(t.id)}
+                  onBlur={() => onHoverTeam?.(null)}
                   aria-current={selectedId === t.id ? "true" : undefined}
-                  className={`flex w-full items-center gap-2 rounded-xl px-2 py-1.5 text-left text-sm transition ${selectedId === t.id ? "bg-rk-brand-soft" : "hover:bg-rk-page"}`}
+                  className={`flex w-full items-center gap-2 rounded-xl px-2 py-1.5 text-left text-sm transition ${selectedId === t.id ? "bg-rk-brand-soft" : hotId === t.id ? "bg-rk-page ring-1 ring-rk-brand/40" : "hover:bg-rk-page"}`}
                 >
                   <span
                     className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[11px] font-extrabold text-white"

@@ -223,10 +223,12 @@ const CSS = `
 .rk-cm-btn:focus-visible{outline:3px solid #1a73e8;outline-offset:3px;border-radius:9999px}
 .rk-cm-team{width:38px;height:38px}
 .rk-cm-team .disc{transition:transform .18s ease}
-.rk-cm-team:hover .disc,.rk-cm-team.is-sel .disc{transform:scale(1.18)}
+.rk-cm-team:hover .disc,.rk-cm-team.is-sel .disc,.rk-cm-team.is-hot .disc{transform:scale(1.22)}
+.rk-cm-team.is-hot{z-index:9!important}
+.rk-cm-team.is-hot .disc{box-shadow:0 0 0 3px var(--ring),0 0 0 8px rgba(255,255,255,.85),0 4px 14px rgba(15,23,42,.45)}
 .rk-cm-team .disc{position:absolute;inset:0;border-radius:9999px;display:flex;align-items:center;justify-content:center;color:#fff;font:800 13px/1 ${FONT};letter-spacing:.02em;border:3px solid #fff;box-shadow:0 0 0 3px var(--ring),0 4px 12px rgba(15,23,42,.38);text-shadow:0 1px 2px rgba(0,0,0,.35)}
 .rk-cm-team .name{position:absolute;left:50%;bottom:calc(100% + 8px);transform:translateX(-50%);white-space:nowrap;padding:3px 9px;border-radius:9999px;background:#0f172a;color:#fff;font:700 11.5px/1.25 ${FONT};box-shadow:0 2px 8px rgba(0,0,0,.3);opacity:0;pointer-events:none;transition:opacity .15s}
-.rk-cm-team:hover .name,.rk-cm-team.is-sel .name,.rk-cm-team:focus-visible .name{opacity:1}
+.rk-cm-team:hover .name,.rk-cm-team.is-sel .name,.rk-cm-team.is-hot .name,.rk-cm-team:focus-visible .name{opacity:1}
 .rk-cm-tag{position:absolute;left:50%;top:calc(100% + 2px);transform:translateX(-50%);padding:0 5px;border-radius:6px;background:#fff;color:#64748b;border:1px dashed #94a3b8;font:700 8.5px/13px ${FONT};text-transform:uppercase;letter-spacing:.04em;pointer-events:none;white-space:nowrap}
 .rk-cm-person{width:26px;height:26px}
 .rk-cm-person .dot{position:absolute;inset:0;border-radius:9999px;display:flex;align-items:center;justify-content:center;box-sizing:border-box;color:#fff;font:800 11px/1 ${FONT};border:2.5px solid #fff;box-shadow:0 2px 6px rgba(15,23,42,.4)}

@@ -60,8 +60,8 @@ test("demo moderator sends a demo team to a demo person and chats in the demo ch
   await expect(page.getByRole("switch", { name: /Demo world/ })).toHaveCount(0);
   await expect(page.getByRole("menuitem", { name: /Facilities/ })).toHaveCount(0);
 
-  // Open the team list from its one-line summary and pick a demo team, preferring one that is free.
-  await page.getByRole("button", { name: /teams ·/ }).first().click();
+  // Open the Teams list in the left panel and pick a demo team, preferring one that is free.
+  await page.getByRole("tab", { name: /^Teams/ }).click();
   // Only a team with a known position (base or live) can be sent; a demo team without a base is listed but not drawn.
   const placed = '[data-cc-team][data-demo="true"][data-placed="true"]';
   const free = page.locator(`${placed}[data-status="available"], ${placed}[data-status="returning"]`);
@@ -84,11 +84,11 @@ test("demo moderator sends a demo team to a demo person and chats in the demo ch
 
   // The team list shows it en route.
   const list = page.getByRole("region", { name: "Teams" });
-  if (!(await list.isVisible())) await page.getByRole("button", { name: /teams ·/ }).first().click();
+  if (!(await list.isVisible())) await page.getByRole("tab", { name: /^Teams/ }).click();
   await expect(page.locator(`[data-cc-team][data-name="${teamName}"]`)).toContainText("en route", { timeout: 15_000 });
 
   // Chat: only the demo channel; a message posted there appears.
-  await page.getByRole("button", { name: /^Chat/ }).click();
+  await page.getByRole("tab", { name: /^Chat/ }).click();
   const chat = page.getByRole("region", { name: "Chat" });
   const channel = chat.getByRole("combobox", { name: "Channel" });
   await expect(channel.locator("option")).toHaveCount(1);

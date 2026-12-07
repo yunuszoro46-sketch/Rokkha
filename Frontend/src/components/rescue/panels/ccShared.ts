@@ -1,5 +1,6 @@
 // Small helpers shared by the Command centre panels: words, storage, targets, rights.
 
+import { useEffect, useState } from "react";
 import { AuthError } from "@/services/auth";
 import type { OpsArea, OpsPerson, OpsTeam, OrderTarget, ViewerKind } from "@/services/operations";
 import { teamPositionAt } from "@/lib/opsGeo";
@@ -139,4 +140,17 @@ export const LIVE_MISSIONS_EVENT = "rk:rescue-live";
 export function showLiveMissions(e: { preventDefault(): void }): void {
   e.preventDefault();
   window.dispatchEvent(new Event(LIVE_MISSIONS_EVENT));
+}
+
+/** A CSS media query as a boolean. Read once on first render: the rescue panel only ever runs in the browser. */
+export function useMedia(query: string): boolean {
+  const [match, setMatch] = useState(() => typeof window !== "undefined" && window.matchMedia(query).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(query);
+    const on = () => setMatch(mq.matches);
+    on();
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, [query]);
+  return match;
 }

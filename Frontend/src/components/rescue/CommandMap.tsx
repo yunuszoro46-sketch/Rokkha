@@ -31,12 +31,12 @@ import {
   personPin, remainingRoute, teamFraction, type AreaLike, type Selection,
 } from "./commandMapLayers";
 import {
-  canServe, divisionTintExpr, ensureExtraStyles, fmtKmShort, focusMask, insideFeature, km, linkFeatures, nearestLinks, padBox, placeLabel,
-  zoomBand, type MapFocus,
+  CLEAN_PAD, canServe, divisionTintExpr, ensureExtraStyles, fmtKmShort, focusMask, insideFeature, km, linkFeatures, nearestLinks, padBox, placeLabel,
+  zoomBand, type Hover, type MapFocus,
 } from "./commandMapExtras";
 
 export type { Selection } from "./commandMapLayers";
-export type { MapFocus } from "./commandMapExtras";
+export type { Hover, MapFocus } from "./commandMapExtras";
 
 export interface CommandMapHandle {
   /** Smoothly bring a team, person or area into view. */
@@ -60,6 +60,12 @@ interface Props {
   externalFocusBar?: boolean;
   /** A route being considered (the send card): drawn with its safe / risky / blocked stretches. */
   preview?: [number, number][] | null;
+  /** The district or team to light up (set by the map's own hover and by the side lists). */
+  hot?: Hover | null;
+  /** Told when the mouse moves onto or off a district or team on the map. */
+  onHover?: (h: Hover | null) => void;
+  /** Side panels hold the controls: fitted views only keep clear of the map's own buttons. */
+  clean?: boolean;
 }
 
 type AnyTeam = OpsTeam | PublicState["teams"][number];
@@ -72,9 +78,10 @@ const motionOk = () => typeof window !== "undefined" && !window.matchMedia("(pre
 // Wide enough that a wide screen can still show the whole country (the mask hides everything outside it).
 const MAX_BOUNDS: [[number, number], [number, number]] = [[83.5, 18.6], [97.2, 28.4]];
 const FOCUS_PADDING = { top: 120, bottom: 130, left: 70, right: 80 };
+const pad = (clean: boolean | undefined, overlay: { top: number; bottom: number; left: number; right: number }) => (clean ? CLEAN_PAD : overlay);
 
 export const CommandMap = forwardRef<CommandMapHandle, Props>(function CommandMap(
-  { mode, selected, onSelect, onPickPoint, bn, onFocusChange, externalFocusBar, preview },
+  { mode, selected, onSelect, onPickPoint, bn, onFocusChange, externalFocusBar, preview, hot, onHover, clean },
   ref
 ) {
   const { state } = useOpsState();
@@ -110,8 +117,8 @@ export const CommandMap = forwardRef<CommandMapHandle, Props>(function CommandMa
   const zonesKey = useMemo(() => zones.map((z) => z.id).join("|"), [zones]);
 
   // Latest props and data for handlers bound once.
-  const live = useRef({ selected, onSelect, onPickPoint, bn, areas, people, onFocusChange, showLinks, showSafety, zones, zonesKey, forecast });
-  live.current = { selected, onSelect, onPickPoint, bn, areas, people, onFocusChange, showLinks, showSafety, zones, zonesKey, forecast };
+  const live = useRef({ selected, onSelect, onPickPoint, bn, areas, people, onFocusChange, showLinks, showSafety, zones, zonesKey, forecast, hot, onHover, clean, mapHover: null as string | null });
+  live.current = { ...live.current, selected, onSelect, onPickPoint, bn, areas, people, onFocusChange, showLinks, showSafety, zones, zonesKey, forecast, hot, onHover, clean };
 
   /** Where a team is drawn now: along its route (full state) or gliding between two polls (public). */
   const teamPos = useCallback((t: AnyTeam, now: number): [number, number] | null => {
@@ -158,7 +165,7 @@ export const CommandMap = forwardRef<CommandMapHandle, Props>(function CommandMa
     map.setFilter("focus-line", ["==", ["get", "pcode"], pcode]);
     map.setFilter("focus-glow", ["==", ["get", "pcode"], pcode]);
     map.setMaxBounds(MAX_BOUNDS);
-    map.fitBounds(b, { padding: FOCUS_PADDING, duration: 1100, essential: true });
+    map.fitBounds(b, { padding: pad(live.current.clean, FOCUS_PADDING), duration: 1100, essential: true });
     // Keep the view near the district once there: easy to stay on it, Esc to leave.
     map.once("moveend", () => {
       if (focusRef.current?.info.pcode === pcode) map.setMaxBounds(padBox(b, 0.9));
@@ -246,6 +253,9 @@ export const CommandMap = forwardRef<CommandMapHandle, Props>(function CommandMa
         id: "district-line", type: "line", source: "districts",
         paint: { "line-color": "#475569", "line-width": ["interpolate", ["linear"], ["zoom"], 6, 0.5, 10, 1.4], "line-opacity": ["interpolate", ["linear"], ["zoom"], 6, 0.35, 9, 0.6] },
       });
+      // Lit up while the mouse (or the side list) is on a district.
+      map.addLayer({ id: "district-hot", type: "fill", source: "districts", paint: { "fill-color": "#0f766e", "fill-opacity": ["case", ["boolean", ["feature-state", "hot"], false], 0.3, 0] } as never });
+      map.addLayer({ id: "district-hot-line", type: "line", source: "districts", paint: { "line-color": "#0f766e", "line-width": ["case", ["boolean", ["feature-state", "hot"], false], 3.5, 0] } as never });
       map.addLayer({
         id: "division-line", type: "line", source: "divisions", layout: { "line-join": "round" },
         paint: { "line-color": "#14532d", "line-width": ["interpolate", ["linear"], ["zoom"], 6, 1.3, 10, 2.6], "line-opacity": 0.7 },
@@ -328,6 +338,8 @@ export const CommandMap = forwardRef<CommandMapHandle, Props>(function CommandMa
         if (hoveredDistrict) map.setFeatureState({ source: "districts", id: hoveredDistrict }, { hover: false });
         if (highlight) map.setFeatureState({ source: "districts", id: highlight }, { hover: true });
         hoveredDistrict = highlight;
+        live.current.mapHover = highlight;
+        live.current.onHover?.(highlight ? { kind: "district", id: highlight } : null);
       }
       const pick = !!live.current.onPickPoint;
       map.getCanvas().style.cursor = pick ? "crosshair" : areaKey || distKey ? "pointer" : "";
@@ -341,6 +353,8 @@ export const CommandMap = forwardRef<CommandMapHandle, Props>(function CommandMa
       if (hoveredArea) map.setFeatureState({ source: "areas", id: hoveredArea }, { hover: false });
       if (hoveredDistrict) map.setFeatureState({ source: "districts", id: hoveredDistrict }, { hover: false });
       hoveredArea = hoveredDistrict = null;
+      live.current.mapHover = null;
+      live.current.onHover?.(null);
       popup.remove();
     });
 
@@ -574,6 +588,13 @@ export const CommandMap = forwardRef<CommandMapHandle, Props>(function CommandMa
           ev.stopPropagation();
           live.current.onSelect({ kind: "team", id: t.id });
         });
+        // Hovering a badge lights up its row in the team list (and back to the district under the mouse when it leaves).
+        const enter = () => live.current.onHover?.({ kind: "team", id: t.id });
+        const leave = () => live.current.onHover?.(live.current.mapHover ? { kind: "district", id: live.current.mapHover } : null);
+        el.addEventListener("mouseenter", enter);
+        el.addEventListener("mouseleave", leave);
+        el.addEventListener("focus", enter);
+        el.addEventListener("blur", leave);
         const marker = new maplibregl.Marker({ element: el, anchor: "center" }).setLngLat(pos ?? [90.4, 23.8]);
         m = { marker, el, look: "", shown: false };
         teamMarkers.current.set(t.id, m);
@@ -582,6 +603,7 @@ export const CommandMap = forwardRef<CommandMapHandle, Props>(function CommandMa
         paintTeamBadge(m.el, t, isSel, bn);
         m.look = look;
       }
+      m.el.classList.toggle("is-hot", hot?.kind === "team" && hot.id === t.id);
       // A team with no known position stays off the map. addTo re-inserts the element, so only once.
       if (pos && !m.shown) {
         m.marker.setLngLat(pos).addTo(map);
@@ -599,7 +621,19 @@ export const CommandMap = forwardRef<CommandMapHandle, Props>(function CommandMa
         glides.current.delete(id);
       }
     });
-  }, [ready, teams, selected, bn, teamPos]);
+  }, [ready, teams, selected, bn, teamPos, hot]);
+
+  // ---------- a district lit up from the side list ----------
+  const hotDistrict = useRef<string | null>(null);
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !map || !map.getSource("districts")) return;
+    const id = hot?.kind === "district" ? hot.id : null;
+    if (hotDistrict.current === id) return;
+    if (hotDistrict.current) map.setFeatureState({ source: "districts", id: hotDistrict.current }, { hot: false });
+    if (id) map.setFeatureState({ source: "districts", id }, { hot: true });
+    hotDistrict.current = id;
+  }, [ready, hot]);
 
   // ---------- every frame: glide the badges; a few times a second: routes, dashes, distance lines ----------
   useEffect(() => {
@@ -633,7 +667,7 @@ export const CommandMap = forwardRef<CommandMapHandle, Props>(function CommandMa
           if (!isFull(t) || !t.order) continue;
           const fraction = teamFraction(t, now);
           if (fraction === null) continue;
-          const isSel = sel?.kind === "team" && sel.id === t.id;
+          const isSel = (sel?.kind === "team" && sel.id === t.id) || (live.current.hot?.kind === "team" && live.current.hot.id === t.id);
           if (safe && zs.length) {
             const key = `${t.id}|${t.order.started_at}|${t.order.leg}|${zk}`;
             let cls = safetyCache.current.get(key);
@@ -744,7 +778,7 @@ export const CommandMap = forwardRef<CommandMapHandle, Props>(function CommandMa
         // Show the whole way, clear of the card on the left and the bar at the bottom.
         const bounds = new maplibregl.LngLatBounds();
         r.coords.forEach((c) => bounds.extend(c as [number, number]));
-        map.fitBounds(bounds, { padding: { top: 120, bottom: 150, left: 420, right: 90 }, maxZoom: 14, duration: 900 });
+        map.fitBounds(bounds, { padding: pad(live.current.clean, { top: 120, bottom: 150, left: 420, right: 90 }), maxZoom: 14, duration: 900 });
         const mid = r.coords[Math.floor(r.coords.length / 2)];
         const el = document.createElement("div");
         el.className = "rk-route-card";
@@ -778,8 +812,8 @@ export const CommandMap = forwardRef<CommandMapHandle, Props>(function CommandMa
     });
     const b = new maplibregl.LngLatBounds();
     preview.forEach((c) => b.extend(c as [number, number]));
-    map.fitBounds(b, { padding: { top: 120, bottom: 220, left: 420, right: 90 }, maxZoom: 13.5, duration: 900 });
-  }, [ready, preview, zones]);
+    map.fitBounds(b, { padding: pad(clean, { top: 120, bottom: 220, left: 420, right: 90 }), maxZoom: 13.5, duration: 900 });
+  }, [ready, preview, zones, clean]);
 
   // ---------- fly and fit ----------
   const fitAll = useCallback(() => {
@@ -805,8 +839,8 @@ export const CommandMap = forwardRef<CommandMapHandle, Props>(function CommandMa
         }
       });
     map.resize(); // the container may have changed size since the map was made
-    if (b.isEmpty()) map.fitBounds(f0 ? f0.info.bbox : BANGLADESH_BBOX, { padding: f0 ? FOCUS_PADDING : 24, duration: 900 });
-    else map.fitBounds(b, { padding: { top: 110, bottom: 120, left: 70, right: 80 }, maxZoom: 13, duration: 1100 });
+    if (b.isEmpty()) map.fitBounds(f0 ? f0.info.bbox : BANGLADESH_BBOX, { padding: f0 ? pad(live.current.clean, FOCUS_PADDING) : 24, duration: 900 });
+    else map.fitBounds(b, { padding: pad(live.current.clean, { top: 110, bottom: 120, left: 70, right: 80 }), maxZoom: 13, duration: 1100 });
   }, [people, areas, teamPos]);
 
   const flyTo = useCallback((s: Selection) => {

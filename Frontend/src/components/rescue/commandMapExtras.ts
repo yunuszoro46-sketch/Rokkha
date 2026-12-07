@@ -20,6 +20,15 @@ export const DIVISION_TINT: Record<string, string> = {
 };
 export const divisionTintExpr = ["match", ["get", "pcode"], ...Object.entries(DIVISION_TINT).flat(), "#94a3b8"];
 
+/** What the mouse (or keyboard) is on: a district or a team. Shared by the map and the side lists so both light up together. */
+export interface Hover {
+  kind: "district" | "team";
+  id: string;
+}
+
+/** Padding that keeps a fitted view clear of the map's own buttons (side panels hold everything else). */
+export const CLEAN_PAD = { top: 70, bottom: 70, left: 50, right: 64 };
+
 export interface MapFocus {
   pcode: string;
   name: string;
