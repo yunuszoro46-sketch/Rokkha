@@ -54,7 +54,9 @@ def _linked_sos(team: dict) -> str | None:
     # Demo teams never hold a real SOS (the demo world's own "sos" targets are demo people).
     order = team.get("order")
 
-    if not team.get("demo") and order and order.get("leg") == "out" and (order.get("target") or {}).get("kind") == "sos":
+    # A support team never holds the SOS: the primary team's statuses move it.
+    if not team.get("demo") and order and order.get("leg") == "out" and not order.get("as_support") \
+            and (order.get("target") or {}).get("kind") == "sos":
         return order["target"]["ref"]
 
     return None
@@ -238,12 +240,15 @@ async def _sos_still_ours(request_id: str, team: dict) -> bool:
 # ==========================================
 
 async def send(team_id: str, target: dict, route: list | None, distance_m: float | None, eta_s: float | None,
-               actor: dict) -> dict:
+               actor: dict, as_support: bool = False) -> dict:
 
     now = rescue_repository.now()
     team = await _team_for(team_id, actor)
     target = {"kind": target["kind"], "ref": target.get("ref"), "lng": target.get("lng"),
               "lat": target.get("lat"), "label": target.get("label")}
+
+    if as_support and target["kind"] != "sos":
+        raise OrderError(422, "Only an SOS can be supported.")
 
     if target["kind"] == "sos":
         # Demo and real stay apart: demo teams serve demo people only.
@@ -289,7 +294,10 @@ async def send(team_id: str, target: dict, route: list | None, distance_m: float
     new_sos = target["ref"] if target["kind"] == "sos" else None
 
     try:
-        if new_sos:
+        if new_sos and as_support:
+            await rescue_service.join_support_for_team(new_sos, team, actor)
+            undo.append(partial(rescue_service.leave_support_for_team, new_sos, team))
+        elif new_sos:
             await _claim(new_sos, team, actor, undo)
         # Sent somewhere else before reaching the old SOS: put that one back on the board.
         if previous and previous != new_sos:
@@ -299,6 +307,9 @@ async def send(team_id: str, target: dict, route: list | None, distance_m: float
 
     order = {"target": target, "route": route, "distance_m": distance, "eta_s": eta, "started_at": now,
              "by": _by(actor), "leg": "out", "estimated": estimated}
+
+    if as_support:
+        order["as_support"] = True
 
     return await _save(team, {"order": order, "status": "en_route",
                                  "position": {"lng": route[0][0], "lat": route[0][1]}}, undo, now)

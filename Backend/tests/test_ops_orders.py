@@ -370,3 +370,73 @@ def test_a_failure_between_sos_steps_undoes_the_first_step(client, monkeypatch):
     stored = database().sos_requests.find_one({"_id": rid})
     assert stored["status"] == "available" and stored["team"] is None
     assert stored_team(alpha_team["id"]).get("order") is None
+
+
+# ==========================================
+# SEND AS SUPPORT
+# ==========================================
+
+def test_sending_as_support_joins_the_sos_and_leaves_it_with_the_primary_team(client):
+
+    admin, alpha, bravo, alpha_team, _ = setup_two_teams(client)
+    with_base(client, admin, alpha_team)
+    body, receipt = send(client)
+    rid = receipt["id"]
+    assert client.post(f"{SOS}/{rid}/accept", headers=bravo).status_code == 200
+
+    # No open support request is needed: the moderator is directing.
+    r = order(client, admin, alpha_team["id"], sos_target(rid), as_support=True)
+    assert r.status_code == 200, r.text
+    assert r.json()["status"] == "en_route" and r.json()["order"]["as_support"] is True
+
+    stored = database().sos_requests.find_one({"_id": rid})
+    assert stored["team"]["name"] == "Rescue Team Bravo" and stored["status"] == "accepted"
+    assert [t["name"] for t in stored["support_teams"]] == ["Rescue Team Alpha"]
+    assert stored["history"][-1]["event"] == "support_joined"
+
+    # The support team's on site / done leave the SOS to the primary team.
+    assert set_status(client, alpha, "on_site").status_code == 200
+    assert status_of(client, body)["status"] == "accepted"
+    r = set_status(client, alpha, "done")
+    assert r.status_code == 200, r.text  # no outcome needed: not their request
+    assert status_of(client, body)["status"] == "accepted"
+
+    # Not twice, and the primary team cannot "support" itself.
+    assert order(client, admin, alpha_team["id"], sos_target(rid), as_support=True).status_code == 409
+
+
+def test_support_needs_an_active_sos_and_an_sos_target(client):
+
+    admin, _, _, alpha_team, _ = setup_two_teams(client)
+    with_base(client, admin, alpha_team)
+    _, receipt = send(client)
+    rid = receipt["id"]
+
+    # Nobody has it yet: there is nothing to support.
+    r = order(client, admin, alpha_team["id"], sos_target(rid), as_support=True)
+    assert r.status_code == 409, r.text
+    assert stored_team(alpha_team["id"]).get("order") is None
+    assert not database().sos_requests.find_one({"_id": rid}).get("support_teams")
+
+    point = {"kind": "point", "lng": 91.1, "lat": 24.9}
+    assert order(client, admin, alpha_team["id"], point, as_support=True).status_code == 422
+
+
+def test_a_failed_team_write_undoes_the_support_join(client, monkeypatch):
+
+    admin, _, bravo, alpha_team, _ = setup_two_teams(client)
+    with_base(client, admin, alpha_team)
+    _, receipt = send(client)
+    rid = receipt["id"]
+    assert client.post(f"{SOS}/{rid}/accept", headers=bravo).status_code == 200
+    before = len(database().sos_requests.find_one({"_id": rid})["history"])
+
+    async def broken(team_id, rev, fields):
+        raise RuntimeError("database hiccup")
+
+    monkeypatch.setattr(ops_repository, "update_team_if", broken)
+    assert order(client, admin, alpha_team["id"], sos_target(rid), as_support=True).status_code == 500
+
+    stored = database().sos_requests.find_one({"_id": rid})
+    assert not stored.get("support_teams") and len(stored["history"]) == before
+    assert stored["team"]["name"] == "Rescue Team Bravo"

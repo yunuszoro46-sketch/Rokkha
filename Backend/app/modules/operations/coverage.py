@@ -157,10 +157,20 @@ def _reason(area: dict, team: dict, distance_m: float) -> tuple[str, str]:
     return en, bn.translate(BN_DIGITS)
 
 
+def _free(team: dict) -> bool:
+
+    if team.get("status") == "available":
+        return True
+
+    # The demo world keeps every demo team busy on its own automatic rounds (orders with no `by`), so
+    # none is ever "available": those rounds may be interrupted. A moderator's order (with `by`) may not.
+    return bool(team.get("demo")) and not (team.get("order") or {}).get("by")
+
+
 def suggest(areas: list[dict], teams: list[dict], now: datetime) -> list[dict]:
 
     by_id = {t["id"]: t for t in teams}
-    pool = {t["id"]: t for t in teams if t.get("status") == "available" and t.get("position")}
+    pool = {t["id"]: t for t in teams if _free(t) and t.get("position")}
 
     for area in areas:  # a team on site in an over-served area can be spared
         if area["state"] == "over":

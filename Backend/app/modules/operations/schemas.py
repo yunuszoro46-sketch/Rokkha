@@ -102,6 +102,16 @@ class OrderRequest(BaseModel):
     route: list[list[float]] | None = Field(default=None, min_length=2, max_length=MAX_ROUTE_POINTS)
     distance_m: float | None = Field(default=None, ge=0)
     eta_s: float | None = Field(default=None, ge=0)
+    # Go as a support team to an SOS another team already has (the primary team keeps it).
+    as_support: bool = False
+
+    @model_validator(mode="after")
+    def support_only_for_sos(self):
+
+        if self.as_support and self.target.kind != "sos":
+            raise ValueError("Only an SOS can be supported.")
+
+        return self
 
     @model_validator(mode="after")
     def route_in_bangladesh(self):

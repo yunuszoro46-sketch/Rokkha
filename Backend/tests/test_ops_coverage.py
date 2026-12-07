@@ -99,3 +99,16 @@ def test_suggestion_reason_mentions_waiting_count_and_distance():
     (s,) = coverage.suggest(coverage.areas([person(people=18)], [t], {}), [t], NOW)
     assert "18 waiting, no team" in s["reason_en"] and "Jaago Boat 1" in s["reason_en"] and "km away" in s["reason_en"]
     assert "food and water" in s["reason_en"] and "১৮" in s["reason_bn"] and s["distance_m"] > 0
+
+
+def test_demo_team_on_an_automatic_round_can_be_suggested_but_not_one_a_moderator_sent():
+    # The demo world keeps its teams on automatic rounds (orders with no `by`), so none is "available".
+    people = [person(demo=True)]
+    auto = team("auto", "en_route", pt=(91.40, 25.07), target=SYLHET, demo=True)
+    sent = team("sent", "en_route", pt=(91.40, 25.07), target=SYLHET, demo=True)
+    sent["order"]["by"] = {"id": "m", "name": "Moderator"}
+    real_busy = team("real", "en_route", pt=(91.40, 25.07), target=SYLHET)
+    ar = coverage.areas(people, [auto, sent, real_busy], {}, NOW)
+    out = coverage.suggest(ar, [auto, sent, real_busy], NOW)
+    assert [s["team_id"] for s in out] == ["auto"] and out[0]["demo"] is True
+    assert coverage.suggest(ar, [sent, real_busy], NOW) == []

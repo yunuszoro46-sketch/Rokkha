@@ -141,7 +141,8 @@ async def team_status(data: TeamStatusUpdate, user: dict = Depends(current_user)
 @router.post("/teams/{team_id}/order")
 async def order_team(team_id: str, data: OrderRequest, user: dict = Depends(access.moderator)):
 
-    return await _run(orders.send(team_id, data.target.model_dump(), data.route, data.distance_m, data.eta_s, user))
+    return await _run(orders.send(team_id, data.target.model_dump(), data.route, data.distance_m, data.eta_s, user,
+                                  as_support=data.as_support))
 
 
 @router.post("/teams/{team_id}/recall")

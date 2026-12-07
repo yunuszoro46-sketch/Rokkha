@@ -399,6 +399,49 @@ async def undo_progress_for_team(request_id: str, team: dict, status: str, previ
     )
 
 
+async def join_support_for_team(request_id: str, team: dict, actor: dict) -> dict:
+
+    """A moderator sends `team` to support an active request (atomic). Unlike a team joining on its own, no
+    open support request is needed: the moderator is directing. The primary team keeps the request. Raw request back."""
+
+    team = _team_ref(team)
+    request = await _get(request_id)
+    moment = repository.now()
+
+    result = await repository.change_request(
+        request_id,
+        {"status": {"$in": ACTIVE}, "team.id": {"$ne": team["id"]}, "support_teams.id": {"$ne": team["id"]}},
+        {
+            "$push": {"support_teams": team, "history": _step("support_joined", request["status"], moment, team, actor)},
+            "$set": {"updated_at": moment},
+        },
+    )
+
+    if result is None:
+        latest = await _get(request_id)
+        if (latest.get("team") or {}).get("id") == team["id"]:
+            message = "This team is already the main team on this request."
+        elif any(t.get("id") == team["id"] for t in latest.get("support_teams") or []):
+            message = "This team is already supporting this request."
+        else:
+            message = f"This request is {latest['status'].replace('_', ' ')} and cannot take support."
+        raise NotAllowed(latest, message)
+
+    return result
+
+
+async def leave_support_for_team(request_id: str, team: dict) -> dict | None:
+
+    """Take back join_support_for_team (when the team's own record could not be saved): drops the team
+    and that history line."""
+
+    return await repository.change_request(
+        request_id,
+        {"support_teams.id": team["id"]},
+        {"$pull": {"support_teams": {"id": team["id"]}}, "$pop": {"history": 1}, "$set": {"updated_at": repository.now()}},
+    )
+
+
 async def release_for_team(request_id: str, team: dict, actor: dict, reason: str, note: str | None) -> dict:
 
     request = await _get(request_id)
