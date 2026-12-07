@@ -930,7 +930,7 @@ secret**, name `MONGODB_URI`, value the Atlas connection string. It can also be 
 **Actions** tab. Rehearsed on 13 November 2026 in a clean copy of the repository: 2 minutes 19 seconds, and the
 56 predictions were identical to the ones made on the developer's machine.
 
-New satellite passes are files, not database rows, so the job commits them to `main`
+New satellite passes are files, not database rows, so the job commits them to `production` (the default branch since 7 December 2026; before that `main`)
 (`data/labels/.cache/` month files and `district_flood_observations.json`, as the user
 `rokkha-daily-update`). Render redeploys from that commit, which keeps the satellite timeline and the
 "observed" map of the hosted backend up to date. **Run `git pull` before you start work**: there is usually
@@ -967,7 +967,7 @@ else, including chats):
    - URL `https://api.github.com/repos/yunuszoro46-sketch/Rokkha/actions/workflows/daily-update.yml/dispatches`
    - Schedule: every day at **09:30**, time zone **Asia/Dhaka** (= 03:30 UTC).
    - **Advanced**: request method **POST**; headers `Authorization: Bearer <the token>`,
-     `Accept: application/vnd.github+json`, `X-GitHub-Api-Version: 2022-11-28`; request body `{"ref":"main"}`.
+     `Accept: application/vnd.github+json`, `X-GitHub-Api-Version: 2022-11-28`; request body `{"ref":"production"}` (was `{"ref":"main"}` until 7 December 2026).
    - Save, then press **Test run**: GitHub answers `204 No Content`, and a run started by `workflow_dispatch`
      appears in the **Actions** tab within a minute.
 3. If the token expires the timer's runs fail (401) and the GitHub backups take over, late again. Make a new
