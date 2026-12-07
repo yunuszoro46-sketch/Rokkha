@@ -10,7 +10,7 @@ import { closeSos } from "@/services/rescue";
 import { setDemoWorld, type OpsPerson } from "@/services/operations";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { useOpsState } from "../useOpsState";
-import { BTN_MAIN, BTN_SOFT, errorText, makeTr, personLabel } from "./ccShared";
+import { BTN_MAIN, BTN_SOFT, errorText, makeTr, personLabel, showLiveMissions } from "./ccShared";
 
 interface Props {
   bn: boolean;
@@ -73,8 +73,8 @@ export function MoreMenu({ bn, demoWorld, onFacilities, onCloseSos, onNotice, co
               <span className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-all ${demoWorld ? "left-[18px]" : "left-0.5"}`} />
             </span>
           </button>
-          <a role="menuitem" href="/rescue?view=public" target="_blank" rel="noreferrer" className={item} onClick={() => setOpen(false)}>
-            <Eye className="h-4 w-4" aria-hidden="true" /> {tr("Public view", "জনসাধারণের দৃশ্য")}
+          <a role="menuitem" href="/rescue?view=live" className={item} onClick={(e) => { setOpen(false); showLiveMissions(e); }}>
+            <Eye className="h-4 w-4" aria-hidden="true" /> {tr("Live missions map", "লাইভ মিশন মানচিত্র")}
           </a>
           <div className="mx-2.5 mb-1 mt-2 text-[11px] font-bold uppercase tracking-wide text-rk-muted">{tr("More", "আরও")}</div>
           <button type="button" role="menuitem" className={item} onClick={() => { setOpen(false); onFacilities(); }}>

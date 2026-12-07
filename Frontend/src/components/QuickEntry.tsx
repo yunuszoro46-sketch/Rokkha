@@ -9,7 +9,7 @@ import { ArrowRight, LifeBuoy, Loader2, ShieldCheck, UserRound } from "lucide-re
 import { AccountUser, AuthError, demoLogin } from "@/services/auth";
 import { Language, localError } from "@/lib/translations";
 
-export type EntryRole = "rescuer" | "admin" | "citizen";
+export type EntryRole = "rescue" | "rescuer" | "admin" | "citizen";
 
 interface Props {
   lang: Language;
@@ -21,6 +21,15 @@ interface Props {
 }
 
 const TEXT: Record<EntryRole, { en: string; bn: string; subEn: string; subBn: string; color: string; Icon: typeof LifeBuoy }> = {
+  // The one entry on the login page: the rescue panel (Moderator panel + Live missions map) as the demo moderator.
+  rescue: {
+    en: "Rescue login",
+    bn: "উদ্ধার লগ ইন",
+    subEn: "Moderator panel and live missions map — one click, no password",
+    subBn: "মডারেটর প্যানেল ও লাইভ মিশন মানচিত্র — এক ক্লিকে, পাসওয়ার্ড ছাড়া",
+    color: "#173D32",
+    Icon: ShieldCheck,
+  },
   rescuer: {
     en: "Rescue team",
     bn: "উদ্ধারকারী দল",
@@ -65,7 +74,7 @@ export function QuickEntry({ lang, roles = ["rescuer", "admin", "citizen"], onEn
     if (role === "citizen") return onEntered(null, role);
     setBusy(role);
     try {
-      onEntered(await demoLogin(role), role);
+      onEntered(await demoLogin(role === "rescue" ? "admin" : role), role);
     } catch (error) {
       setProblem(
         error instanceof AuthError && error.status === 404

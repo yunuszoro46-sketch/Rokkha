@@ -1,33 +1,50 @@
 "use client";
 
-// The Command centre map (spec 6.2 / 6.3): upazilas tinted by coverage, team
-// badges gliding along their road routes with the rest of the way drawn as a
-// moving dashed line, and the people asking for help (clustered when zoomed
-// out). Public mode shows no people. Data comes from the shared live store
-// (useOpsState); colours, geometry and marker elements live in commandMapLayers.ts.
+// The Command centre map (spec 6.2 / 6.3). It opens on the whole of
+// Bangladesh, coloured by division with district borders and names. Click a
+// district and the map flies there and darkens everything else, so only that
+// district is in view (its upazilas are drawn and named); Esc or "All
+// Bangladesh" goes back. On top: upazilas tinted by coverage, team badges
+// gliding along their road routes, the people asking for help (clustered
+// when zoomed out), simulated flood zones from the forecast with every route
+// coloured safe / risky / blocked, and a line from each waiting person to
+// the nearest team that may go. Public mode shows no people.
+// Data comes from the shared live store (useOpsState); colours, geometry and
+// marker elements live in commandMapLayers.ts and commandMapExtras.ts.
 
 import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
-import { Maximize2 } from "lucide-react";
+import { ChevronRight, Home, Maximize2, Minus, Plus, Ruler, ShieldAlert, X } from "lucide-react";
 import { teamPositionAt } from "@/lib/opsGeo";
+import { classifyRoute, segmentsAhead, zoneRing, SAFETY_COLOR, SAFETY_TEXT, type RouteSafety } from "@/lib/routeSafety";
 import type { OpsPerson, OpsTeam, PublicState } from "@/services/operations";
-import { BANGLADESH_BBOX, loadMask, loadUpazilas } from "../map/geoData";
+import { roadRoute } from "@/services/routing";
+import { DIVISIONS_BN, toBnNum } from "@/lib/translations";
+import { BANGLADESH_BBOX, loadDistricts, loadDivisions, loadIndex, loadMask, loadUpazilas, placeName, type Place } from "../map/geoData";
 import { POLL_MS, useOpsState, type OpsMode } from "./useOpsState";
+import { useHazards } from "./useHazards";
 import { CommandMapLegend } from "./CommandMapLegend";
 import {
-  AREA_FILL_PAINT, AREA_LINE_PAINT, BASE_STYLE, DASH_STEPS, EMPTY_FC, MAX_BOUNDS,
-  areaFeatures, areaTip, clusterBubble, districtOf, ensureStyles, geometryBounds, paintTeamBadge, peopleFeatures, teamLabel,
+  AREA_FILL_PAINT, AREA_LINE_PAINT, BASE_STYLE, DASH_STEPS, EMPTY_FC, STATE_COLOR, STATE_TEXT,
+  areaFeatures, areaTip, clusterBubble, districtOf, ensureStyles, geometryBounds, initials, paintTeamBadge, peopleFeatures, teamLabel,
   personPin, remainingRoute, teamFraction, type AreaLike, type Selection,
 } from "./commandMapLayers";
+import {
+  canServe, divisionTintExpr, ensureExtraStyles, fmtKmShort, focusMask, insideFeature, km, linkFeatures, nearestLinks, padBox, placeLabel,
+  zoomBand, type MapFocus,
+} from "./commandMapExtras";
 
 export type { Selection } from "./commandMapLayers";
+export type { MapFocus } from "./commandMapExtras";
 
 export interface CommandMapHandle {
   /** Smoothly bring a team, person or area into view. */
   flyTo(selection: Selection): void;
   /** Show everything that is going on. */
   fitAll(): void;
+  /** Focus one district (null: back to the whole country). */
+  focusDistrict(pcode: string | null): void;
 }
 
 interface Props {
@@ -37,18 +54,33 @@ interface Props {
   /** While set, a click on the map picks that point (areas do not take the click). */
   onPickPoint?: (lngLat: { lng: number; lat: number }) => void;
   bn: boolean;
+  /** Told when the focused district changes. */
+  onFocusChange?: (focus: MapFocus | null) => void;
+  /** The parent shows the FocusBar itself (so it never sits under its own panels). */
+  externalFocusBar?: boolean;
+  /** A route being considered (the send card): drawn with its safe / risky / blocked stretches. */
+  preview?: [number, number][] | null;
 }
 
 type AnyTeam = OpsTeam | PublicState["teams"][number];
 type Glide = { from: [number, number]; to: [number, number]; t0: number };
 type TeamMarker = { marker: maplibregl.Marker; el: HTMLButtonElement; look: string; shown: boolean };
+type DistrictFeature = GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon, { pcode: string; name: string; division: string; division_pcode: string }>;
 
 const isFull = (t: AnyTeam): t is OpsTeam => "order" in t;
 const motionOk = () => typeof window !== "undefined" && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+// Wide enough that a wide screen can still show the whole country (the mask hides everything outside it).
+const MAX_BOUNDS: [[number, number], [number, number]] = [[83.5, 18.6], [97.2, 28.4]];
+const FOCUS_PADDING = { top: 120, bottom: 130, left: 70, right: 80 };
 
-export const CommandMap = forwardRef<CommandMapHandle, Props>(function CommandMap({ mode, selected, onSelect, onPickPoint, bn }, ref) {
+export const CommandMap = forwardRef<CommandMapHandle, Props>(function CommandMap(
+  { mode, selected, onSelect, onPickPoint, bn, onFocusChange, externalFocusBar, preview },
+  ref
+) {
   const { state } = useOpsState();
+  const { zones, forecast } = useHazards();
   const containerRef = useRef<HTMLDivElement>(null);
+  const wrapRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const [ready, setReady] = useState(false);
   const shapes = useRef(new Map<string, GeoJSON.Geometry>());
@@ -58,15 +90,28 @@ export const CommandMap = forwardRef<CommandMapHandle, Props>(function CommandMa
   const glides = useRef(new Map<string, Glide>());
   const teamsRef = useRef<AnyTeam[]>([]);
   const peopleMarkers = useRef(new Map<string, maplibregl.Marker>());
-  const fitted = useRef(false);
-  // Latest props for handlers bound once.
-  const live = useRef({ selected, onSelect, onPickPoint, bn });
-  live.current = { selected, onSelect, onPickPoint, bn };
+  const districts = useRef(new Map<string, DistrictFeature>());
+  const index = useRef<Place[]>([]);
+  const labelMarkers = useRef<{ marker: maplibregl.Marker; level: number; pcode: string }[]>([]);
+  const upazilaLabels = useRef<maplibregl.Marker[]>([]);
+  const linkLabels = useRef(new Map<string, { marker: maplibregl.Marker; el: HTMLElement }>());
+  const routeCard = useRef<maplibregl.Marker | null>(null);
+  const safetyCache = useRef(new Map<string, RouteSafety>());
+  const [focus, setFocus] = useState<MapFocus | null>(null);
+  const focusRef = useRef<{ info: MapFocus; inside: (lng: number, lat: number) => boolean } | null>(null);
+  const [showLinks, setShowLinks] = useState(false);
+  const [showSafety, setShowSafety] = useState(true);
+  const [geoReady, setGeoReady] = useState(false);
 
   const teams: AnyTeam[] = useMemo(() => state?.teams ?? [], [state]);
   const people: OpsPerson[] = useMemo(() => (mode !== "public" && state && "people" in state ? state.people : []), [state, mode]);
   const areas: AreaLike[] = useMemo(() => state?.areas ?? [], [state]);
   teamsRef.current = teams;
+  const zonesKey = useMemo(() => zones.map((z) => z.id).join("|"), [zones]);
+
+  // Latest props and data for handlers bound once.
+  const live = useRef({ selected, onSelect, onPickPoint, bn, areas, people, onFocusChange, showLinks, showSafety, zones, zonesKey, forecast });
+  live.current = { selected, onSelect, onPickPoint, bn, areas, people, onFocusChange, showLinks, showSafety, zones, zonesKey, forecast };
 
   /** Where a team is drawn now: along its route (full state) or gliding between two polls (public). */
   const teamPos = useCallback((t: AnyTeam, now: number): [number, number] | null => {
@@ -77,10 +122,67 @@ export const CommandMap = forwardRef<CommandMapHandle, Props>(function CommandMa
     return [g.from[0] + (g.to[0] - g.from[0]) * k, g.from[1] + (g.to[1] - g.from[1]) * k];
   }, []);
 
+  // ---------- focus on one district ----------
+  const clearUpazilaLabels = () => {
+    upazilaLabels.current.forEach((m) => m.remove());
+    upazilaLabels.current = [];
+  };
+
+  const focusDistrict = useCallback((pcode: string | null) => {
+    const map = mapRef.current;
+    if (!map || !map.getSource("focus")) return;
+    const wrap = wrapRef.current;
+    clearUpazilaLabels();
+    if (!pcode) {
+      focusRef.current = null;
+      setFocus(null);
+      live.current.onFocusChange?.(null);
+      wrap?.classList.remove("rk-focus");
+      (map.getSource("focus") as maplibregl.GeoJSONSource).setData(EMPTY_FC);
+      (map.getSource("upazilas") as maplibregl.GeoJSONSource).setData(EMPTY_FC);
+      map.setFilter("focus-line", ["==", ["get", "pcode"], ""]);
+      map.setFilter("focus-glow", ["==", ["get", "pcode"], ""]);
+      map.setMaxBounds(MAX_BOUNDS);
+      map.fitBounds(BANGLADESH_BBOX, { padding: 24, duration: 1000 });
+      return;
+    }
+    const f = districts.current.get(pcode);
+    if (!f) return;
+    const b = geometryBounds(f.geometry);
+    const info: MapFocus = { pcode, name: f.properties.name, division: f.properties.division, bbox: b };
+    focusRef.current = { info, inside: insideFeature(f)! };
+    setFocus(info);
+    live.current.onFocusChange?.(info);
+    wrap?.classList.add("rk-focus");
+    (map.getSource("focus") as maplibregl.GeoJSONSource).setData(focusMask(f.geometry));
+    map.setFilter("focus-line", ["==", ["get", "pcode"], pcode]);
+    map.setFilter("focus-glow", ["==", ["get", "pcode"], pcode]);
+    map.setMaxBounds(MAX_BOUNDS);
+    map.fitBounds(b, { padding: FOCUS_PADDING, duration: 1100, essential: true });
+    // Keep the view near the district once there: easy to stay on it, Esc to leave.
+    map.once("moveend", () => {
+      if (focusRef.current?.info.pcode === pcode) map.setMaxBounds(padBox(b, 0.9));
+    });
+    loadUpazilas(pcode)
+      .then((fc) => {
+        if (focusRef.current?.info.pcode !== pcode) return;
+        const parts = fc.features.filter((x) => !(x.properties as { outline?: boolean } | null)?.outline);
+        (map.getSource("upazilas") as maplibregl.GeoJSONSource).setData({ type: "FeatureCollection", features: parts });
+        clearUpazilaLabels();
+        for (const p of index.current) {
+          if (p.level !== 3 || p.district_pcode !== pcode) continue;
+          const el = placeLabel(placeName(p, live.current.bn), 3);
+          upazilaLabels.current.push(new maplibregl.Marker({ element: el, anchor: "center" }).setLngLat(p.label).addTo(map));
+        }
+      })
+      .catch(() => {});
+  }, []);
+
   // ---------- the map, once ----------
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
     ensureStyles();
+    ensureExtraStyles();
     const map = new maplibregl.Map({
       container: containerRef.current,
       style: BASE_STYLE,
@@ -94,23 +196,76 @@ export const CommandMap = forwardRef<CommandMapHandle, Props>(function CommandMa
       attributionControl: false,
     });
     map.touchZoomRotate.disableRotation();
-    map.scrollZoom.setWheelZoomRate(1 / 320); // a little quicker than the default, still smooth
-    map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
+    map.scrollZoom.setWheelZoomRate(1 / 300); // a little quicker than the default, still smooth
+    map.scrollZoom.setZoomRate(1 / 70); // trackpads
     map.addControl(new maplibregl.ScaleControl({ unit: "metric", maxWidth: 100 }), "bottom-right");
-    map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: "Boundaries © BBS & UN OCHA" }), "bottom-right");
+    map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: "Boundaries © BBS & UN OCHA · Elevation © Copernicus DEM" }), "bottom-right");
     mapRef.current = map;
     const teamsOnMap = teamMarkers.current;
     const peopleOnMap = peopleMarkers.current;
+    const linksOnMap = linkLabels.current;
     const popup = new maplibregl.Popup({ closeButton: false, closeOnClick: false, offset: 10, className: "rk-cm-tip" });
-    let hovered: string | null = null;
+    let hoveredArea: string | null = null;
+    let hoveredDistrict: string | null = null;
+
+    const setBand = () => {
+      const wrap = wrapRef.current;
+      if (!wrap) return;
+      const band = zoomBand(map.getZoom());
+      for (let i = 0; i < 3; i++) wrap.classList.toggle(`rk-band-${i}`, i === band);
+    };
 
     map.on("load", () => {
+      // Relief: pre-rendered colour relief + hillshade (zoom 6-9), fading out as streets take over.
+      map.addSource("terrain", { type: "raster", tiles: ["/geo/terrain/{z}/{x}/{y}.png"], tileSize: 256, minzoom: 6, maxzoom: 9, bounds: [88.0, 20.5, 92.75, 26.7] });
+      map.addLayer({ id: "terrain", type: "raster", source: "terrain", paint: { "raster-opacity": ["interpolate", ["linear"], ["zoom"], 6, 0.3, 9, 0.18, 10.5, 0] } });
+      map.addSource("divisions", { type: "geojson", data: EMPTY_FC, promoteId: "pcode" });
+      map.addSource("districts", { type: "geojson", data: EMPTY_FC, promoteId: "pcode" });
+      map.addLayer({ id: "division-tint", type: "fill", source: "divisions", paint: { "fill-color": divisionTintExpr as never, "fill-opacity": ["interpolate", ["linear"], ["zoom"], 6, 0.17, 8.5, 0.06, 10, 0] } });
+      map.addLayer({
+        id: "district-hover", type: "fill", source: "districts",
+        paint: { "fill-color": "#0f766e", "fill-opacity": ["case", ["boolean", ["feature-state", "hover"], false], 0.16, 0], "fill-opacity-transition": { duration: 150 } } as never,
+      });
       map.addSource("areas", { type: "geojson", data: EMPTY_FC, promoteId: "pcode" });
       map.addLayer({ id: "area-fill", type: "fill", source: "areas", paint: AREA_FILL_PAINT as never });
       map.addLayer({ id: "area-line", type: "line", source: "areas", filter: ["!=", ["get", "demo"], true], paint: AREA_LINE_PAINT as never });
       // Demo coverage is outlined dashed so it never passes for real reports.
       map.addLayer({ id: "area-line-demo", type: "line", source: "areas", filter: ["==", ["get", "demo"], true], paint: { ...AREA_LINE_PAINT, "line-dasharray": [2, 1.5] } as never });
       map.addLayer({ id: "area-sel", type: "line", source: "areas", filter: ["==", ["get", "pcode"], ""], paint: { "line-color": "#0f172a", "line-width": 3.5 } });
+      // Simulated flood zones (route safety).
+      map.addSource("hazards", { type: "geojson", data: EMPTY_FC });
+      map.addLayer({
+        id: "hazard-fill", type: "fill", source: "hazards",
+        paint: { "fill-color": ["match", ["get", "level"], "blocked", SAFETY_COLOR.blocked, SAFETY_COLOR.risky], "fill-opacity": ["interpolate", ["linear"], ["zoom"], 6, 0.35, 9, 0.22, 13, 0.14] },
+      });
+      map.addLayer({
+        id: "hazard-line", type: "line", source: "hazards", minzoom: 7.5,
+        paint: { "line-color": ["match", ["get", "level"], "blocked", SAFETY_COLOR.blocked, SAFETY_COLOR.risky], "line-width": 1.4, "line-dasharray": [2, 1.5], "line-opacity": 0.9 },
+      });
+      map.addLayer({
+        id: "district-line", type: "line", source: "districts",
+        paint: { "line-color": "#475569", "line-width": ["interpolate", ["linear"], ["zoom"], 6, 0.5, 10, 1.4], "line-opacity": ["interpolate", ["linear"], ["zoom"], 6, 0.35, 9, 0.6] },
+      });
+      map.addLayer({
+        id: "division-line", type: "line", source: "divisions", layout: { "line-join": "round" },
+        paint: { "line-color": "#14532d", "line-width": ["interpolate", ["linear"], ["zoom"], 6, 1.3, 10, 2.6], "line-opacity": 0.7 },
+      });
+      // Focus: everything but the chosen district is darkened.
+      map.addSource("focus", { type: "geojson", data: EMPTY_FC });
+      map.addLayer({ id: "focus-dim", type: "fill", source: "focus", paint: { "fill-color": "#0b1324", "fill-opacity": 0.5 } });
+      map.addSource("upazilas", { type: "geojson", data: EMPTY_FC });
+      map.addLayer({ id: "upazila-line", type: "line", source: "upazilas", paint: { "line-color": "#0f172a", "line-width": 1, "line-opacity": 0.45, "line-dasharray": [3, 2] } });
+      map.addLayer({ id: "focus-glow", type: "line", source: "districts", filter: ["==", ["get", "pcode"], ""], paint: { "line-color": "#ffffff", "line-width": 9, "line-opacity": 0.75, "line-blur": 2 } });
+      map.addLayer({ id: "focus-line", type: "line", source: "districts", filter: ["==", ["get", "pcode"], ""], paint: { "line-color": "#0f766e", "line-width": 3.5 } });
+      // Nearest-team lines.
+      map.addSource("links", { type: "geojson", data: EMPTY_FC });
+      map.addLayer({ id: "links", type: "line", source: "links", layout: { "line-cap": "round" }, paint: { "line-color": "#1e293b", "line-width": 1.6, "line-opacity": 0.7, "line-dasharray": [1, 2] } });
+      // A selected person's road route from the nearest team, and the send card's route: safe / risky / blocked stretches.
+      for (const id of ["selroute", "preview"]) {
+        map.addSource(id, { type: "geojson", data: EMPTY_FC });
+        map.addLayer({ id: `${id}-casing`, type: "line", source: id, layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": "#fff", "line-width": 10, "line-opacity": 0.95 } });
+        map.addLayer({ id: `${id}-line`, type: "line", source: id, layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": ["get", "color"], "line-width": 5.5 } });
+      }
       map.addSource("routes", { type: "geojson", data: EMPTY_FC });
       map.addLayer({ id: "route-casing", type: "line", source: "routes", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": "#fff", "line-width": ["case", ["get", "sel"], 9, 6], "line-opacity": 0.85 } });
       map.addLayer({ id: "route-dash", type: "line", source: "routes", layout: { "line-join": "round" }, paint: { "line-color": ["get", "color"], "line-width": ["case", ["get", "sel"], 5, 3.2], "line-dasharray": DASH_STEPS[0] } });
@@ -127,59 +282,164 @@ export const CommandMap = forwardRef<CommandMapHandle, Props>(function CommandMa
       });
       // Invisible: keeps the clustered tiles loaded so the HTML pins and bubbles can be read from it.
       map.addLayer({ id: "people-anchor", type: "circle", source: "people", paint: { "circle-radius": 1, "circle-opacity": 0, "circle-stroke-opacity": 0 } });
+
+      Promise.all([loadDivisions(), loadDistricts(), loadIndex()])
+        .then(([divs, dists, idx]) => {
+          if (!map.getStyle()) return;
+          (map.getSource("divisions") as maplibregl.GeoJSONSource).setData(divs);
+          (map.getSource("districts") as maplibregl.GeoJSONSource).setData(dists);
+          dists.features.forEach((f) => districts.current.set(String(f.properties?.pcode), f as DistrictFeature));
+          index.current = idx;
+          setGeoReady(true);
+        })
+        .catch(() => {});
       loadMask()
         .then((mask) => {
           if (!map.getStyle()) return;
           map.addSource("mask", { type: "geojson", data: mask });
-          map.addLayer({ id: "mask-fill", type: "fill", source: "mask", paint: { "fill-color": "#F2EFE7", "fill-opacity": 0.96 } }, "area-fill");
-          map.addLayer({ id: "mask-line", type: "line", source: "mask", paint: { "line-color": "#173D32", "line-width": 1.6, "line-opacity": 0.65 } }, "area-fill");
+          map.addLayer({ id: "mask-fill", type: "fill", source: "mask", paint: { "fill-color": "#EEF1EC", "fill-opacity": 1 } }, "focus-dim");
+          map.addLayer({ id: "mask-line", type: "line", source: "mask", paint: { "line-color": "#14532d", "line-width": 1.8, "line-opacity": 0.75 } }, "focus-dim");
         })
         .catch(() => {});
+      // The container may have been sized after the map was made: open on the whole country.
+      map.resize();
+      map.fitBounds(BANGLADESH_BBOX, { padding: 24, duration: 0 });
+      setBand();
       setReady(true);
     });
+    map.on("zoom", setBand);
 
-    // Hover: highlight the upazila and show its name and count.
-    map.on("mousemove", "area-fill", (e) => {
-      const f = e.features?.[0];
-      if (!f) return;
-      const key = String(f.properties.pcode);
-      if (hovered !== key) {
-        if (hovered) map.setFeatureState({ source: "areas", id: hovered }, { hover: false });
-        hovered = key;
-        map.setFeatureState({ source: "areas", id: key }, { hover: true });
+    // Hover: a coverage area shows its card; otherwise the district (name, forecast, people waiting).
+    map.on("mousemove", (e) => {
+      if (!map.getLayer("district-hover")) return;
+      const area = map.queryRenderedFeatures(e.point, { layers: ["area-fill"] })[0];
+      const dist = map.queryRenderedFeatures(e.point, { layers: ["district-hover"] })[0];
+      const areaKey = area ? String(area.properties.pcode) : null;
+      const distKey = dist ? String(dist.properties.pcode) : null;
+      if (hoveredArea !== areaKey) {
+        if (hoveredArea) map.setFeatureState({ source: "areas", id: hoveredArea }, { hover: false });
+        if (areaKey) map.setFeatureState({ source: "areas", id: areaKey }, { hover: true });
+        hoveredArea = areaKey;
       }
-      if (!live.current.onPickPoint) map.getCanvas().style.cursor = "pointer";
-      popup.setLngLat(e.lngLat).setDOMContent(areaTip(f.properties as AreaLike, live.current.bn)).addTo(map);
+      const focused = focusRef.current?.info.pcode ?? null;
+      // Inside the focused district the district itself needs no highlight.
+      const highlight = distKey && distKey !== focused ? distKey : null;
+      if (hoveredDistrict !== highlight) {
+        if (hoveredDistrict) map.setFeatureState({ source: "districts", id: hoveredDistrict }, { hover: false });
+        if (highlight) map.setFeatureState({ source: "districts", id: highlight }, { hover: true });
+        hoveredDistrict = highlight;
+      }
+      const pick = !!live.current.onPickPoint;
+      map.getCanvas().style.cursor = pick ? "crosshair" : areaKey || distKey ? "pointer" : "";
+      if (areaKey && (!focused || distKey === focused)) {
+        popup.setLngLat(e.lngLat).setDOMContent(areaTip(area!.properties as AreaLike, live.current.bn)).addTo(map);
+      } else if (distKey && distKey !== focused) {
+        popup.setLngLat(e.lngLat).setDOMContent(districtTip(dist!.properties as DistrictFeature["properties"], !!focused)).addTo(map);
+      } else popup.remove();
     });
-    map.on("mouseleave", "area-fill", () => {
-      if (hovered) map.setFeatureState({ source: "areas", id: hovered }, { hover: false });
-      hovered = null;
+    map.getCanvas().addEventListener("mouseleave", () => {
+      if (hoveredArea) map.setFeatureState({ source: "areas", id: hoveredArea }, { hover: false });
+      if (hoveredDistrict) map.setFeatureState({ source: "districts", id: hoveredDistrict }, { hover: false });
+      hoveredArea = hoveredDistrict = null;
       popup.remove();
-      map.getCanvas().style.cursor = live.current.onPickPoint ? "crosshair" : "";
     });
+
+    function districtTip(p: DistrictFeature["properties"], switching: boolean): HTMLElement {
+      const b = live.current.bn;
+      const box = document.createElement("div");
+      box.style.cssText = "font:600 12px/1.4 var(--font-inter),var(--font-noto-bengali),sans-serif;color:#0f172a;min-width:150px";
+      const title = document.createElement("div");
+      title.style.cssText = "font-weight:800;font-size:13.5px";
+      title.textContent = placeName({ level: 2, pcode: p.pcode, name: p.name }, b);
+      const sub = document.createElement("div");
+      sub.style.cssText = "color:#64748b;font-size:11px";
+      sub.textContent = b ? `${DIVISIONS_BN[p.division] || p.division} বিভাগ` : `${p.division} division`;
+      box.append(title, sub);
+      const fc = live.current.forecast.get(p.pcode);
+      if (fc && (fc.probability !== null || fc.alert_level)) {
+        const line = document.createElement("div");
+        line.style.cssText = "margin-top:3px";
+        const pct = fc.probability !== null ? Math.round(fc.probability * 100) : null;
+        const lvl = fc.alert_level === "alert" ? (b ? "সতর্কতা" : "alert") : fc.alert_level === "watch" ? (b ? "নজরদারি" : "watch") : null;
+        line.textContent = b
+          ? `বন্যার পূর্বাভাস: ${pct !== null ? `${toBnNum(String(pct))}%` : ""}${lvl ? ` (${lvl})` : ""}`
+          : `Flood forecast: ${pct !== null ? `${pct}%` : ""}${lvl ? ` (${lvl})` : ""}`;
+        box.append(line);
+      }
+      const inD = live.current.areas.filter((a) => districtOf(a) === p.pcode);
+      const waiting = inD.reduce((s, a) => s + a.waiting, 0);
+      const red = inD.filter((a) => a.state === "red").length;
+      if (waiting > 0) {
+        const w = document.createElement("div");
+        w.style.cssText = "margin-top:2px;color:#b91c1c;font-weight:700";
+        w.textContent = b ? `${toBnNum(String(waiting))} জন অপেক্ষায় · ${toBnNum(String(red))}টি এলাকায় সাহায্য দরকার` : `${waiting} waiting · ${red} area${red === 1 ? "" : "s"} need help`;
+        box.append(w);
+      }
+      const hint = document.createElement("div");
+      hint.style.cssText = "margin-top:4px;color:#0f766e;font-size:11px;font-weight:700";
+      hint.textContent = switching ? (b ? "চাপুন: এই জেলায় যান" : "Click to switch to this district") : (b ? "চাপুন: এই জেলায় মনোযোগ দিন" : "Click to focus on this district");
+      box.append(hint);
+      return box;
+    }
+
+    // Click: first the district (focus it), then inside the focused district the coverage areas.
     map.on("click", (e) => {
       const pick = live.current.onPickPoint;
       if (pick) return pick({ lng: e.lngLat.lng, lat: e.lngLat.lat });
-      if (!map.getLayer("area-fill")) return;
-      const f = map.queryRenderedFeatures(e.point, { layers: ["area-fill"] })[0];
-      if (f) live.current.onSelect({ kind: "area", id: String(f.properties.pcode) });
+      if (!map.getLayer("district-hover")) return;
+      const dist = map.queryRenderedFeatures(e.point, { layers: ["district-hover"] })[0];
+      const area = map.queryRenderedFeatures(e.point, { layers: ["area-fill"] })[0];
+      const focused = focusRef.current?.info.pcode ?? null;
+      const distKey = dist ? String(dist.properties.pcode) : null;
+      if (distKey && distKey !== focused) {
+        popup.remove();
+        return focusDistrict(distKey);
+      }
+      if (area) live.current.onSelect({ kind: "area", id: String(area.properties.pcode) });
     });
 
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape" && focusRef.current && !live.current.onPickPoint) focusDistrict(null);
+    };
+    window.addEventListener("keydown", onKey);
+
     return () => {
+      window.removeEventListener("keydown", onKey);
       popup.remove();
       teamsOnMap.forEach((m) => m.marker.remove());
       teamsOnMap.clear();
       peopleOnMap.forEach((m) => m.remove());
       peopleOnMap.clear();
+      linksOnMap.forEach((m) => m.marker.remove());
+      linksOnMap.clear();
       map.remove();
       mapRef.current = null;
     };
-  }, []);
+  }, [focusDistrict]);
 
   useEffect(() => {
     const map = mapRef.current;
     if (map) map.getCanvas().style.cursor = onPickPoint ? "crosshair" : "";
   }, [onPickPoint]);
+
+  // ---------- division and district names (forecast dot on districts) ----------
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !geoReady || !map) return;
+    labelMarkers.current.forEach((m) => m.marker.remove());
+    labelMarkers.current = [];
+    for (const p of index.current) {
+      if (p.level !== 1 && p.level !== 2) continue;
+      let dot: string | null = null;
+      if (p.level === 2) {
+        const fc = forecast.get(p.pcode);
+        const r = fc ? (fc.probability ?? (fc.alert_level === "alert" ? 0.8 : fc.alert_level === "watch" ? 0.5 : 0)) : 0;
+        dot = r >= 0.7 ? SAFETY_COLOR.blocked : r >= 0.45 ? SAFETY_COLOR.risky : null;
+      }
+      const el = placeLabel(placeName(p, bn), p.level as 1 | 2, dot);
+      labelMarkers.current.push({ marker: new maplibregl.Marker({ element: el, anchor: "center" }).setLngLat(p.label).addTo(map), level: p.level, pcode: p.pcode });
+    }
+  }, [ready, geoReady, bn, forecast]);
 
   // ---------- upazila shapes: only the districts that have an area ----------
   useEffect(() => {
@@ -205,17 +465,30 @@ export const CommandMap = forwardRef<CommandMapHandle, Props>(function CommandMa
     mapRef.current?.setFilter("area-sel", ["==", ["get", "pcode"], selected?.kind === "area" ? selected.id : ""]);
   }, [ready, selected]);
 
+  // ---------- flood zones ----------
+  useEffect(() => {
+    if (!ready) return;
+    safetyCache.current.clear();
+    const data: GeoJSON.FeatureCollection = showSafety
+      ? { type: "FeatureCollection", features: zones.map((z) => ({ type: "Feature", properties: { level: z.level }, geometry: { type: "Polygon", coordinates: [zoneRing(z)] } })) }
+      : EMPTY_FC;
+    (mapRef.current?.getSource("hazards") as maplibregl.GeoJSONSource | undefined)?.setData(data);
+  }, [ready, zones, showSafety]);
+
   // ---------- people: HTML pins and count bubbles read from the clustered source ----------
   const syncPeople = useCallback(() => {
     const map = mapRef.current;
     if (!map || !map.getSource("people")) return;
     const { selected: sel, bn: b } = live.current;
+    const f0 = focusRef.current;
     const want = new Map<string, GeoJSON.Feature>();
     for (const f of map.querySourceFeatures("people")) {
       const p = f.properties || {};
+      const at = (f.geometry as GeoJSON.Point).coordinates;
+      const out = f0 ? !f0.inside(at[0], at[1]) : false;
       const key = p.cluster
-        ? `c:${p.cluster_id}:${p.point_count}:${p.crit}:${b}`
-        : `p:${p.id}:${p.priority}:${p.people}:${p.approximate}:${sel?.kind === "person" && sel.id === p.id}:${b}`;
+        ? `c:${p.cluster_id}:${p.point_count}:${p.crit}:${b}:${out}`
+        : `p:${p.id}:${p.priority}:${p.people}:${p.approximate}:${sel?.kind === "person" && sel.id === p.id}:${b}:${out}`;
       want.set(key, f);
     }
     peopleMarkers.current.forEach((m, key) => {
@@ -245,6 +518,7 @@ export const CommandMap = forwardRef<CommandMapHandle, Props>(function CommandMa
           live.current.onSelect({ kind: "person", id: String(p.id) });
         });
       }
+      if (key.endsWith(":true")) el.classList.add("rk-out");
       const label = el.getAttribute("aria-label");
       const marker = new maplibregl.Marker({ element: el, anchor: "center" }).setLngLat(at).addTo(map);
       if (label) el.setAttribute("aria-label", label); // MapLibre puts its own label on markers
@@ -273,7 +547,7 @@ export const CommandMap = forwardRef<CommandMapHandle, Props>(function CommandMa
 
   useEffect(() => {
     if (ready) syncPeople();
-  }, [ready, selected, bn, syncPeople]);
+  }, [ready, selected, bn, focus, syncPeople]);
 
   // ---------- team badges: one marker per team, refilled only when its look changes ----------
   useEffect(() => {
@@ -327,7 +601,7 @@ export const CommandMap = forwardRef<CommandMapHandle, Props>(function CommandMa
     });
   }, [ready, teams, selected, bn, teamPos]);
 
-  // ---------- every frame: glide the badges; a few times a second: the routes still ahead and their dashes ----------
+  // ---------- every frame: glide the badges; a few times a second: routes, dashes, distance lines ----------
   useEffect(() => {
     const map = mapRef.current;
     if (!ready || !map) return;
@@ -335,8 +609,10 @@ export const CommandMap = forwardRef<CommandMapHandle, Props>(function CommandMa
     let raf = 0;
     let lastRoutes = 0;
     let lastDash = 0;
+    let lastLinks = 0;
     let step = 0;
     let drawn = true; // routes on the map: skip the work while no team is moving
+    let linksDrawn = true;
     const frame = () => {
       const now = Date.now();
       for (const t of teamsRef.current) {
@@ -345,19 +621,82 @@ export const CommandMap = forwardRef<CommandMapHandle, Props>(function CommandMa
       }
       if (now - lastRoutes > 250) {
         lastRoutes = now;
-        const sel = live.current.selected;
+        const { selected: sel, showSafety: safe, zones: zs, zonesKey: zk } = live.current;
+        const f0 = focusRef.current;
         const features: GeoJSON.Feature[] = [];
         for (const t of teamsRef.current) {
+          const m = teamMarkers.current.get(t.id);
+          if (m) {
+            const pos = teamPos(t, now);
+            m.el.classList.toggle("rk-out", !!(f0 && pos && !f0.inside(pos[0], pos[1])));
+          }
           if (!isFull(t) || !t.order) continue;
           const fraction = teamFraction(t, now);
           if (fraction === null) continue;
-          const rest = remainingRoute(t.order.route, fraction);
-          if (rest.length < 2) continue;
           const isSel = sel?.kind === "team" && sel.id === t.id;
-          features.push({ type: "Feature", geometry: { type: "LineString", coordinates: rest }, properties: { color: t.color || "#173D32", sel: isSel } });
+          if (safe && zs.length) {
+            const key = `${t.id}|${t.order.started_at}|${t.order.leg}|${zk}`;
+            let cls = safetyCache.current.get(key);
+            if (!cls) {
+              cls = classifyRoute(t.order.route, zs);
+              safetyCache.current.set(key, cls);
+            }
+            for (const sg of segmentsAhead(cls.segments, fraction * cls.totalM)) {
+              if (sg.coords.length < 2) continue;
+              features.push({ type: "Feature", geometry: { type: "LineString", coordinates: sg.coords }, properties: { color: SAFETY_COLOR[sg.safety], sel: isSel } });
+            }
+          } else {
+            const rest = remainingRoute(t.order.route, fraction);
+            if (rest.length < 2) continue;
+            features.push({ type: "Feature", geometry: { type: "LineString", coordinates: rest }, properties: { color: t.color || "#173D32", sel: isSel } });
+          }
         }
         if (features.length || drawn) (map.getSource("routes") as maplibregl.GeoJSONSource | undefined)?.setData({ type: "FeatureCollection", features });
         drawn = features.length > 0;
+      }
+      if (now - lastLinks > 1000) {
+        lastLinks = now;
+        const { showLinks: on, people: ppl, bn: b } = live.current;
+        const f0 = focusRef.current;
+        const links = on && ppl.length
+          ? nearestLinks(
+              ppl,
+              teamsRef.current.filter(isFull).map((t) => ({ team: t, at: teamPos(t, now) })).filter((x): x is { team: OpsTeam; at: [number, number] } => !!x.at),
+              f0 ? f0.inside : null,
+              f0 ? 60 : 40
+            )
+          : [];
+        if (links.length || linksDrawn) (map.getSource("links") as maplibregl.GeoJSONSource | undefined)?.setData(linkFeatures(links));
+        linksDrawn = links.length > 0;
+        // Labels: team initials and km at the middle of each line.
+        const keep = new Set<string>();
+        const placed: { x: number; y: number }[] = [];
+        for (const l of links.slice(0, f0 ? 60 : 25)) {
+          const key = `${l.personId}`;
+          const mid: [number, number] = [(l.from[0] + l.to[0]) / 2, (l.from[1] + l.to[1]) / 2];
+          // One label per spot: skip a label that would sit on top of another one.
+          const px = map.project(mid);
+          if (placed.some((q) => Math.abs(q.x - px.x) < 78 && Math.abs(q.y - px.y) < 22)) continue;
+          placed.push({ x: px.x, y: px.y });
+          keep.add(key);
+          const text = `${initials(l.teamName)} · ${fmtKmShort(l.km, b)}`;
+          const had = linkLabels.current.get(key);
+          if (had) {
+            had.marker.setLngLat(mid);
+            if (had.el.textContent !== text) had.el.textContent = text;
+          } else {
+            const el = document.createElement("div");
+            el.className = "rk-link-lbl";
+            el.textContent = text;
+            linkLabels.current.set(key, { marker: new maplibregl.Marker({ element: el, anchor: "center" }).setLngLat(mid).addTo(map), el });
+          }
+        }
+        linkLabels.current.forEach((v, key) => {
+          if (!keep.has(key)) {
+            v.marker.remove();
+            linkLabels.current.delete(key);
+          }
+        });
       }
       if (motion && drawn && now - lastDash > 90 && map.getLayer("route-dash")) {
         lastDash = now;
@@ -370,75 +709,242 @@ export const CommandMap = forwardRef<CommandMapHandle, Props>(function CommandMa
     return () => cancelAnimationFrame(raf);
   }, [ready, teamPos]);
 
+  // ---------- a selected person: the road route from the nearest team that may go ----------
+  useEffect(() => {
+    const map = mapRef.current;
+    const clear = () => {
+      // The map may already be removed (unmount): then there is nothing to clear.
+      if (map && map.getStyle()) (map.getSource("selroute") as maplibregl.GeoJSONSource | undefined)?.setData(EMPTY_FC);
+      routeCard.current?.remove();
+      routeCard.current = null;
+    };
+    if (!ready || !map || mode === "public" || selected?.kind !== "person" || preview) return clear();
+    const p = people.find((x) => x.id === selected.id);
+    if (!p) return clear();
+    const now = Date.now();
+    let best: { t: OpsTeam; at: [number, number]; d: number } | null = null;
+    for (const t of teamsRef.current) {
+      if (!isFull(t) || !canServe(t, p)) continue;
+      const at = teamPos(t, now);
+      if (!at) continue;
+      const d = km(at, [p.lng, p.lat]);
+      if (!best || d < best.d) best = { t, at, d };
+    }
+    if (!best) return clear();
+    const from = best;
+    const ctrl = new AbortController();
+    roadRoute({ lng: from.at[0], lat: from.at[1] }, { lng: p.lng, lat: p.lat }, ctrl.signal)
+      .then((r) => {
+        if (ctrl.signal.aborted) return;
+        const safety = classifyRoute(r.coords, live.current.zones);
+        (map.getSource("selroute") as maplibregl.GeoJSONSource | undefined)?.setData({
+          type: "FeatureCollection",
+          features: safety.segments.map((sg) => ({ type: "Feature", properties: { color: SAFETY_COLOR[sg.safety] }, geometry: { type: "LineString", coordinates: sg.coords } })),
+        });
+        // Show the whole way, clear of the card on the left and the bar at the bottom.
+        const bounds = new maplibregl.LngLatBounds();
+        r.coords.forEach((c) => bounds.extend(c as [number, number]));
+        map.fitBounds(bounds, { padding: { top: 120, bottom: 150, left: 420, right: 90 }, maxZoom: 14, duration: 900 });
+        const mid = r.coords[Math.floor(r.coords.length / 2)];
+        const el = document.createElement("div");
+        el.className = "rk-route-card";
+        el.style.setProperty("--c", SAFETY_COLOR[safety.worst]);
+        const b = live.current.bn;
+        el.innerHTML = `<b></b><br/><span></span>`;
+        el.querySelector("b")!.textContent = `${b ? "নিকটতম দল" : "Nearest team"}: ${from.t.name} · ${fmtKmShort(r.km, b)} · ${b ? toBnNum(String(Math.max(1, Math.round(r.min)))) : Math.max(1, Math.round(r.min))} ${b ? "মিনিট" : "min"}${r.estimated ? (b ? " (আনুমানিক)" : " (approx.)") : ""}`;
+        el.querySelector("span")!.textContent = b ? SAFETY_TEXT[safety.worst].bn : SAFETY_TEXT[safety.worst].en;
+        routeCard.current?.remove();
+        routeCard.current = new maplibregl.Marker({ element: el, anchor: "bottom", offset: [0, -10] }).setLngLat(mid).addTo(map);
+      })
+      .catch(() => {});
+    return () => {
+      ctrl.abort();
+      clear();
+    };
+    // zonesKey: recolour when the zones change; people/teams polls must not refetch the route
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, mode, selected?.kind, selected?.id, !!preview, zonesKey, bn]);
+
+  // ---------- the send card's route ----------
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !map) return;
+    const src = map.getSource("preview") as maplibregl.GeoJSONSource | undefined;
+    if (!preview || preview.length < 2) return void src?.setData(EMPTY_FC);
+    const safety = classifyRoute(preview, zones);
+    src?.setData({
+      type: "FeatureCollection",
+      features: safety.segments.map((sg) => ({ type: "Feature", properties: { color: SAFETY_COLOR[sg.safety] }, geometry: { type: "LineString", coordinates: sg.coords } })),
+    });
+    const b = new maplibregl.LngLatBounds();
+    preview.forEach((c) => b.extend(c as [number, number]));
+    map.fitBounds(b, { padding: { top: 120, bottom: 220, left: 420, right: 90 }, maxZoom: 13.5, duration: 900 });
+  }, [ready, preview, zones]);
+
   // ---------- fly and fit ----------
   const fitAll = useCallback(() => {
     const map = mapRef.current;
     if (!map) return;
     const now = Date.now();
+    const f0 = focusRef.current;
     const b = new maplibregl.LngLatBounds();
+    const add = (p: [number, number]) => {
+      if (!f0 || f0.inside(p[0], p[1])) b.extend(p);
+    };
     teamsRef.current.forEach((t) => {
       const p = teamPos(t, now);
-      if (p) b.extend(p);
+      if (p) add(p);
     });
-    people.forEach((p) => b.extend([p.lng, p.lat]));
-    areas.forEach((a) => {
-      const g = shapes.current.get(a.pcode);
-      if (g) {
-        const [w, s, e, n] = geometryBounds(g);
-        b.extend([w, s]).extend([e, n]);
-      }
-    });
+    people.forEach((p) => add([p.lng, p.lat]));
+    if (!f0)
+      areas.forEach((a) => {
+        const g = shapes.current.get(a.pcode);
+        if (g) {
+          const [w, s, e, n] = geometryBounds(g);
+          b.extend([w, s]).extend([e, n]);
+        }
+      });
     map.resize(); // the container may have changed size since the map was made
-    if (b.isEmpty()) map.fitBounds(BANGLADESH_BBOX, { padding: 24, duration: 900 });
-    else map.fitBounds(b, { padding: { top: 70, bottom: 60, left: 60, right: 70 }, maxZoom: 12, duration: 1100 });
+    if (b.isEmpty()) map.fitBounds(f0 ? f0.info.bbox : BANGLADESH_BBOX, { padding: f0 ? FOCUS_PADDING : 24, duration: 900 });
+    else map.fitBounds(b, { padding: { top: 110, bottom: 120, left: 70, right: 80 }, maxZoom: 13, duration: 1100 });
   }, [people, areas, teamPos]);
-
-  useEffect(() => {
-    // Wait for the upazila shapes when there are areas; with none, fit the teams and people straight away.
-    if (!ready || fitted.current || !state || (areas.length > 0 && shapesVersion === 0)) return;
-    fitted.current = true;
-    fitAll();
-  }, [ready, state, areas.length, shapesVersion, fitAll]);
 
   const flyTo = useCallback((s: Selection) => {
     const map = mapRef.current;
     if (!map) return;
     const opts = { duration: 1200, essential: true, curve: 1.5 };
+    // Leaving the focused district for something outside it: drop the focus first.
+    const f0 = focusRef.current;
+    const goTo = (lng: number, lat: number) => {
+      if (f0 && !f0.inside(lng, lat)) {
+        focusRef.current = null;
+        setFocus(null);
+        live.current.onFocusChange?.(null);
+        wrapRef.current?.classList.remove("rk-focus");
+        (map.getSource("focus") as maplibregl.GeoJSONSource | undefined)?.setData(EMPTY_FC);
+        (map.getSource("upazilas") as maplibregl.GeoJSONSource | undefined)?.setData(EMPTY_FC);
+        map.setFilter("focus-line", ["==", ["get", "pcode"], ""]);
+        map.setFilter("focus-glow", ["==", ["get", "pcode"], ""]);
+        upazilaLabels.current.forEach((m) => m.remove());
+        upazilaLabels.current = [];
+      }
+      map.setMaxBounds(MAX_BOUNDS);
+    };
     if (s.kind === "team") {
       const t = teamsRef.current.find((x) => x.id === s.id);
       const p = t && teamPos(t, Date.now());
-      if (p) map.flyTo({ ...opts, center: p, zoom: Math.max(map.getZoom(), 12.5) });
+      if (p) {
+        goTo(p[0], p[1]);
+        map.flyTo({ ...opts, center: p, zoom: Math.max(map.getZoom(), 12.5) });
+      }
     } else if (s.kind === "person") {
       const p = people.find((x) => x.id === s.id);
-      if (p) map.flyTo({ ...opts, center: [p.lng, p.lat], zoom: Math.max(map.getZoom(), 14) });
+      if (p) {
+        goTo(p.lng, p.lat);
+        map.flyTo({ ...opts, center: [p.lng, p.lat], zoom: Math.max(map.getZoom(), 13) });
+      }
     } else {
       const g = shapes.current.get(s.id);
       const a = areas.find((x) => x.pcode === s.id) as (AreaLike & { center?: { lng: number; lat: number } }) | undefined;
-      if (g) map.fitBounds(geometryBounds(g), { padding: 60, maxZoom: 12.5, duration: 1200 });
+      if (a?.center) goTo(a.center.lng, a.center.lat);
+      if (g) map.fitBounds(geometryBounds(g), { padding: 80, maxZoom: 12.5, duration: 1200 });
       else if (a?.center) map.flyTo({ ...opts, center: [a.center.lng, a.center.lat], zoom: 11 });
     }
   }, [people, areas, teamPos]);
 
-  useImperativeHandle(ref, () => ({ flyTo, fitAll }), [flyTo, fitAll]);
+  useImperativeHandle(ref, () => ({ flyTo, fitAll, focusDistrict }), [flyTo, fitAll, focusDistrict]);
+
+  const zoomBy = (d: number) => mapRef.current?.easeTo({ zoom: (mapRef.current?.getZoom() ?? 7) + d, duration: 350 });
+  const t2 = (en: string, bnText: string) => (bn ? bnText : en);
+  const focusStats = useMemo(() => {
+    if (!focus) return null;
+    const inD = areas.filter((a) => districtOf(a) === focus.pcode);
+    return { waiting: inD.reduce((s, a) => s + a.waiting, 0), red: inD.filter((a) => a.state === "red").length };
+  }, [focus, areas]);
 
   return (
-    <div className="relative h-full w-full overflow-hidden">
+    <div ref={wrapRef} className="relative h-full w-full overflow-hidden">
       <div ref={containerRef} className="h-full w-full" />
-      <button
-        type="button"
-        onClick={fitAll}
-        className="absolute right-[10px] top-[84px] z-10 flex h-[29px] w-[29px] items-center justify-center rounded-[4px] bg-white text-slate-700 shadow-[0_0_0_2px_rgba(0,0,0,.1)] hover:bg-slate-50"
-        aria-label={bn ? "সব দেখুন" : "Show everything"}
-        title={bn ? "সব দেখুন" : "Show everything"}
-      >
-        <Maximize2 className="h-4 w-4" />
-      </button>
+      <div className="absolute right-2.5 top-2.5 z-10 flex flex-col gap-1.5" role="toolbar" aria-label={t2("Map controls", "মানচিত্র নিয়ন্ত্রণ")}>
+        <div className="flex flex-col overflow-hidden rounded-xl bg-white shadow-md ring-1 ring-black/5">
+          <MapButton label={t2("Zoom in", "কাছে আনুন")} onClick={() => zoomBy(1)}><Plus className="h-4 w-4" /></MapButton>
+          <MapButton label={t2("Zoom out", "দূরে নিন")} onClick={() => zoomBy(-1)} divider><Minus className="h-4 w-4" /></MapButton>
+        </div>
+        <div className="flex flex-col overflow-hidden rounded-xl bg-white shadow-md ring-1 ring-black/5">
+          <MapButton label={t2("Whole of Bangladesh", "পুরো বাংলাদেশ")} onClick={() => focusDistrict(null)}><Home className="h-4 w-4" /></MapButton>
+          <MapButton label={t2("Show all activity here", "এখানের সব কার্যক্রম দেখুন")} onClick={fitAll} divider><Maximize2 className="h-4 w-4" /></MapButton>
+        </div>
+        <div className="flex flex-col overflow-hidden rounded-xl bg-white shadow-md ring-1 ring-black/5">
+          {mode !== "public" && (
+            <MapButton label={t2("Distance from each person to the nearest team", "প্রত্যেকের থেকে নিকটতম দলের দূরত্ব")} pressed={showLinks} onClick={() => setShowLinks((v) => !v)}>
+              <Ruler className="h-4 w-4" />
+            </MapButton>
+          )}
+          <MapButton label={t2("Route safety: flooded roads (simulated from the forecast)", "পথের নিরাপত্তা: প্লাবিত রাস্তা (পূর্বাভাস থেকে অনুমান)")} pressed={showSafety} onClick={() => setShowSafety((v) => !v)} divider={mode !== "public"}>
+            <ShieldAlert className="h-4 w-4" />
+          </MapButton>
+        </div>
+      </div>
+      {!externalFocusBar && (
+        <div className="pointer-events-none absolute inset-x-0 top-3 z-10 flex justify-center px-14">
+          <FocusBar focus={focus} bn={bn} waiting={focusStats?.waiting ?? 0} red={focusStats?.red ?? 0} onExit={() => focusDistrict(null)} />
+        </div>
+      )}
       <CommandMapLegend mode={mode} bn={bn} />
       {!state && (
-        <div className="absolute left-1/2 top-3 z-10 -translate-x-1/2 rounded-full bg-white/95 px-3 py-1.5 text-xs font-bold text-slate-700 shadow animate-pulse">
+        <div className="absolute left-1/2 top-14 z-10 -translate-x-1/2 rounded-full bg-white/95 px-3 py-1.5 text-xs font-bold text-slate-700 shadow animate-pulse">
           {bn ? "লাইভ তথ্য আসছে…" : "Loading the live picture…"}
         </div>
       )}
     </div>
   );
 });
+
+function MapButton({ label, onClick, children, pressed, divider }: { label: string; onClick: () => void; children: React.ReactNode; pressed?: boolean; divider?: boolean }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={label}
+      title={label}
+      aria-pressed={pressed}
+      className={`flex h-9 w-9 items-center justify-center transition ${divider ? "border-t border-slate-200" : ""} ${
+        pressed === undefined ? "text-slate-700 hover:bg-slate-100" : pressed ? "bg-rk-forest text-white hover:bg-rk-brand-strong" : "text-slate-500 hover:bg-slate-100"
+      }`}
+    >
+      {children}
+    </button>
+  );
+}
+
+/** Where the map is: "Bangladesh" with a hint, or "Bangladesh › Sylhet › Sunamganj" with the counts and a way back. */
+export function FocusBar({ focus, bn, waiting, red, onExit }: { focus: MapFocus | null; bn: boolean; waiting: number; red: number; onExit: () => void }) {
+  const t2 = (en: string, bnText: string) => (bn ? bnText : en);
+  if (!focus) {
+    return (
+      <div className="pointer-events-auto inline-flex max-w-full items-center gap-2 rounded-full bg-white/95 px-3.5 py-1.5 text-xs font-semibold text-slate-600 shadow-md ring-1 ring-black/5">
+        <b className="font-extrabold text-rk-forest">{t2("Bangladesh", "বাংলাদেশ")}</b>
+        <span className="hidden truncate sm:inline">{t2("Scroll to zoom · drag to move · click a district to focus on it", "স্ক্রল করে জুম · টেনে সরান · জেলায় চাপ দিয়ে মনোযোগ দিন")}</span>
+        <span className="truncate sm:hidden">{t2("Tap a district to focus", "জেলায় চাপ দিন")}</span>
+      </div>
+    );
+  }
+  return (
+    <div role="status" className="pointer-events-auto inline-flex max-w-full items-center gap-1.5 rounded-full bg-rk-forest py-1 pl-3.5 pr-1 text-xs font-semibold text-white shadow-lg">
+      <button type="button" onClick={onExit} className="opacity-80 hover:underline">{t2("Bangladesh", "বাংলাদেশ")}</button>
+      <ChevronRight className="h-3 w-3 opacity-60" aria-hidden="true" />
+      <span className="hidden opacity-80 sm:inline">{bn ? `${DIVISIONS_BN[focus.division] || focus.division}` : focus.division}</span>
+      <ChevronRight className="hidden h-3 w-3 opacity-60 sm:inline" aria-hidden="true" />
+      <b className="truncate text-sm font-extrabold">{placeName({ level: 2, pcode: focus.pcode, name: focus.name }, bn)}</b>
+      {waiting > 0 && (
+        <span className="ml-1 hidden rounded-full px-2 py-0.5 text-[11px] font-bold sm:inline" style={{ background: STATE_COLOR.red }}>
+          {t2(`${waiting} waiting · ${red} ${red === 1 ? "area needs" : "areas need"} help`, `${toBnNum(String(waiting))} জন অপেক্ষায় · ${toBnNum(String(red))}টি এলাকায় ${STATE_TEXT.red.bn}`)}
+        </span>
+      )}
+      <button type="button" onClick={onExit} className="ml-1 inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-1 font-bold hover:bg-white/25" aria-label={t2("Back to all of Bangladesh", "পুরো বাংলাদেশে ফিরুন")}>
+        <X className="h-3.5 w-3.5" aria-hidden="true" />
+        <span className="hidden sm:inline">{t2("All Bangladesh", "পুরো বাংলাদেশ")}</span>
+      </button>
+    </div>
+  );
+}

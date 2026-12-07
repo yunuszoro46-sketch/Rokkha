@@ -6,10 +6,12 @@
 // the team goes to the same place without taking the request over.
 
 import React, { useEffect, useState } from "react";
-import { Loader2, Navigation, X } from "lucide-react";
+import { Loader2, Navigation, ShieldAlert, ShieldCheck, X } from "lucide-react";
 import { sendTeam, type OpsTeam } from "@/services/operations";
 import { estimateTravel, roadRoute, type RoadRoute } from "@/services/routing";
+import { classifyRoute, SAFETY_COLOR, SAFETY_TEXT } from "@/lib/routeSafety";
 import { useOpsState } from "../useOpsState";
+import { useHazards } from "../useHazards";
 import { BTN_MAIN, BTN_SOFT, PANEL, conflictOwner, errorText, fmtKm, fmtMin, makeTr, teamPoint, type Destination } from "./ccShared";
 
 interface Props {
@@ -18,11 +20,14 @@ interface Props {
   bn: boolean;
   onSent: (team: OpsTeam, text: string) => void;
   onCancel: () => void;
+  /** The road route once known (null while loading), so the map can draw it. */
+  onRoute?: (coords: [number, number][] | null) => void;
 }
 
-export function SendTeamCard({ team, dest, bn, onSent, onCancel }: Props) {
+export function SendTeamCard({ team, dest, bn, onSent, onCancel, onRoute }: Props) {
   const tr = makeTr(bn);
   const { act } = useOpsState();
+  const { zones } = useHazards();
   const [route, setRoute] = useState<RoadRoute | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<{ text: string; owner: string | null } | null>(null);
@@ -32,15 +37,23 @@ export function SendTeamCard({ team, dest, bn, onSent, onCancel }: Props) {
   useEffect(() => {
     setRoute(null);
     setProblem(null);
+    onRoute?.(null);
     if (!from) return;
     const ctrl = new AbortController();
-    roadRoute(from, { lng: dest.lng, lat: dest.lat }, ctrl.signal).then(setRoute).catch(() => {});
+    roadRoute(from, { lng: dest.lng, lat: dest.lat }, ctrl.signal)
+      .then((r) => {
+        setRoute(r);
+        onRoute?.(r.coords);
+      })
+      .catch(() => {});
     return () => ctrl.abort();
     // from is re-derived each render; fromKey is its stable identity
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [team.id, fromKey, dest.lng, dest.lat]);
 
   const guess = from ? estimateTravel(from, dest) : null;
+  const safety = route ? classifyRoute(route.coords, zones) : null;
+  const hasBoat = team.capabilities.includes("boat");
   const shown = route ?? (guess ? { km: guess.km, min: guess.min, estimated: true } : null);
 
   const go = async (asSupport: boolean) => {
@@ -90,6 +103,29 @@ export function SendTeamCard({ team, dest, bn, onSent, onCancel }: Props) {
             <span className="text-xs">{tr("by road", "সড়কপথে")}</span>
           )}
         </p>
+      )}
+      {safety && (
+        <div
+          className="flex items-start gap-2 rounded-xl px-3 py-2 text-sm"
+          style={{ background: `${SAFETY_COLOR[safety.worst]}14`, color: SAFETY_COLOR[safety.worst] }}
+        >
+          {safety.worst === "safe" ? <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" /> : <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />}
+          <div className="min-w-0">
+            <p className="font-bold">{tr(SAFETY_TEXT[safety.worst].en, SAFETY_TEXT[safety.worst].bn)}</p>
+            {safety.worst !== "safe" && (
+              <p className="text-xs font-semibold text-rk-ink">
+                {safety.blockedM > 0 && tr(`${fmtKm(safety.blockedM / 1000, bn)} km under water. `, `${fmtKm(safety.blockedM / 1000, bn)} কিমি পানির নিচে। `)}
+                {safety.riskyM > 0 && tr(`${fmtKm(safety.riskyM / 1000, bn)} km with water likely. `, `${fmtKm(safety.riskyM / 1000, bn)} কিমিতে পানি থাকতে পারে। `)}
+                {safety.worst === "blocked"
+                  ? hasBoat
+                    ? tr("This team has a boat: it can cross by water.", "এই দলের নৌকা আছে: পানিপথে পার হতে পারবে।")
+                    : tr("This team has no boat: send a boat team or expect delays.", "এই দলের নৌকা নেই: নৌকাসহ দল পাঠান বা দেরি হতে পারে।")
+                  : tr("Drive slowly and check the water depth.", "ধীরে চালান, পানির গভীরতা দেখে নিন।")}
+              </p>
+            )}
+            <p className="mt-0.5 text-[10.5px] font-semibold text-rk-muted">{tr("Simulated from our flood forecast", "আমাদের বন্যার পূর্বাভাস থেকে অনুমান")}</p>
+          </div>
+        </div>
       )}
       {problem && (
         <div role="alert" className="space-y-2 rounded-xl bg-rk-danger-soft px-3 py-2 text-sm font-semibold text-rk-danger">

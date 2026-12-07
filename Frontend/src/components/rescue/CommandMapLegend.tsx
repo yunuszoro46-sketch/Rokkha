@@ -8,6 +8,7 @@ import { Info, X } from "lucide-react";
 import { PRIORITY_STYLE } from "@/lib/rescueSim";
 import type { Priority } from "@/services/operations";
 import type { OpsMode } from "./useOpsState";
+import { SAFETY_COLOR, SAFETY_TEXT } from "@/lib/routeSafety";
 import { STATE_COLOR, STATE_TEXT, STATUS_RING, STATUS_TEXT, tr } from "./commandMapLayers";
 
 const AREA_KEYS = ["red", "amber", "green", "over"] as const;
@@ -67,6 +68,19 @@ export function CommandMapLegend({ mode, bn }: { mode: OpsMode; bn: boolean }) {
           </Row>
         ))}
         <Row mark={<span className="h-0 w-5 border-t-[3px] border-dashed border-slate-600" />}>{bn ? "বাকি পথ" : "Route still ahead"}</Row>
+        <Heading>{bn ? "পথের নিরাপত্তা (পূর্বাভাস থেকে অনুমান)" : "Route safety (simulated from forecast)"}</Heading>
+        {(["safe", "risky", "blocked"] as const).map((k) => (
+          <Row key={k} mark={<span className="h-1.5 w-5 rounded-full" style={{ background: SAFETY_COLOR[k] }} />}>{tr(SAFETY_TEXT[k], bn).split(":")[0]}</Row>
+        ))}
+        <Row mark={<span className="h-3.5 w-3.5 rounded-full border border-dashed" style={{ background: `${SAFETY_COLOR.blocked}40`, borderColor: SAFETY_COLOR.blocked }} />}>
+          {bn ? "প্লাবিত রাস্তা (লাল বন্ধ, হলুদ ঝুঁকি)" : "Flooded roads (red blocked, amber risky)"}
+        </Row>
+        {mode !== "public" && (
+          <Row mark={<span className="h-0 w-5 border-t-2 border-dotted border-slate-800" />}>{bn ? "নিকটতম দলের দূরত্ব" : "Distance to the nearest team"}</Row>
+        )}
+        <Heading>{bn ? "মানচিত্র" : "Map"}</Heading>
+        <Row mark={<span className="h-3 w-4 rounded-sm border-2 border-[#14532d] bg-[#2dd4bf]/30" />}>{bn ? "বিভাগ (রং) ও জেলা সীমানা" : "Divisions (colour) and district borders"}</Row>
+        <Row mark={<span className="h-2 w-2 rounded-full" style={{ background: SAFETY_COLOR.blocked }} />}>{bn ? "জেলার নামের পাশে: বন্যার উচ্চ পূর্বাভাস" : "Dot by a district name: high flood forecast"}</Row>
         {mode !== "public" && (
           <>
             <Heading>{bn ? "সাহায্যপ্রার্থী" : "People asking for help"}</Heading>

@@ -31,7 +31,7 @@ async function enterAsDemoModerator(page: Page) {
     } catch {}
   }, token);
   await page.goto("/rescue");
-  await expect(page.getByRole("tab", { name: "Command centre" })).toHaveAttribute("aria-selected", "true", { timeout: 60_000 });
+  await expect(page.getByRole("tab", { name: "Moderator panel" })).toHaveAttribute("aria-selected", "true", { timeout: 60_000 });
   await expect(page.locator(".rk-cm-team").first()).toBeVisible({ timeout: 60_000 });
 }
 
@@ -110,9 +110,9 @@ test("a team member sees the shared live map, their team card and a chat button"
     } catch {}
   }, token);
   await page.goto("/rescue");
-  await expect(page.getByRole("tab", { name: "Mission map" })).toHaveAttribute("aria-selected", "true", { timeout: 60_000 });
+  await expect(page.getByRole("tab", { name: "My team" })).toHaveAttribute("aria-selected", "true", { timeout: 60_000 });
   // No moderator tab for a team member.
-  await expect(page.getByRole("tab", { name: "Command centre" })).toHaveCount(0);
+  await expect(page.getByRole("tab", { name: "Moderator panel" })).toHaveCount(0);
   // Core first: the map with teams and the member's own team card.
   await expect(page.locator(".rk-cm-team").first()).toBeVisible({ timeout: 60_000 });
   await expect(page.getByRole("region", { name: "My team" })).toContainText("Rokkha Demo Rescue Team");
@@ -120,14 +120,14 @@ test("a team member sees the shared live map, their team card and a chat button"
   await page.getByRole("button", { name: /^Chat/ }).click();
   await expect(page.getByRole("region", { name: /Chat/ }).first()).toBeVisible();
   // The SOS board tab reads the same data.
-  await page.getByRole("tab", { name: "Live SOS board" }).click();
-  await expect(page.getByRole("tab", { name: "Live SOS board" })).toHaveAttribute("aria-selected", "true");
+  await page.getByRole("tab", { name: "SOS board" }).click();
+  await expect(page.getByRole("tab", { name: "SOS board" })).toHaveAttribute("aria-selected", "true");
 });
 
-test("anyone sees the public live map without personal details, and /admin is gone", async ({ page }) => {
-  const bodies: string[] = [];
-  page.on("response", async (r) => {
-    if (r.url().includes("/ops/public") && r.status() === 200) bodies.push(await r.text());
+test("visitors get the rescue login, not the live map, and /admin is gone", async ({ page }) => {
+  let opsCalls = 0;
+  page.on("request", (r) => {
+    if (r.url().includes("/ops/")) opsCalls++;
   });
   await page.addInitScript(() => {
     try {
@@ -136,15 +136,22 @@ test("anyone sees the public live map without personal details, and /admin is go
     } catch {}
   });
   await page.goto("/rescue");
-  await expect(page.getByRole("region", { name: "Live numbers" })).toContainText("teams active", { timeout: 60_000 });
-  await expect(page.locator(".rk-cm-team").first()).toBeVisible({ timeout: 60_000 });
-  await expect(page.locator(".rk-cm-person")).toHaveCount(0);
-  expect(bodies.length).toBeGreaterThan(0);
-  for (const b of bodies) {
-    const j = JSON.parse(b);
-    expect(j.people).toBeUndefined();
-    expect(b).not.toMatch(/"phone"|"email"|"note"/);
-  }
+  // Live missions are for rescue teams and moderators only: one Rescue login button instead.
+  await expect(page.getByRole("button", { name: /Rescue login/ }).first()).toBeVisible({ timeout: 60_000 });
+  await expect(page.locator(".rk-cm-team")).toHaveCount(0);
+  // Not in the main menu any more.
+  await expect(page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Live missions" })).toHaveCount(0);
+  expect(opsCalls).toBe(0);
   const admin = await page.goto("/admin");
   expect(admin?.status()).toBe(404);
+});
+
+test("the Live missions map tab shows every team read-only", async ({ page }) => {
+  await enterAsDemoModerator(page);
+  await page.getByRole("tab", { name: "Live missions map" }).click();
+  await expect(page.getByRole("tab", { name: "Live missions map" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("region", { name: "Live numbers" })).toContainText("teams active", { timeout: 60_000 });
+  await expect(page.locator(".rk-cm-team").first()).toBeVisible({ timeout: 60_000 });
+  // Read-only: no send buttons, no chat.
+  await expect(page.getByRole("button", { name: /^Send/ })).toHaveCount(0);
 });

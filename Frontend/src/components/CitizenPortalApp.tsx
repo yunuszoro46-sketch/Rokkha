@@ -433,7 +433,7 @@ const PAGE_METADATA: Record<
     },
     rescue: {
       eyebrow: "RESCUE COORDINATION",
-      title: "Live rescue missions",
+      title: "Rescue panel",
       subtitle:
         "Where rescue teams are going and which areas still need help. Teams and moderators coordinate here.",
     },
@@ -482,7 +482,7 @@ const PAGE_METADATA: Record<
     },
     rescue: {
       eyebrow: "উদ্ধার সমন্বয়",
-      title: "চলমান উদ্ধার অভিযান",
+      title: "উদ্ধার প্যানেল",
       subtitle:
         "উদ্ধারকারী দল কোথায় যাচ্ছে আর কোন এলাকায় এখনো সাহায্য দরকার। দল ও মডারেটর এখানে সমন্বয় করেন।",
     },

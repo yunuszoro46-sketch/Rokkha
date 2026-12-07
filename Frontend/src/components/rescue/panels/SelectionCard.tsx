@@ -8,6 +8,8 @@ import React, { useState } from "react";
 import { Loader2, Settings2, X } from "lucide-react";
 import type { OpsArea, OpsPerson, OpsState, OpsTeam } from "@/services/operations";
 import { NEED_TEXT, PRIORITY_STYLE, VULNERABLE_TEXT } from "@/lib/rescueSim";
+import { classifyRoute, SAFETY_COLOR, SAFETY_TEXT } from "@/lib/routeSafety";
+import { useHazards } from "../useHazards";
 import { STATE_COLOR, STATE_TEXT, TEAM_FALLBACK_COLOR, initials, type Selection } from "../commandMapLayers";
 import {
   BTN_MAIN, LINK, PANEL, areaDestination, canDirect, fmtKm, makeTr, n, personDestination, personLabel, placeText,
@@ -69,7 +71,10 @@ function TeamFacts({ team, state, bn, tr, onArm, onRecall, onSettings }: {
   onArm: (t: OpsTeam) => void; onRecall: (t: OpsTeam) => Promise<void>; onSettings: (t: OpsTeam) => void;
 }) {
   const [busy, setBusy] = useState(false);
+  const { zones } = useHazards();
   const allowed = canDirect(state.viewer.kind, team);
+  const moving = (team.status === "en_route" || team.status === "returning") && !!team.order && team.order.route.length > 1;
+  const safety = moving && team.order ? classifyRoute(team.order.route, zones) : null;
   const out = team.status === "en_route" || team.status === "on_site";
   const by = team.order?.by;
   const at = team.order ? new Date(team.order.started_at).toLocaleTimeString(bn ? "bn-BD" : "en-GB", { hour: "2-digit", minute: "2-digit" }) : null;
@@ -97,6 +102,13 @@ function TeamFacts({ team, state, bn, tr, onArm, onRecall, onSettings }: {
         <p className="text-sm text-rk-ink">
           {team.order.leg === "back" ? tr("Going back to base", "ঘাঁটিতে ফিরছে") : tr(`Going to ${team.order.target.label || "a point"}`, `${team.order.target.label || "একটি বিন্দু"}-এর দিকে`)}
           {by && <span className="text-rk-muted"> · {tr(`sent by ${by.name}${at ? ` at ${at}` : ""}`, `পাঠিয়েছেন ${by.name}${at ? `, ${at}` : ""}`)}</span>}
+        </p>
+      )}
+      {safety && (
+        <p className="flex items-center gap-1.5 text-xs font-bold" style={{ color: SAFETY_COLOR[safety.worst] }}>
+          <span className="h-2.5 w-2.5 rounded-full" style={{ background: SAFETY_COLOR[safety.worst] }} aria-hidden="true" />
+          {tr(SAFETY_TEXT[safety.worst].en, SAFETY_TEXT[safety.worst].bn)}
+          <span className="font-semibold text-rk-muted">· {tr("simulated", "অনুমান")}</span>
         </p>
       )}
       {team.capabilities.length > 0 && (

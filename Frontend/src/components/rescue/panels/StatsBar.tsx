@@ -7,7 +7,7 @@ import React from "react";
 import { Eye, MessageSquare, UserPlus, WifiOff } from "lucide-react";
 import type { OpsCounts } from "@/services/operations";
 import { STATE_COLOR } from "../commandMapLayers";
-import { makeTr, n } from "./ccShared";
+import { makeTr, n, showLiveMissions } from "./ccShared";
 
 interface Props {
   counts: OpsCounts | null;
@@ -92,14 +92,13 @@ export function StatsBar({ counts, offline, bn, pending, onOpenPending, unread, 
         </button>
         {menu ?? (
           <a
-            href="/rescue?view=public"
-            target="_blank"
-            rel="noreferrer"
+            href="/rescue?view=live"
+            onClick={showLiveMissions}
             className="inline-flex h-9 items-center gap-1 rounded-xl border border-rk-line bg-white/95 px-2.5 text-xs font-bold text-rk-forest shadow-md hover:bg-rk-page"
-            aria-label={tr("Public view", "জনসাধারণের দৃশ্য")}
+            aria-label={tr("Live missions map", "লাইভ মিশন মানচিত্র")}
           >
             <Eye className="h-4 w-4" aria-hidden="true" />
-            {!compact && tr("Public view", "জনসাধারণের দৃশ্য")}
+            {!compact && tr("Live missions", "লাইভ মিশন")}
           </a>
         )}
       </div>

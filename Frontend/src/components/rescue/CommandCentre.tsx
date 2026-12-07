@@ -11,7 +11,8 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { MousePointerClick, Users } from "lucide-react";
 import { listPending, recallTeam, sendTeam, type LngLatPoint, type OpsState, type OpsSuggestion, type OpsTeam, type PendingAccount } from "@/services/operations";
 import { roadRoute } from "@/services/routing";
-import { CommandMap, type CommandMapHandle, type Selection } from "./CommandMap";
+import { CommandMap, FocusBar, type CommandMapHandle, type MapFocus, type Selection } from "./CommandMap";
+import { districtOf } from "./commandMapLayers";
 import { useOpsState } from "./useOpsState";
 import { StatsBar } from "./panels/StatsBar";
 import { TeamsPanel, teamSummary } from "./panels/TeamsPanel";
@@ -67,6 +68,8 @@ export function CommandCentre({ bn }: { bn: boolean }) {
   const [pending, setPending] = useState<PendingAccount[]>([]);
   const [approveOpen, setApproveOpen] = useState(false);
   const [closeOpen, setCloseOpen] = useState(false);
+  const [focus, setFocus] = useState<MapFocus | null>(null);
+  const [preview, setPreview] = useState<[number, number][] | null>(null);
 
   useEffect(() => setPanels((p) => ({ ...p, ...readStore(PANELS_KEY, {}) })), []);
   const setPanel = (name: "teams" | "chat", open: boolean) =>
@@ -167,9 +170,11 @@ export function CommandCentre({ bn }: { bn: boolean }) {
       team={sendingTeam}
       dest={sending.dest}
       bn={bn}
-      onCancel={() => setSending(null)}
+      onCancel={() => { setSending(null); setPreview(null); }}
+      onRoute={setPreview}
       onSent={(team, text) => {
         setSending(null);
+        setPreview(null);
         setSelected({ kind: "team", id: team.id });
         say("ok", text);
       }}
@@ -197,6 +202,10 @@ export function CommandCentre({ bn }: { bn: boolean }) {
   ) : null;
 
   const teams = state?.teams ?? [];
+  const focusWaiting = (() => {
+    const inD = focus && state ? state.areas.filter((a) => districtOf(a) === focus.pcode) : [];
+    return { waiting: inD.reduce((s, a) => s + a.waiting, 0), red: inD.filter((a) => a.state === "red").length };
+  })();
   const suggestions = state?.suggestions ?? [];
   const canSendSuggestion = (s: OpsSuggestion) => {
     const t = teamById(s.team_id);
@@ -210,6 +219,7 @@ export function CommandCentre({ bn }: { bn: boolean }) {
       onToggle={() => setPanel("teams", !panels.teams)}
       selectedId={selected?.kind === "team" ? selected.id : null}
       onPick={(t) => select({ kind: "team", id: t.id })}
+      focus={focus}
       pending={pending.length}
       onOpenPending={realModerator ? () => setApproveOpen(true) : undefined}
       embedded={embedded}
@@ -226,10 +236,10 @@ export function CommandCentre({ bn }: { bn: boolean }) {
   return (
     <div className="relative h-full w-full overflow-hidden">
       <div className="absolute inset-0">
-        <CommandMap ref={mapRef} mode="moderator" selected={selected} onSelect={select} onPickPoint={onPickPoint} bn={bn} />
+        <CommandMap ref={mapRef} mode="moderator" selected={selected} onSelect={select} onPickPoint={onPickPoint} bn={bn} onFocusChange={setFocus} externalFocusBar preview={sending ? preview : null} />
       </div>
       <div className="pointer-events-none absolute inset-0 z-10 flex flex-col gap-2 p-2 sm:p-3">
-        <div className="pr-10">
+        <div className="pr-12">
           <StatsBar
             counts={state?.counts ?? null}
             offline={offline}
@@ -243,6 +253,9 @@ export function CommandCentre({ bn }: { bn: boolean }) {
             compact={phone}
             demoOnly={kind === "demo_moderator"}
           />
+        </div>
+        <div className="flex justify-center pr-12">
+          <FocusBar focus={focus} bn={bn} waiting={focusWaiting.waiting} red={focusWaiting.red} onExit={() => mapRef.current?.focusDistrict(null)} />
         </div>
         {(hint || notice) && (
           <div className="flex flex-col items-center gap-1.5">
@@ -267,7 +280,7 @@ export function CommandCentre({ bn }: { bn: boolean }) {
           </div>
         )}
         {!phone && (
-          <div className="flex min-h-0 flex-1 items-start justify-between gap-3 pr-10">
+          <div className="flex min-h-0 flex-1 items-start justify-between gap-3 pr-12">
             <div className="flex max-h-full flex-col gap-2">{teamsPanel(false)}</div>
             <div className="flex max-h-full min-h-0 w-[340px] flex-col gap-2">
               {panels.chat && state && <ChatPanel channels={channels} bn={bn} onClose={() => setPanel("chat", false)} />}

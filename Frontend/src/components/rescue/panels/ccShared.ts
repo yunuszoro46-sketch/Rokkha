@@ -133,3 +133,10 @@ export const PANEL = "rounded-2xl border border-rk-line bg-white/95 shadow-md ba
 export const BTN_MAIN = "inline-flex items-center justify-center gap-1.5 rounded-xl bg-rk-forest px-4 py-2 text-sm font-bold text-white shadow-xs transition hover:bg-rk-brand-strong disabled:cursor-wait disabled:opacity-60";
 export const BTN_SOFT = "inline-flex items-center justify-center gap-1.5 rounded-xl border border-rk-line bg-white px-3 py-2 text-sm font-semibold text-rk-forest transition hover:bg-rk-page disabled:opacity-60";
 export const LINK = "text-xs font-semibold text-rk-muted underline underline-offset-4 hover:text-rk-forest";
+
+/** Switch the rescue panel to its Live missions map tab in place (the link still works on its own). */
+export const LIVE_MISSIONS_EVENT = "rk:rescue-live";
+export function showLiveMissions(e: { preventDefault(): void }): void {
+  e.preventDefault();
+  window.dispatchEvent(new Event(LIVE_MISSIONS_EVENT));
+}

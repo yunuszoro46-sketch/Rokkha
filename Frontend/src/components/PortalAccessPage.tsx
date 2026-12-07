@@ -183,10 +183,15 @@ export function PortalAccessPage({
 
         <CardContent className="p-0">
           <div className="mb-4 text-center">
-            <h1 className="text-xl font-extrabold text-rk-forest">{isBn ? "কীভাবে প্রবেশ করবেন?" : "How do you want to enter?"}</h1>
-            <p className="mt-1 text-sm text-rk-muted">{isBn ? "এক ক্লিক — ইমেইল বা পাসওয়ার্ড লাগবে না।" : "One click — no email or password."}</p>
+            <h1 className="text-xl font-extrabold text-rk-forest">{isBn ? "উদ্ধার প্যানেলে প্রবেশ" : "Rescue panel login"}</h1>
+            <p className="mt-1 text-sm text-rk-muted">{isBn ? "উদ্ধারকারী দল ও মডারেটরদের জন্য।" : "For rescue teams and moderators."}</p>
           </div>
-          <QuickEntry lang={currentLang} onEntered={(user) => onLoginSuccess(user)} />
+          <QuickEntry lang={currentLang} roles={["rescue"]} onEntered={(user) => onLoginSuccess(user)} />
+          <p className="mt-3 text-center text-xs text-rk-muted">
+            {isBn
+              ? "নাগরিকদের কোনো অ্যাকাউন্ট লাগে না: বন্যার মানচিত্র, সতর্কতা ও \"সাহায্য চান\" সবার জন্য খোলা।"
+              : "Citizens need no account: the flood map, warnings and \"Request help\" are open to everyone."}
+          </p>
 
           <button
             type="button"
