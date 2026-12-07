@@ -39,6 +39,8 @@ export interface Survivor {
   seriousInjury: boolean;
   waterRising: boolean;
   waitedMin: number; // at the moment the scenario starts
+  /** Rising water only: minutes from the start until the place becomes life-threatening (water at the roof). */
+  dangerMin: number | null;
   place: { en: string; bn: string };
   note: { en: string; bn: string };
 }
@@ -183,6 +185,8 @@ export function makeCandidates(areaId: string, day: string, center: { lng: numbe
       waitedMin: 6 + Math.floor(Math.pow(rnd(), 1.4) * 260),
       place: { en: `${part.en}, ${mark.en}`, bn: `${part.bn}, ${mark.bn}` },
       note: pick(rnd, NOTES[noteKind]),
+      // Own generator, so adding this did not move the requests themselves.
+      dangerMin: waterRising ? 35 + Math.floor(seeded(`${areaId}${day}${i}danger`)() * 200) : null,
     });
   }
   return out;
@@ -197,8 +201,10 @@ export function makeCandidates(areaId: string, day: string, center: { lng: numbe
  *            or waiting more than 3 hours.
  *  Standard: everyone else.
  */
-export function triage(s: Survivor, waitedMin: number): Priority {
+export function triage(s: Survivor, waitedMin: number, dangerLeftMin: number | null = null): Priority {
   if (s.seriousInjury) return "critical";
+  // Foresight: the water reaches a dangerous level within the hour.
+  if (dangerLeftMin !== null && dangerLeftMin <= 60) return "critical";
   if (s.vulnerable.includes("pregnant") && s.needs.includes("medical")) return "critical";
   if (s.needs.includes("house_danger") && s.waterRising) return "critical";
   if (s.vulnerable.length || s.waterRising || waitedMin >= 180) return "urgent";
@@ -228,3 +234,54 @@ export const VULNERABLE_TEXT: Record<SimVulnerable, { en: string; bn: string }> 
 };
 
 export const STATUS_STEPS: MissionStatus[] = ["accepted", "en_route", "arrived", "rescued"];
+
+/** Minutes a team is assumed to spend at each place (loading people, first aid). */
+export const ON_SCENE_MIN = 15;
+
+export interface PlanStop {
+  id: string;
+  legMin: number;
+  legKm: number;
+  arriveMin: number; // minutes from now
+  late: boolean; // arrives after the water becomes dangerous there
+  estimated: boolean;
+}
+
+/**
+ * The order to go, looking ahead: highest priority first; within it the
+ * place nearest to where the team will be after the previous stop (not
+ * nearest to the base), then the longest wait. `matrix[i][j]` = minutes
+ * from point i to point j, with index 0 = the team.
+ */
+export function planMissions(
+  items: { id: string; idx: number; priority: Priority; waited: number; dangerLeft: number | null }[],
+  minutes: number[][],
+  km: number[][],
+  estimated: boolean,
+  start: { at: number; t: number } = { at: 0, t: 0 }
+): PlanStop[] {
+  const left = [...items];
+  const plan: PlanStop[] = [];
+  let at = start.at;
+  let t = start.t;
+  while (left.length) {
+    const top = Math.min(...left.map((x) => PRIORITY_RANK[x.priority]));
+    const pool = left.filter((x) => PRIORITY_RANK[x.priority] === top);
+    pool.sort((a, b) => minutes[at][a.idx] - minutes[at][b.idx] || b.waited - a.waited);
+    const next = pool[0];
+    const leg = minutes[at][next.idx];
+    const arrive = t + leg;
+    plan.push({
+      id: next.id,
+      legMin: leg,
+      legKm: km[at][next.idx],
+      arriveMin: arrive,
+      late: next.dangerLeft !== null && arrive > next.dangerLeft,
+      estimated,
+    });
+    t = arrive + ON_SCENE_MIN;
+    at = next.idx;
+    left.splice(left.indexOf(next), 1);
+  }
+  return plan;
+}

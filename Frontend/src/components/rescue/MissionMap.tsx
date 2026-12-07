@@ -8,15 +8,15 @@ import React, { useEffect, useRef, useState } from "react";
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { MissionStatus, PRIORITY_STYLE, Priority, Survivor } from "@/lib/rescueSim";
-import type { RoadRoute, Travel } from "@/services/routing";
+import type { RoadRoute } from "@/services/routing";
+import { loadMask } from "../map/geoData";
 import { toBnNum } from "@/lib/translations";
 
 export interface MapSurvivor {
   s: Survivor;
   priority: Priority;
   status: MissionStatus;
-  order: number | null; // place in the recommended order (1 = go first); null when rescued
-  travel: Travel | null;
+  order: number | null; // place in the plan (1 = go first); null when rescued or under way
 }
 
 interface Props {
@@ -26,6 +26,8 @@ interface Props {
   activeId: string | null;
   route: RoadRoute | null;
   routeLoading: boolean;
+  /** The team, then the next planned stops: drawn faintly as a look-ahead. */
+  planPath: [number, number][];
   fitKey: string;
   bn: boolean;
   onSelect: (id: string) => void;
@@ -33,7 +35,8 @@ interface Props {
 
 const ROUTE = "#1A73E8";
 const ROUTE_DARK = "#0B47A1";
-const MAX_BOUNDS: [[number, number], [number, number]] = [[85.8, 19.4], [95.0, 27.8]];
+// Bangladesh only: the view cannot leave the country, and everything outside it is covered.
+const MAX_BOUNDS: [[number, number], [number, number]] = [[87.4, 20.3], [93.3, 26.9]];
 
 const SVG_PERSON = (c = "#fff", s = 12) =>
   `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="${c}" aria-hidden="true"><circle cx="12" cy="5" r="3.2"/><path d="M8.5 9.5h7a1.5 1.5 0 0 1 1.5 1.5v5h-2.2v6.5h-5.6V16H7v-5a1.5 1.5 0 0 1 1.5-1.5z"/></svg>`;
@@ -44,7 +47,7 @@ const SVG_CHECK =
 
 const reducedMotion = () => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-export function MissionMap({ origin, survivors, selectedId, activeId, route, routeLoading, fitKey, bn, onSelect }: Props) {
+export function MissionMap({ origin, survivors, selectedId, activeId, route, routeLoading, planPath, fitKey, bn, onSelect }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const markersRef = useRef<maplibregl.Marker[]>([]);
@@ -57,6 +60,7 @@ export function MissionMap({ origin, survivors, selectedId, activeId, route, rou
       container: containerRef.current,
       center: [origin.lng, origin.lat],
       zoom: 11,
+      minZoom: 6.3,
       maxBounds: MAX_BOUNDS,
       dragRotate: false,
       pitchWithRotate: false,
@@ -83,6 +87,8 @@ export function MissionMap({ origin, survivors, selectedId, activeId, route, rou
     map.touchZoomRotate.disableRotation();
     map.on("load", () => {
       const empty = { type: "FeatureCollection", features: [] } as GeoJSON.FeatureCollection;
+      map.addSource("plan", { type: "geojson", data: empty });
+      map.addLayer({ id: "plan-line", type: "line", source: "plan", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": "#173D32", "line-width": 2.2, "line-opacity": 0.55, "line-dasharray": [2, 2] } });
       map.addSource("route", { type: "geojson", data: empty });
       map.addSource("last-leg", { type: "geojson", data: empty });
       map.addLayer({ id: "route-halo", type: "line", source: "route", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": "#fff", "line-width": 13, "line-opacity": 0.9 } });
@@ -91,6 +97,15 @@ export function MissionMap({ origin, survivors, selectedId, activeId, route, rou
       map.addLayer({ id: "route-flow", type: "line", source: "route", layout: { "line-cap": "butt", "line-join": "round" }, paint: { "line-color": "#BFD7FF", "line-width": 2.2, "line-dasharray": [0.6, 3] } });
       map.addLayer({ id: "last-leg", type: "line", source: "last-leg", layout: { "line-cap": "round" }, paint: { "line-color": ROUTE_DARK, "line-width": 3, "line-dasharray": [1, 1.6] } });
       setReady(true);
+      // Cover the world outside Bangladesh (the same mask as the flood map), with a clear border.
+      loadMask()
+        .then((mask) => {
+          if (!map.getStyle()) return;
+          map.addSource("mask", { type: "geojson", data: mask });
+          map.addLayer({ id: "mask-fill", type: "fill", source: "mask", paint: { "fill-color": "#F4F0E6", "fill-opacity": 1 } }, "plan-line");
+          map.addLayer({ id: "mask-line", type: "line", source: "mask", paint: { "line-color": "#173D32", "line-width": 1.6, "line-opacity": 0.7 } }, "plan-line");
+        })
+        .catch(() => {});
     });
     mapRef.current = map;
     return () => {
@@ -154,6 +169,18 @@ export function MissionMap({ origin, survivors, selectedId, activeId, route, rou
     return () => window.clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, route, selectedId]);
+
+  // ---------- the look-ahead: dashed line through the next planned stops ----------
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !map) return;
+    const src = map.getSource("plan") as maplibregl.GeoJSONSource | undefined;
+    src?.setData(
+      planPath.length > 1
+        ? { type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: planPath } }
+        : { type: "FeatureCollection", features: [] }
+    );
+  }, [ready, planPath]);
 
   // ---------- markers (team + requests) ----------
   useEffect(() => {

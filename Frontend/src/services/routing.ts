@@ -68,6 +68,38 @@ export async function travelFrom(origin: LngLat, points: LngLat[], signal?: Abor
   }
 }
 
+export interface Matrix {
+  min: number[][];
+  km: number[][];
+  /** Road distance of each point from the nearest road (metres); null when estimated. */
+  offRoadM: (number | null)[];
+  estimated: boolean;
+}
+
+function estimateMatrix(points: LngLat[]): Matrix {
+  const min = points.map((a) => points.map((b) => estimateTravel(a, b).min));
+  const km = points.map((a) => points.map((b) => estimateTravel(a, b).km));
+  return { min, km, offRoadM: points.map(() => null), estimated: true };
+}
+
+/** Road minutes and km between every pair of points (one OSRM request, up to ~25 points). */
+export async function travelMatrix(points: LngLat[], signal?: AbortSignal): Promise<Matrix> {
+  if (points.length < 2) return estimateMatrix(points);
+  try {
+    const body = await getJson(`${OSRM}/table/v1/driving/${points.map(fmt).join(";")}?annotations=duration,distance`, signal);
+    const min = (body.durations as (number | null)[][]).map((row, i) =>
+      row.map((d, j) => (d == null ? estimateTravel(points[i], points[j]).min : d / 60))
+    );
+    const km = (body.distances as (number | null)[][]).map((row, i) =>
+      row.map((d, j) => (d == null ? estimateTravel(points[i], points[j]).km : d / 1000))
+    );
+    return { min, km, offRoadM: body.destinations.map((d: any) => d?.distance ?? null), estimated: false };
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    return estimateMatrix(points);
+  }
+}
+
 const routeCache = new Map<string, RoadRoute>();
 
 /** The road route between two points; a straight line when OSRM cannot answer. */
