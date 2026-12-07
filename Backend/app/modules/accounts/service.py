@@ -230,6 +230,10 @@ async def _demo_team_id() -> str:
     if team is None:  # already there
         team = next(t for t in await rescue_repository.list_teams() if t["name"] == name and t["organization"] == organization)
 
+    # Mark it (also on teams made before the flag existed): real accounts must never join it.
+    from app.core.database import get_db
+    await get_db()["rescue_teams"].update_one({"_id": team["id"]}, {"$set": {"demo": True}})
+
     return team["id"]
 
 

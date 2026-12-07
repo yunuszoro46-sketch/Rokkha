@@ -131,7 +131,7 @@ def test_demo_moderator_cannot_approve_or_reject(client):
     volunteer = register(client)
     uid = volunteer["user"]["id"]
 
-    assert client.get(f"{OPS}/accounts/pending", headers=headers).status_code == 200
+    assert client.get(f"{OPS}/accounts/pending", headers=headers).status_code == 403
     assert client.post(f"{OPS}/accounts/{uid}/approve", json={"new_team": {"name": "Team X", "organization": "Org"}}, headers=headers).status_code == 403
     assert client.post(f"{OPS}/accounts/{uid}/reject", headers=headers).status_code == 403
 
@@ -180,3 +180,14 @@ def test_ops_writes_pass_the_public_read_only_guard(client, monkeypatch):
     )
 
     assert approved.status_code == 200, approved.text
+
+
+def test_a_real_volunteer_cannot_be_approved_into_the_demo_team(client):
+
+    admin = account(client, "admin@example.org", "admin")
+    demo_team = client.post(f"{AUTH}/demo", json={"role": "rescuer"}).json()["user"]["team"]
+    volunteer = register(client)
+
+    refused = client.post(f"{OPS}/accounts/{volunteer['user']['id']}/approve", json={"team_id": demo_team["id"]}, headers=admin)
+
+    assert refused.status_code == 422, refused.text

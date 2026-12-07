@@ -19,9 +19,9 @@ router = APIRouter(
 # ==========================================
 
 @router.get("/accounts/pending", response_model=PendingAccountsResponse)
-async def pending_accounts(user: dict = Depends(access.moderator)):
+async def pending_accounts(user: dict = Depends(access.real_moderator)):
 
-    # The demo moderator may look; only a real one may decide.
+    # Real volunteers' names and emails: never shown to the demo moderator.
     return {"accounts": await repository.list_pending()}
 
 
