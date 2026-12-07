@@ -1,7 +1,8 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, StringConstraints, model_validator
+from typing import Annotated
 
 from app.modules.rescue.schemas import SosOutcome, TeamCreate
 
@@ -165,3 +166,31 @@ class PublicState(BaseModel):
     teams: list[PublicTeam]
     areas: list[PublicArea]
     counts: PublicCounts
+
+
+class ChatPost(BaseModel):
+
+    channel: str = Field(min_length=1, max_length=80)
+    text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
+
+
+class ChatSender(BaseModel):
+
+    name: str
+    team_name: str | None = None
+    role_label: str
+
+
+class ChatMessage(BaseModel):
+
+    id: str
+    channel: str
+    text: str
+    at: datetime
+    sender: ChatSender
+    auto: bool = False
+
+
+class ChatMessages(BaseModel):
+
+    messages: list[ChatMessage]

@@ -4,10 +4,10 @@ from app.modules.accounts import repository as accounts_repository
 from app.modules.accounts.schemas import UserResponse
 from app.modules.admin import audit
 from app.modules.operations import access, repository
-from app.modules.operations import orders, snapshot, teams
+from app.modules.operations import chat, orders, snapshot, teams
 from app.modules.accounts.router import current_user
 from app.modules.operations.schemas import (
-    ApproveRequest, DemoWorldToggle, OrderRequest, PendingAccountsResponse, PublicState, TeamPatch, TeamStatusUpdate,
+    ApproveRequest, ChatMessage, ChatMessages, ChatPost, DemoWorldToggle, OrderRequest, PendingAccountsResponse, PublicState, TeamPatch, TeamStatusUpdate,
 )
 from app.modules.rescue import repository as rescue_repository
 from app.modules.rescue import service as rescue_service
@@ -161,3 +161,26 @@ async def set_demo_world(data: DemoWorldToggle, moderator: dict = Depends(access
     await audit.record(moderator, "demo_world_toggled", "setting", "demo_world", "Demo world", details={"enabled": data.enabled})
 
     return {"enabled": data.enabled}
+
+
+# ==========================================
+# CHAT
+# ==========================================
+
+@router.get("/chat", response_model=ChatMessages)
+async def chat_read(channel: str = Query(max_length=80), after: str | None = Query(default=None, max_length=60),
+                    user: dict = Depends(access.member_or_moderator)):
+
+    try:
+        return {"messages": await chat.read(user, channel, after)}
+    except chat.ChatError as error:
+        raise HTTPException(status_code=error.status_code, detail=error.detail)
+
+
+@router.post("/chat", response_model=ChatMessage, status_code=201)
+async def chat_post(data: ChatPost, user: dict = Depends(access.member_or_moderator)):
+
+    try:
+        return await chat.post(user, data.channel, data.text)
+    except chat.ChatError as error:
+        raise HTTPException(status_code=error.status_code, detail=error.detail)

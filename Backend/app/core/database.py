@@ -120,6 +120,10 @@ class Database:
         await cls.db["announcements"].create_index([("status", ASCENDING), ("published_at", ASCENDING)], name="status_published")
         await cls.db["users"].create_index([("role", ASCENDING), ("status", ASCENDING)], name="role_status")
 
+        # Command centre chat: read by channel and time; the newest change is part of the shared change version.
+        await cls.db["ops_chat"].create_index([("channel", ASCENDING), ("at", ASCENDING)], name="channel_at")
+        await cls.db["ops_chat"].create_index([("updated_at", DESCENDING)], name="updated_at")
+
     @classmethod
     async def disconnect(cls):
 
