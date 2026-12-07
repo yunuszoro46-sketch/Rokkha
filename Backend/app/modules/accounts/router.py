@@ -87,6 +87,31 @@ def require_role(*roles: str):
     return check
 
 
+DEMO_REFUSED = "Demo moderators can only direct demo teams."
+
+
+async def refuse_demo(user: dict, what: str) -> None:
+
+    # The one-click demo moderator may look but never change real data.
+    if service.is_demo(user):
+        from app.modules.admin import audit
+        await audit.record(user, "permission_denied", result="denied", details={"required": what, "why": "demo account"})
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=DEMO_REFUSED)
+
+
+def require_real_admin():
+
+    # Like require_role("admin"), but the demo moderator is refused too.
+    admin_only = require_role("admin")
+
+    async def check(user: dict = Depends(admin_only)) -> dict:
+
+        await refuse_demo(user, "real admin")
+        return user
+
+    return check
+
+
 async def admin_on_public_server(
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer)
 ) -> None:
@@ -109,6 +134,8 @@ async def admin_on_public_server(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Only an admin can change this on the public server.",
         )
+
+    await refuse_demo(user, "real admin")
 
 
 @router.post(
@@ -276,7 +303,7 @@ async def list_users(
 async def change_role(
     user_id: str,
     data: RoleRequest,
-    admin: dict = Depends(require_role("admin")),
+    admin: dict = Depends(require_real_admin()),
 ):
 
     from app.modules.admin import audit

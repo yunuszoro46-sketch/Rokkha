@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 
-from app.modules.accounts.router import current_user, optional_user, require_role
+from app.modules.accounts.router import current_user, optional_user, refuse_demo, require_real_admin, require_role
 from app.modules.operations import snapshot
 from app.modules.rescue import service
 from app.modules.admin import audit
@@ -30,6 +30,7 @@ router = APIRouter(
 
 rescuers = require_role("rescuer", "admin")
 admins = require_role("admin")
+real_admins = require_real_admin()
 
 
 def _sender_address(request: Request) -> str:
@@ -197,6 +198,9 @@ async def progress(request_id: str, data: SosProgress, rescuer: dict = Depends(r
 @router.post("/{request_id}/release", response_model=SosResponse)
 async def release(request_id: str, data: SosRelease, rescuer: dict = Depends(rescuers)):
 
+    if rescuer["role"] == "admin":
+        await refuse_demo(rescuer, "real admin")
+
     released = await _run(service.release(request_id, rescuer, data.reason, data.note))
     if rescuer["role"] == "admin":
         # An administrator taking a request away from a team is an intervention: audit it.
@@ -218,7 +222,7 @@ async def join_support(request_id: str, rescuer: dict = Depends(rescuers)):
 
 
 @router.post("/{request_id}/close", response_model=SosResponse)
-async def close(request_id: str, data: SosClose, admin: dict = Depends(admins)):
+async def close(request_id: str, data: SosClose, admin: dict = Depends(real_admins)):
 
     # For duplicates and requests that are not genuine. Admins only.
     closed = await _run(service.close_by_admin(request_id, admin, data.reason, data.note))
@@ -244,7 +248,7 @@ async def list_teams(admin: dict = Depends(admins)):
 
 
 @teams_router.post("/teams", response_model=TeamResponse, status_code=status.HTTP_201_CREATED)
-async def create_team(data: TeamCreate, admin: dict = Depends(admins)):
+async def create_team(data: TeamCreate, admin: dict = Depends(real_admins)):
 
     try:
         team = await service.create_team(data.name, data.organization)
@@ -256,7 +260,7 @@ async def create_team(data: TeamCreate, admin: dict = Depends(admins)):
 
 
 @teams_router.patch("/users/{user_id}/team", response_model=UserResponse)
-async def assign_team(user_id: str, data: TeamAssign, admin: dict = Depends(admins)):
+async def assign_team(user_id: str, data: TeamAssign, admin: dict = Depends(real_admins)):
 
     if data.team_id is not None and await service.find_team(data.team_id) is None:
         raise HTTPException(status_code=404, detail="Team not found")

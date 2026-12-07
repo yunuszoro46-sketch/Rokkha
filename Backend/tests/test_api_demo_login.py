@@ -57,9 +57,10 @@ def test_demo_accounts_have_no_password(client):
 
 def test_a_changed_demo_account_is_put_back(client):
 
-    admin = demo(client, "admin")
+    # A real admin does this (the demo admin is not allowed to change accounts).
+    from tests.test_api_rescue import account
+    headers = account(client, "real-admin@example.org", "admin")
     rescuer = demo(client, "rescuer")
-    headers = {"Authorization": f"Bearer {admin['token']}"}
 
     # Someone demotes the demo rescuer and takes it out of its team.
     user_id = rescuer["user"]["id"]
