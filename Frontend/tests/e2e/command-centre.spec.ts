@@ -1,0 +1,98 @@
+import { test, expect, type Page } from "@playwright/test";
+
+// The moderator's Command centre, end to end, as the one-click demo Moderator (spec 6.2, 6.6, 6.11).
+// Runs against the plan's LOCAL stack: backend on :8002 (dev database, demo world on) and a dev server on
+// :3300 pointing at it (see .superpowers/sdd/2026-12-07-rescue-command-centre/local-stack.md).
+// Override with E2E_CC_BASE_URL / E2E_CC_API_URL.
+
+const BASE = process.env.E2E_CC_BASE_URL || "http://localhost:3300";
+const API = process.env.E2E_CC_API_URL || "http://127.0.0.1:8002/api/v1";
+
+test.use({
+  baseURL: BASE,
+  // MapLibre needs WebGL; headless Chrome gets it through SwiftShader.
+  launchOptions: { args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] },
+});
+test.describe.configure({ mode: "serial" });
+test.setTimeout(120_000);
+
+async function enterAsDemoModerator(page: Page) {
+  const res = await page.request.post(`${API}/auth/demo`, { data: { role: "admin" } });
+  test.skip(res.status() === 404, "one-click demo entry is switched off on this backend");
+  expect(res.ok(), await res.text()).toBeTruthy();
+  const token = (await res.json()).token as string;
+  const state = await page.request.get(`${API}/ops/state`, { headers: { Authorization: `Bearer ${token}` } });
+  test.skip(!(await state.json()).demo_world, "the demo world is switched off on this backend");
+  await page.addInitScript((t) => {
+    try {
+      localStorage.setItem("rokkha_token", t);
+      localStorage.setItem("rokkha_lang", "en");
+      localStorage.removeItem("rk.cc.panels");
+    } catch {}
+  }, token);
+  await page.goto("/rescue");
+  await expect(page.getByRole("tab", { name: "Command centre" })).toHaveAttribute("aria-selected", "true", { timeout: 60_000 });
+  await expect(page.locator(".rk-cm-team").first()).toBeVisible({ timeout: 60_000 });
+}
+
+/** Zoom in through the people bubbles until single pins show, then click one. */
+async function clickAPerson(page: Page) {
+  for (let i = 0; i < 8; i++) {
+    if (await page.locator(".rk-cm-person").count()) break;
+    await page.evaluate(() => (document.querySelector(".rk-cm-cluster") as HTMLElement | null)?.click());
+    await page.waitForTimeout(1200);
+  }
+  await expect(page.locator(".rk-cm-person").first()).toBeAttached();
+  await page.evaluate(() => (document.querySelector(".rk-cm-person") as HTMLElement).click());
+}
+
+test("demo moderator sends a demo team to a demo person and chats in the demo channel", async ({ page }) => {
+  await enterAsDemoModerator(page);
+
+  // Core first: three numbers, a one-line team summary, a chat button.
+  const stats = page.getByRole("region", { name: "Live numbers" });
+  await expect(stats).toContainText("areas need help");
+  await expect(stats).toContainText("people waiting");
+  await expect(stats).toContainText("teams active");
+
+  // The demo moderator gets no demo-world switch and no More menu (spec 6.6).
+  await expect(page.getByRole("button", { name: "Settings and more" })).toHaveCount(0);
+  await expect(page.getByRole("switch", { name: /Demo world/ })).toHaveCount(0);
+  await expect(page.getByRole("menuitem", { name: /Facilities/ })).toHaveCount(0);
+
+  // Open the team list from its one-line summary and pick a demo team, preferring one that is free.
+  await page.getByRole("button", { name: /teams ·/ }).first().click();
+  const free = page.locator('[data-cc-team][data-demo="true"][data-status="available"], [data-cc-team][data-demo="true"][data-status="returning"]');
+  const row = (await free.count()) ? free.first() : page.locator('[data-cc-team][data-demo="true"]').first();
+  const teamName = (await row.getAttribute("data-name"))!;
+  await row.click();
+
+  // One card, one main button: Send → pick a person on the map.
+  const card = page.getByRole("region", { name: "Selected" });
+  await expect(card).toContainText(teamName);
+  await card.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(page.getByText(/Click a person/)).toBeVisible();
+  await clickAPerson(page);
+
+  const confirm = page.getByRole("region", { name: "Send a team" });
+  await expect(confirm).toContainText(teamName);
+  await expect(confirm).toContainText(/km/, { timeout: 20_000 });
+  await confirm.getByRole("button", { name: new RegExp(`^Send ${teamName}`) }).click();
+  await expect(page.getByRole("status").filter({ hasText: `${teamName} is on the way` })).toBeVisible({ timeout: 20_000 });
+
+  // The team list shows it en route.
+  const list = page.getByRole("region", { name: "Teams" });
+  if (!(await list.isVisible())) await page.getByRole("button", { name: /teams ·/ }).first().click();
+  await expect(page.locator(`[data-cc-team][data-name="${teamName}"]`)).toContainText("en route", { timeout: 15_000 });
+
+  // Chat: only the demo channel; a message posted there appears.
+  await page.getByRole("button", { name: /^Chat/ }).click();
+  const chat = page.getByRole("region", { name: "Chat" });
+  const channel = chat.getByRole("combobox", { name: "Channel" });
+  await expect(channel.locator("option")).toHaveCount(1);
+  await expect(channel.locator("option")).toHaveText("Demo");
+  const text = `e2e check ${Date.now()}`;
+  await chat.getByRole("textbox", { name: "Message" }).fill(text);
+  await chat.getByRole("button", { name: "Send message" }).click();
+  await expect(chat.getByText(text)).toBeVisible({ timeout: 15_000 });
+});

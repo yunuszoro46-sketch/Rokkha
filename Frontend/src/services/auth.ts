@@ -70,9 +70,12 @@ export interface LocationReport {
 /** `status` 0 = the backend could not be reached at all. */
 export class AuthError extends Error {
   status: number;
-  constructor(status: number, message: string) {
+  /** The server's `detail` when it is an object (e.g. a 409 with `{message, owner}`). */
+  detail?: Record<string, unknown>;
+  constructor(status: number, message: string, detail?: Record<string, unknown>) {
     super(message);
     this.status = status;
+    this.detail = detail;
   }
 }
 
@@ -90,6 +93,7 @@ function setToken(token: string | null) {
 function readDetail(body: any, fallback: string): string {
   const detail = body?.detail;
   if (typeof detail === "string") return detail;
+  if (detail && typeof detail === "object" && typeof detail.message === "string") return detail.message;
   // Validation errors come as a list: show each message.
   if (Array.isArray(detail)) {
     return detail
@@ -142,7 +146,8 @@ async function send<T>(path: string, init: RequestInit, withToken: boolean, allo
       // Tell the page at once (expired session, suspended account, logged out elsewhere).
       if (typeof window !== "undefined") window.dispatchEvent(new Event(SESSION_ENDED));
     }
-    throw new AuthError(res.status, readDetail(body, `Request failed (${res.status}).`));
+    const detail = body?.detail && typeof body.detail === "object" && !Array.isArray(body.detail) ? body.detail : undefined;
+    throw new AuthError(res.status, readDetail(body, `Request failed (${res.status}).`), detail);
   }
   return body as T;
 }

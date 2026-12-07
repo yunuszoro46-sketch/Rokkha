@@ -1,0 +1,97 @@
+"use client";
+
+// Top bar of the Command centre (spec 6.11): three numbers only, then the small
+// always-there buttons: reconnecting badge, pending approvals, chat, settings.
+
+import React from "react";
+import { Eye, MessageSquare, UserPlus, WifiOff } from "lucide-react";
+import type { OpsCounts } from "@/services/operations";
+import { STATE_COLOR } from "../commandMapLayers";
+import { makeTr, n } from "./ccShared";
+
+interface Props {
+  counts: OpsCounts | null;
+  offline: boolean;
+  bn: boolean;
+  pending: number;
+  onOpenPending?: () => void;
+  unread: number;
+  chatOpen: boolean;
+  onToggleChat: () => void;
+  /** The ⋯ menu for real moderators; demo moderators get only the public view link. */
+  menu?: React.ReactNode;
+  compact?: boolean;
+}
+
+const total = (v: { real: number; demo: number } | undefined) => (v ? v.real + v.demo : 0);
+
+export function StatsBar({ counts, offline, bn, pending, onOpenPending, unread, chatOpen, onToggleChat, menu, compact }: Props) {
+  const tr = makeTr(bn);
+  const items = [
+    { value: total(counts?.under_served), label: tr("areas need help", "এলাকায় সাহায্য দরকার"), color: STATE_COLOR.red },
+    { value: total(counts?.open_requests), label: tr("people waiting", "জন অপেক্ষায়"), color: STATE_COLOR.amber },
+    { value: total(counts?.teams_active), label: tr("teams active", "দল কাজে"), color: STATE_COLOR.green },
+  ];
+  return (
+    <div className="pointer-events-auto flex items-center gap-1.5">
+      <section
+        aria-label={tr("Live numbers", "লাইভ সংখ্যা")}
+        className="flex min-w-0 items-center gap-x-3 gap-y-0.5 rounded-2xl border border-rk-line bg-white/95 px-3 py-1.5 shadow-md backdrop-blur-sm"
+      >
+        {items.map((it) => (
+          <span key={it.label} className="flex min-w-0 items-baseline gap-1 whitespace-nowrap text-xs text-rk-muted">
+            <span className="h-2 w-2 shrink-0 self-center rounded-full" style={{ background: it.color }} aria-hidden="true" />
+            <b className="text-base font-extrabold text-rk-forest">{counts ? n(it.value, bn) : "–"}</b>
+            <span className={compact ? "sr-only" : ""}>{it.label}</span>
+          </span>
+        ))}
+        {offline && (
+          <span role="status" className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-rk-warning-soft px-2 py-0.5 text-[11px] font-bold text-rk-warning">
+            <WifiOff className="h-3 w-3" aria-hidden="true" />
+            {tr("Reconnecting…", "আবার সংযোগ হচ্ছে…")}
+          </span>
+        )}
+      </section>
+      <div className="ml-auto flex shrink-0 items-center gap-1.5">
+        {pending > 0 && onOpenPending && (
+          <button
+            type="button"
+            onClick={onOpenPending}
+            className="inline-flex h-9 items-center gap-1 rounded-xl border border-rk-line bg-white/95 px-2.5 text-xs font-bold text-rk-forest shadow-md hover:bg-rk-page"
+            aria-label={tr(`Pending approval (${pending})`, `অনুমোদনের অপেক্ষায় (${n(pending, bn)})`)}
+          >
+            <UserPlus className="h-4 w-4" aria-hidden="true" />
+            <span className="rounded-full bg-rk-danger px-1.5 text-[11px] text-white">{n(pending, bn)}</span>
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={onToggleChat}
+          aria-expanded={chatOpen}
+          className={`relative inline-flex h-9 items-center gap-1.5 rounded-xl border border-rk-line px-2.5 text-xs font-bold shadow-md ${chatOpen ? "bg-rk-forest text-white" : "bg-white/95 text-rk-forest hover:bg-rk-page"}`}
+          aria-label={unread > 0 ? tr(`Chat, ${unread} new`, `চ্যাট, ${n(unread, bn)}টি নতুন`) : tr("Chat", "চ্যাট")}
+        >
+          <MessageSquare className="h-4 w-4" aria-hidden="true" />
+          {!compact && tr("Chat", "চ্যাট")}
+          {unread > 0 && (
+            <span className="absolute -right-1.5 -top-1.5 min-w-[18px] rounded-full bg-rk-danger px-1 text-center text-[11px] leading-[18px] text-white">
+              {n(unread > 99 ? "99+" : unread, bn)}
+            </span>
+          )}
+        </button>
+        {menu ?? (
+          <a
+            href="/rescue?view=public"
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex h-9 items-center gap-1 rounded-xl border border-rk-line bg-white/95 px-2.5 text-xs font-bold text-rk-forest shadow-md hover:bg-rk-page"
+            aria-label={tr("Public view", "জনসাধারণের দৃশ্য")}
+          >
+            <Eye className="h-4 w-4" aria-hidden="true" />
+            {!compact && tr("Public view", "জনসাধারণের দৃশ্য")}
+          </a>
+        )}
+      </div>
+    </div>
+  );
+}

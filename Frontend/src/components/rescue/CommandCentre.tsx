@@ -1,0 +1,346 @@
+"use client";
+
+// The moderator's Command centre (spec 6.2 layout A, 6.11 core first): a
+// full-size map with floating panels. Always visible: the map, three numbers,
+// the top AI suggestion, the card of what is selected (one main button), the
+// chat button and the pending badge. One click away: team list, chat, other
+// suggestions, team settings, the ⋯ menu. Phones (< 768 px): a bottom sheet
+// with the tabs Teams / Chat / AI. Every write goes through `act`.
+
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { MousePointerClick, Users } from "lucide-react";
+import { listPending, recallTeam, sendTeam, type LngLatPoint, type OpsState, type OpsSuggestion, type OpsTeam, type PendingAccount } from "@/services/operations";
+import { roadRoute } from "@/services/routing";
+import { CommandMap, type CommandMapHandle, type Selection } from "./CommandMap";
+import { useOpsState } from "./useOpsState";
+import { StatsBar } from "./panels/StatsBar";
+import { TeamsPanel, teamSummary } from "./panels/TeamsPanel";
+import { ChatPanel, chatChannels, useChatUnread } from "./panels/ChatPanel";
+import { SuggestionBar, visibleSuggestions } from "./panels/SuggestionBar";
+import { SelectionCard } from "./panels/SelectionCard";
+import { SendTeamCard } from "./panels/SendTeamCard";
+import { TeamSettings } from "./panels/TeamSettings";
+import { ApproveDialog } from "./panels/ApproveDialog";
+import { CloseSosDialog, MoreMenu } from "./panels/MoreMenu";
+import { FacilitiesPanel } from "./panels/FacilitiesPanel";
+import {
+  BTN_SOFT, PANEL, areaDestination, canDirect, errorText, makeTr, n, personDestination, pointDestination, readStore, teamPoint, writeStore,
+  type Destination,
+} from "./panels/ccShared";
+
+const PANELS_KEY = "rk.cc.panels";
+const PENDING_POLL_MS = 30_000;
+type Notice = { kind: "ok" | "error"; text: string } | null;
+type Pick = { purpose: "base" | "facility"; done: (p: LngLatPoint) => void } | null;
+type SheetTab = "teams" | "chat" | "ai" | null;
+
+function useIsPhone(): boolean {
+  const [phone, setPhone] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 767px)");
+    const on = () => setPhone(mq.matches);
+    on();
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, []);
+  return phone;
+}
+
+export function CommandCentre({ bn }: { bn: boolean }) {
+  const tr = makeTr(bn);
+  const { state: data, offline, act } = useOpsState();
+  const state = data && "viewer" in data ? (data as OpsState) : null;
+  const kind = state?.viewer.kind;
+  const realModerator = kind === "moderator";
+  const phone = useIsPhone();
+  const mapRef = useRef<CommandMapHandle>(null);
+
+  const [selected, setSelected] = useState<Selection | null>(null);
+  const [armed, setArmed] = useState<string | null>(null);
+  const [sending, setSending] = useState<{ teamId: string; dest: Destination } | null>(null);
+  const [settingsFor, setSettingsFor] = useState<string | null>(null);
+  const [pick, setPick] = useState<Pick>(null);
+  const [panels, setPanels] = useState({ teams: false, chat: false });
+  const [facilities, setFacilities] = useState(false);
+  const [sheet, setSheet] = useState<SheetTab>(null);
+  const [notice, setNotice] = useState<Notice>(null);
+  const [pending, setPending] = useState<PendingAccount[]>([]);
+  const [approveOpen, setApproveOpen] = useState(false);
+  const [closeOpen, setCloseOpen] = useState(false);
+
+  useEffect(() => setPanels((p) => ({ ...p, ...readStore(PANELS_KEY, {}) })), []);
+  const setPanel = (name: "teams" | "chat", open: boolean) =>
+    setPanels((p) => {
+      const next = { ...p, [name]: open };
+      writeStore(PANELS_KEY, next);
+      return next;
+    });
+
+  const say = useCallback((kindOf: "ok" | "error", text: string) => setNotice({ kind: kindOf, text }), []);
+  useEffect(() => {
+    if (notice?.kind !== "ok") return;
+    const t = window.setTimeout(() => setNotice(null), 6000);
+    return () => window.clearTimeout(t);
+  }, [notice]);
+
+  const loadPending = useCallback(() => {
+    if (!realModerator) return;
+    listPending().then(setPending).catch(() => {}); // the badge just stays as it was
+  }, [realModerator]);
+  useEffect(() => {
+    if (!realModerator) return setPending([]);
+    loadPending();
+    const timer = setInterval(loadPending, PENDING_POLL_MS);
+    return () => clearInterval(timer);
+  }, [realModerator, loadPending]);
+
+  const channels = state ? chatChannels(kind, state.teams, state.viewer.team_id, bn) : [];
+  const chatOpen = phone ? sheet === "chat" : panels.chat;
+  const unread = useChatUnread(channels[0]?.id ?? "all", chatOpen || !state);
+
+  const teamById = (id: string | null) => (id && state ? state.teams.find((t) => t.id === id) ?? null : null);
+  const armedTeam = teamById(armed);
+
+  const select = (s: Selection) => {
+    if (armedTeam && state) {
+      const dest = s.kind === "person"
+        ? (() => { const p = state.people.find((x) => x.id === s.id); return p ? personDestination(p, tr) : null; })()
+        : s.kind === "area"
+        ? (() => { const a = state.areas.find((x) => x.pcode === s.id); return a ? areaDestination(a) : null; })()
+        : null;
+      if (dest) {
+        setSending({ teamId: armedTeam.id, dest });
+        setArmed(null);
+        return;
+      }
+      setArmed(null);
+    }
+    setSending(null);
+    setSettingsFor(null);
+    setSelected(s);
+    mapRef.current?.flyTo(s);
+    if (phone) setSheet(null);
+  };
+
+  const onPickPoint = pick || armedTeam
+    ? (p: LngLatPoint) => {
+        if (pick) {
+          pick.done(p);
+          setPick(null);
+        } else if (armedTeam) {
+          setSending({ teamId: armedTeam.id, dest: pointDestination(p.lng, p.lat, tr) });
+          setArmed(null);
+        }
+      }
+    : undefined;
+
+  const recall = async (team: OpsTeam) => {
+    try {
+      await act(() => recallTeam(team.id), (s) => ({ ...s, teams: s.teams.map((t) => (t.id === team.id ? { ...t, status: "returning" } : t)) }) as typeof s);
+      say("ok", tr(`${team.name} is coming back to base.`, `${team.name} ঘাঁটিতে ফিরছে।`));
+    } catch (error) {
+      say("error", errorText(error, tr));
+    }
+  };
+
+  const sendSuggestion = async (s: OpsSuggestion) => {
+    const team = teamById(s.team_id);
+    const area = state?.areas.find((a) => a.pcode === s.area_pcode);
+    if (!team || !area) return say("error", tr("This suggestion is out of date.", "এই পরামর্শ আর প্রযোজ্য নয়।"));
+    const dest = areaDestination(area);
+    try {
+      const from = teamPoint(team);
+      const route = from ? await roadRoute(from, dest) : undefined;
+      await act(() => sendTeam(team.id, dest.target, route && !route.estimated ? route : undefined));
+      say("ok", tr(`${team.name} is on the way to ${area.name}.`, `${team.name} ${area.name}-এর পথে।`));
+      setSelected({ kind: "team", id: team.id });
+    } catch (error) {
+      say("error", errorText(error, tr));
+    }
+  };
+
+  const sendingTeam = sending ? teamById(sending.teamId) : null;
+  const settingsTeam = teamById(settingsFor);
+  const card = sendingTeam && sending ? (
+    <SendTeamCard
+      key={`${sendingTeam.id}:${sending.dest.lng}:${sending.dest.lat}`}
+      team={sendingTeam}
+      dest={sending.dest}
+      bn={bn}
+      onCancel={() => setSending(null)}
+      onSent={(team, text) => {
+        setSending(null);
+        setSelected({ kind: "team", id: team.id });
+        say("ok", text);
+      }}
+    />
+  ) : settingsTeam ? (
+    <TeamSettings
+      team={settingsTeam}
+      bn={bn}
+      picking={pick?.purpose === "base"}
+      onPickBase={(done) => setPick({ purpose: "base", done })}
+      onClose={() => { setSettingsFor(null); setPick(null); }}
+      onNotice={say}
+    />
+  ) : selected && state ? (
+    <SelectionCard
+      selection={selected}
+      state={state}
+      bn={bn}
+      onClose={() => setSelected(null)}
+      onArm={(t) => { setArmed(t.id); if (phone) setSheet(null); }}
+      onRecall={recall}
+      onChooseTeam={(t, dest) => setSending({ teamId: t.id, dest })}
+      onSettings={(t) => setSettingsFor(t.id)}
+    />
+  ) : null;
+
+  const teams = state?.teams ?? [];
+  const suggestions = state?.suggestions ?? [];
+  const canSendSuggestion = (s: OpsSuggestion) => {
+    const t = teamById(s.team_id);
+    return !!t && canDirect(kind, t);
+  };
+  const teamsPanel = (embedded: boolean) => (
+    <TeamsPanel
+      teams={teams}
+      bn={bn}
+      open={embedded || panels.teams}
+      onToggle={() => setPanel("teams", !panels.teams)}
+      selectedId={selected?.kind === "team" ? selected.id : null}
+      onPick={(t) => select({ kind: "team", id: t.id })}
+      pending={pending.length}
+      onOpenPending={realModerator ? () => setApproveOpen(true) : undefined}
+      embedded={embedded}
+    />
+  );
+  const empty = state && !state.demo_world && !state.teams.some((t) => !t.demo) && state.people.length === 0;
+  const menu = realModerator && state ? (
+    <MoreMenu bn={bn} demoWorld={state.demo_world} onFacilities={() => setFacilities(true)} onCloseSos={() => setCloseOpen(true)} onNotice={say} compact={phone} />
+  ) : undefined;
+  const hint = armedTeam
+    ? tr(`Click a person, an area or any point on the map to send ${armedTeam.name}.`, `${armedTeam.name} পাঠাতে মানচিত্রে একজন মানুষ, এলাকা বা যেকোনো বিন্দুতে ক্লিক করুন।`)
+    : pick ? tr("Click the map to choose the point.", "বিন্দু বেছে নিতে মানচিত্রে ক্লিক করুন।") : null;
+
+  return (
+    <div className="relative h-full w-full overflow-hidden">
+      <div className="absolute inset-0">
+        <CommandMap ref={mapRef} mode="moderator" selected={selected} onSelect={select} onPickPoint={onPickPoint} bn={bn} />
+      </div>
+      <div className="pointer-events-none absolute inset-0 z-10 flex flex-col gap-2 p-2 sm:p-3">
+        <div className="pr-10">
+          <StatsBar
+            counts={state?.counts ?? null}
+            offline={offline}
+            bn={bn}
+            pending={pending.length}
+            onOpenPending={realModerator ? () => setApproveOpen(true) : undefined}
+            unread={unread}
+            chatOpen={chatOpen}
+            onToggleChat={() => (phone ? setSheet(sheet === "chat" ? null : "chat") : setPanel("chat", !panels.chat))}
+            menu={menu}
+            compact={phone}
+          />
+        </div>
+        {(hint || notice) && (
+          <div className="flex flex-col items-center gap-1.5">
+            {hint && (
+              <div role="status" className="pointer-events-auto flex max-w-[560px] items-center gap-2 rounded-xl bg-rk-forest px-3 py-2 text-sm font-semibold text-white shadow-md">
+                <MousePointerClick className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>{hint}</span>
+                <button type="button" className="rounded-lg bg-white/15 px-2 py-0.5 text-xs font-bold hover:bg-white/25" onClick={() => { setArmed(null); setPick(null); }}>
+                  {tr("Cancel", "বাতিল")}
+                </button>
+              </div>
+            )}
+            {notice && (
+              <div
+                role={notice.kind === "error" ? "alert" : "status"}
+                className={`pointer-events-auto flex max-w-[560px] items-center gap-2 rounded-xl px-3 py-2 text-sm font-semibold shadow-md ${notice.kind === "error" ? "bg-rk-danger-soft text-rk-danger" : "bg-rk-success-soft text-rk-success"}`}
+              >
+                <span>{notice.text}</span>
+                <button type="button" className="text-xs underline" onClick={() => setNotice(null)}>{tr("Close", "বন্ধ")}</button>
+              </div>
+            )}
+          </div>
+        )}
+        {!phone && (
+          <div className="flex min-h-0 flex-1 items-start justify-between gap-3 pr-10">
+            <div className="flex max-h-full flex-col gap-2">{teamsPanel(false)}</div>
+            <div className="flex max-h-full min-h-0 w-[340px] flex-col gap-2">
+              {panels.chat && state && <ChatPanel channels={channels} bn={bn} onClose={() => setPanel("chat", false)} />}
+              {facilities && realModerator && (
+                <FacilitiesPanel bn={bn} onClose={() => setFacilities(false)} picking={pick?.purpose === "facility"} onPickPoint={(done) => setPick({ purpose: "facility", done })} />
+              )}
+            </div>
+          </div>
+        )}
+        {phone && <div className="flex-1" />}
+        {empty && !card && (
+          <div className={`${PANEL} pointer-events-auto mx-auto max-w-md space-y-1.5 p-4 text-center`}>
+            <Users className="mx-auto h-6 w-6 text-rk-brand" aria-hidden="true" />
+            <h3 className="text-base font-extrabold text-rk-forest">{tr("No teams or requests yet", "এখনো কোনো দল বা অনুরোধ নেই")}</h3>
+            <p className="text-sm text-rk-muted">
+              {tr(
+                "Volunteers sign up as rescuers on the login page. They appear under Pending approval; approve each one into a team and the team shows here. Requests appear as soon as someone presses SOS.",
+                "স্বেচ্ছাসেবকরা লগ-ইন পাতায় উদ্ধারকারী হিসেবে নিবন্ধন করেন। তাঁরা 'অনুমোদনের অপেক্ষায়' তালিকায় আসেন; প্রত্যেককে একটি দলে অনুমোদন দিলে দলটি এখানে দেখা যাবে। কেউ SOS চাপলেই অনুরোধ এখানে আসে।"
+              )}
+            </p>
+          </div>
+        )}
+        <div className={`flex items-end gap-3 ${phone ? "flex-col items-stretch" : "pr-[110px]"}`}>
+          {card && !(phone && sheet) && <div className={phone ? "w-full" : "w-[360px] shrink-0"}>{card}</div>}
+          {!(phone && (card || sheet)) && (
+            <div className="flex min-w-0 flex-1 justify-center">
+              <SuggestionBar suggestions={suggestions} teams={teams} bn={bn} canSend={canSendSuggestion} onSend={sendSuggestion} />
+            </div>
+          )}
+        </div>
+        {phone && state && (
+          <div className={`${PANEL} pointer-events-auto overflow-hidden`}>
+            <div className="flex border-b border-rk-line text-xs font-bold" role="tablist">
+              {(["teams", "chat", "ai"] as const).map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  role="tab"
+                  aria-selected={sheet === t}
+                  onClick={() => setSheet(sheet === t ? null : t)}
+                  className={`flex-1 px-2 py-2.5 ${sheet === t ? "bg-rk-forest text-white" : "text-rk-forest"}`}
+                >
+                  {t === "teams" ? tr("Teams", "দল") : t === "chat" ? `${tr("Chat", "চ্যাট")}${unread ? ` (${n(unread, bn)})` : ""}` : `${tr("AI", "এআই")} (${n(visibleSuggestions(suggestions).length, bn)})`}
+                </button>
+              ))}
+            </div>
+            {sheet === null && <p className="truncate px-3 py-1.5 text-xs text-rk-muted">{teamSummary(teams, bn)}</p>}
+            {sheet && (
+              <div className="h-[42vh] overflow-y-auto">
+                {sheet === "teams" && <div className="pt-2.5">{teamsPanel(true)}</div>}
+                {sheet === "chat" && <ChatPanel channels={channels} bn={bn} embedded />}
+                {sheet === "ai" && <SuggestionBar suggestions={suggestions} teams={teams} bn={bn} canSend={canSendSuggestion} onSend={sendSuggestion} embedded />}
+              </div>
+            )}
+          </div>
+        )}
+        {phone && facilities && realModerator && (
+          <div className="pointer-events-auto absolute inset-x-2 bottom-2 top-14 z-20">
+            <FacilitiesPanel bn={bn} onClose={() => setFacilities(false)} picking={pick?.purpose === "facility"} onPickPoint={(done) => { setPick({ purpose: "facility", done }); }} />
+          </div>
+        )}
+      </div>
+      {realModerator && state && (
+        <>
+          <ApproveDialog open={approveOpen} onOpenChange={setApproveOpen} accounts={pending} teams={state.teams} bn={bn} onChanged={loadPending} onNotice={say} />
+          <CloseSosDialog open={closeOpen} onOpenChange={setCloseOpen} people={state.people} preselect={selected?.kind === "person" ? selected.id : null} bn={bn} onNotice={say} />
+        </>
+      )}
+      {!state && offline && (
+        <div className="absolute inset-x-0 top-1/3 z-10 mx-auto w-fit rounded-xl bg-white px-4 py-3 text-sm text-rk-muted shadow">
+          {tr("The server is waking up. Trying again…", "সার্ভার চালু হচ্ছে। আবার চেষ্টা করা হচ্ছে…")}
+          <button type="button" className={`${BTN_SOFT} ml-2 py-1`} onClick={() => window.location.reload()}>{tr("Reload", "আবার লোড")}</button>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -4,7 +4,7 @@
 // the real requests citizens sent. Without a rescuer login it offers the
 // one-click demo entry instead of a password form.
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { LayoutDashboard, ListChecks, Map as MapIcon } from "lucide-react";
 import { AccountUser } from "@/services/auth";
 import { Language } from "@/lib/translations";
@@ -12,7 +12,7 @@ import { RescuePanel } from "../RescuePanel";
 import { QuickEntry } from "../QuickEntry";
 import { RescueMissions } from "./RescueMissions";
 import { OpsStateProvider } from "./useOpsState";
-import { CommandMap, type CommandMapHandle, type Selection } from "./CommandMap";
+import { CommandCentre } from "./CommandCentre";
 
 interface Props {
   user: AccountUser | null;
@@ -26,8 +26,6 @@ export function RescueConsole({ user, lang, onEntered, onOpenLogin }: Props) {
   const tr = (en: string, bnText: string) => (bn ? bnText : en);
   const moderator = user?.role === "admin";
   const [view, setView] = useState<"command" | "missions" | "board">(moderator ? "command" : "missions");
-  const [selected, setSelected] = useState<Selection | null>(null);
-  const mapRef = useRef<CommandMapHandle>(null);
   useEffect(() => {
     if (moderator) setView("command");
   }, [moderator]);
@@ -56,7 +54,6 @@ export function RescueConsole({ user, lang, onEntered, onOpenLogin }: Props) {
   }
 
   const tabs = [
-    // Temporary home for the command map; Task 12 builds the Command centre around it.
     ...(moderator ? [{ id: "command" as const, label: tr("Command centre", "কমান্ড সেন্টার"), Icon: LayoutDashboard }] : []),
     { id: "missions" as const, label: tr("Mission map", "মিশন মানচিত্র"), Icon: MapIcon },
     { id: "board" as const, label: tr("Live SOS board", "লাইভ SOS বোর্ড"), Icon: ListChecks },
@@ -89,17 +86,8 @@ export function RescueConsole({ user, lang, onEntered, onOpenLogin }: Props) {
         </span>
       </div>
       {shown === "command" ? (
-        <div className="h-[72vh] min-h-[420px] overflow-hidden rounded-2xl border border-rk-line shadow-sm">
-          <CommandMap
-            ref={mapRef}
-            mode={opsMode}
-            selected={selected}
-            onSelect={(s) => {
-              setSelected(s);
-              mapRef.current?.flyTo(s);
-            }}
-            bn={bn}
-          />
+        <div className="h-[calc(100dvh-210px)] min-h-[540px] overflow-hidden rounded-2xl border border-rk-line shadow-sm">
+          <CommandCentre bn={bn} />
         </div>
       ) : shown === "missions" ? (
         <RescueMissions lang={lang} teamName={user?.team ? `${user.team.name}` : null} />
