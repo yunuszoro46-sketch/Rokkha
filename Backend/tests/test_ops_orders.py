@@ -10,6 +10,7 @@ import pytest
 
 from app.modules.operations import demo_world, geo
 from app.modules.operations import repository as ops_repository
+from app.modules.rescue import service as rescue_service
 from tests.test_api_ops_accounts import AUTH, OPS, new_team
 from tests.test_api_rescue import SOS, account, database
 from tests.test_api_rescue_board import send, setup_two_teams, status_of, team_member
@@ -199,6 +200,8 @@ def test_recall_before_arrival_puts_the_sos_back_on_the_board(client):
     assert stored["history"][-1]["note"] == "recalled by moderator"
     assert stored["releases"][-1]["reason"] == "unable_to_reach"
     assert client.post(f"{SOS}/{rid}/accept", headers=bravo).status_code == 200
+    audit = database()["admin_audit"].find_one({"action": "rescue_released_by_moderator", "target.id": rid})
+    assert audit is not None and audit["details"]["team"] == "Rescue Team Alpha"
 
     # Recalling again changes no SOS (it belongs to Bravo now).
     assert client.post(f"{OPS}/teams/{alpha_team['id']}/recall", headers=admin).status_code == 200
@@ -253,10 +256,10 @@ def test_a_failed_team_write_undoes_the_sos_change(client, monkeypatch):
     with_base(client, admin, alpha_team)
     body, receipt = send(client)
 
-    async def broken(team_id, fields):
+    async def broken(team_id, rev, fields):
         raise RuntimeError("database hiccup")
 
-    monkeypatch.setattr(ops_repository, "update_team", broken)
+    monkeypatch.setattr(ops_repository, "update_team_if", broken)
     r = order(client, admin, alpha_team["id"], sos_target(receipt["id"]))
     assert r.status_code == 500
 
@@ -316,12 +319,54 @@ def test_a_failed_status_write_undoes_the_sos_steps(client, monkeypatch):
     rid = receipt["id"]
     order(client, admin, alpha_team["id"], sos_target(rid))
 
-    async def broken(team_id, fields):
+    async def broken(team_id, rev, fields):
         raise RuntimeError("database hiccup")
 
-    monkeypatch.setattr(ops_repository, "update_team", broken)
+    monkeypatch.setattr(ops_repository, "update_team_if", broken)
     assert set_status(client, alpha, "done", outcome={"people_helped": 2}).status_code == 500
 
     stored = database().sos_requests.find_one({"_id": rid})
     assert stored["status"] == "en_route" and stored["outcome"] is None
     assert [s["event"] for s in stored["history"]] == ["received", "accepted", "en_route"]
+
+
+def test_a_concurrent_order_wins_and_the_slower_one_is_undone(client, monkeypatch):
+
+    admin, _, _, alpha_team, _ = setup_two_teams(client)
+    with_base(client, admin, alpha_team)
+    _, x = send(client)
+    _, y = send(client)
+    real = ops_repository.update_team_if
+
+    # Another moderator's order to X lands between our read of the team and our write.
+    async def raced(team_id, rev, fields):
+        other = {**fields, "order": {**fields["order"], "target": {"kind": "sos", "ref": x["id"]}}}
+        assert await real(team_id, rev, other) is not None
+        return await real(team_id, rev, fields)
+
+    monkeypatch.setattr(ops_repository, "update_team_if", raced)
+    r = order(client, admin, alpha_team["id"], sos_target(y["id"]))
+    assert r.status_code == 409, r.text
+
+    stored = database().sos_requests.find_one({"_id": y["id"]})
+    assert stored["status"] == "available" and stored["team"] is None
+    assert stored_team(alpha_team["id"])["order"]["target"]["ref"] == x["id"]
+
+
+def test_a_failure_between_sos_steps_undoes_the_first_step(client, monkeypatch):
+
+    admin, alpha, _, alpha_team, _ = setup_two_teams(client)
+    with_base(client, admin, alpha_team)
+    _, receipt = send(client)
+    rid = receipt["id"]
+
+    async def not_ours(*args, **kwargs):
+        raise rescue_service.NotYourRequest()
+
+    # Accepted, then "en route" fails: the accept is undone and nothing is left half-applied.
+    monkeypatch.setattr(rescue_service, "progress_for_team", not_ours)
+    r = order(client, admin, alpha_team["id"], sos_target(rid))
+    assert r.status_code == 409, r.text
+    stored = database().sos_requests.find_one({"_id": rid})
+    assert stored["status"] == "available" and stored["team"] is None
+    assert stored_team(alpha_team["id"]).get("order") is None

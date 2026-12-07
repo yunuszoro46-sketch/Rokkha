@@ -20,6 +20,8 @@ def _merged(document: dict) -> dict:
         **_team_to_api(document),
         **{k: v for k, v in document.items() if k in TEAM_DEFAULTS and k != "demo"},
         "demo": bool(document.get("demo", False)),
+        # Bumped by every order/status write, so two of them cannot both apply to the same state.
+        "rev": int(document.get("rev", 0)),
     }
 
 
@@ -36,6 +38,15 @@ async def update_team(team_id: str, fields: dict) -> dict | None:
         await get_db()[TEAMS].update_one({"_id": team_id}, {"$set": fields})
 
     return await find_team(team_id)
+
+
+async def update_team_if(team_id: str, rev: int, fields: dict) -> dict | None:
+
+    # Only if nobody changed the team's order/status since it was read (rev unchanged); None on a miss.
+    expected = {"rev": rev} if rev else {"$or": [{"rev": {"$exists": False}}, {"rev": 0}]}
+    result = await get_db()[TEAMS].update_one({"_id": team_id, **expected}, {"$set": {**fields, "rev": rev + 1}})
+
+    return await find_team(team_id) if result.modified_count else None
 
 
 # ==========================================

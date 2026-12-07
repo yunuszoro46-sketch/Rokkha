@@ -10,6 +10,7 @@ import logging
 from datetime import datetime
 from functools import partial
 
+from app.modules.admin import audit
 from app.modules.operations import access, demo_world, geo, repository, teams
 from app.modules.rescue import repository as rescue_repository
 from app.modules.rescue import service as rescue_service
@@ -106,18 +107,39 @@ async def _rollback(undo: list) -> None:
             log.exception("Could not undo an SOS change")
 
 
-async def _save(team_id: str, fields: dict, undo: list, now: datetime) -> dict:
+async def _save(team: dict, fields: dict, undo: list, now: datetime) -> dict:
 
+    # Only onto the state that was read: if another order/status write got in first, undo ours (409).
     try:
-        updated = await repository.update_team(team_id, fields)
-        if updated is None:
-            raise RuntimeError("team vanished")
+        updated = await repository.update_team_if(team["id"], team.get("rev", 0), fields)
     except Exception:
-        log.exception("Could not save team %s", team_id)
+        log.exception("Could not save team %s", team["id"])
         await _rollback(undo)
         raise OrderError(500, "The team could not be updated; nothing was changed.")
 
+    if updated is None:
+        await _rollback(undo)
+        raise OrderError(409, "The team changed in the meantime (another order or status). Nothing was changed; try again.")
+
     return teams.view(updated, now)
+
+
+async def _undone(error: Exception, undo: list) -> OrderError:
+
+    # Any failure after the first SOS write: undo the SOS steps already made, then answer.
+    await _rollback(undo)
+
+    if isinstance(error, OrderError):
+        return error
+    if isinstance(error, rescue_service.NotAllowed):
+        return _conflict(error)
+    if isinstance(error, rescue_service.NotFound):
+        return OrderError(404, "Request not found")
+    if isinstance(error, rescue_service.NotYourRequest):
+        return OrderError(409, "This request is no longer this team's. Nothing was changed.")
+
+    log.exception("Order failed", exc_info=error)
+    return OrderError(500, "Something went wrong; nothing was changed.")
 
 
 def _conflict(error: rescue_service.NotAllowed) -> OrderError:
@@ -272,17 +294,13 @@ async def send(team_id: str, target: dict, route: list | None, distance_m: float
         # Sent somewhere else before reaching the old SOS: put that one back on the board.
         if previous and previous != new_sos:
             await _release_before_arrival(previous, team, actor, "other", "sent elsewhere by moderator", undo)
-    except rescue_service.NotAllowed as error:
-        await _rollback(undo)
-        raise _conflict(error)
-    except rescue_service.NotFound:
-        await _rollback(undo)
-        raise OrderError(404, "Request not found")
+    except Exception as error:
+        raise await _undone(error, undo) from error
 
     order = {"target": target, "route": route, "distance_m": distance, "eta_s": eta, "started_at": now,
              "by": _by(actor), "leg": "out", "estimated": estimated}
 
-    return await _save(team_id, {"order": order, "status": "en_route",
+    return await _save(team, {"order": order, "status": "en_route",
                                  "position": {"lng": route[0][0], "lat": route[0][1]}}, undo, now)
 
 
@@ -294,10 +312,19 @@ async def recall(team_id: str, actor: dict) -> dict:
     undo: list = []
     linked = _linked_sos(team)
 
-    if linked:
-        await _release_before_arrival(linked, team, actor, "unable_to_reach", "recalled by moderator", undo)
+    try:
+        if linked:
+            await _release_before_arrival(linked, team, actor, "unable_to_reach", "recalled by moderator", undo)
+    except Exception as error:
+        raise await _undone(error, undo) from error
 
-    return await _save(team_id, _homeward(team, position, now, actor), undo, now)
+    saved = await _save(team, _homeward(team, position, now, actor), undo, now)
+
+    if undo:  # a real SOS went back on the board: a moderator intervention, so audit it
+        await audit.record(actor, "rescue_released_by_moderator", "sos_request", linked, None,
+                           reason="unable_to_reach: recalled by moderator", details={"team": team["name"]})
+
+    return saved
 
 
 # ==========================================
@@ -343,8 +370,7 @@ async def set_status(actor: dict, status: str, location: dict | None, outcome: d
             fields = _homeward(team, position, now, actor) if status == "returning" else \
                 {"status": "available", "order": None, "position": location or team.get("base") or position}
 
-    except rescue_service.NotAllowed as error:
-        await _rollback(undo)
-        raise _conflict(error)
+    except Exception as error:
+        raise await _undone(error, undo) from error
 
-    return await _save(team_id, fields, undo, now)
+    return await _save(team, fields, undo, now)
