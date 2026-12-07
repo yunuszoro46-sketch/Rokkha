@@ -241,6 +241,7 @@ export function CommandCentre({ bn }: { bn: boolean }) {
             onToggleChat={() => (phone ? setSheet(sheet === "chat" ? null : "chat") : setPanel("chat", !panels.chat))}
             menu={menu}
             compact={phone}
+            demoOnly={kind === "demo_moderator"}
           />
         </div>
         {(hint || notice) && (

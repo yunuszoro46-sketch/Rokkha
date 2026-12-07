@@ -62,8 +62,10 @@ test("demo moderator sends a demo team to a demo person and chats in the demo ch
 
   // Open the team list from its one-line summary and pick a demo team, preferring one that is free.
   await page.getByRole("button", { name: /teams ·/ }).first().click();
-  const free = page.locator('[data-cc-team][data-demo="true"][data-status="available"], [data-cc-team][data-demo="true"][data-status="returning"]');
-  const row = (await free.count()) ? free.first() : page.locator('[data-cc-team][data-demo="true"]').first();
+  // Only a team with a known position (base or live) can be sent; a demo team without a base is listed but not drawn.
+  const placed = '[data-cc-team][data-demo="true"][data-placed="true"]';
+  const free = page.locator(`${placed}[data-status="available"], ${placed}[data-status="returning"]`);
+  const row = (await free.count()) ? free.first() : page.locator(placed).first();
   const teamName = (await row.getAttribute("data-name"))!;
   await row.click();
 

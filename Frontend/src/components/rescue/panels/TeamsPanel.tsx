@@ -96,6 +96,7 @@ export function TeamsPanel({ teams, bn, open, onToggle, selectedId, onPick, pend
                   data-name={t.name}
                   data-status={t.status}
                   data-demo={String(t.demo)}
+                  data-placed={String(!!(t.position || t.base))}
                   onClick={() => onPick(t)}
                   aria-current={selectedId === t.id ? "true" : undefined}
                   className={`flex w-full items-center gap-2 rounded-xl px-2 py-1.5 text-left text-sm transition ${selectedId === t.id ? "bg-rk-brand-soft" : "hover:bg-rk-page"}`}

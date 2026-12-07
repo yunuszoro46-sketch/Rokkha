@@ -34,6 +34,8 @@ export interface TeamOrder {
   by: { id: string; name: string } | null;
   leg: "out" | "back";
   estimated: boolean;
+  /** Sent to support an SOS another team holds. */
+  as_support?: boolean;
 }
 
 export interface OpsTeam {
@@ -164,8 +166,10 @@ export function getPublicState(since?: string): Promise<PublicState | "unchanged
   return callAllowNotModified<PublicState>(`/ops/public${sinceQuery(since)}`, {}, false);
 }
 
-export function sendTeam(teamId: string, target: OrderTarget, route?: RoadRoute): Promise<OpsTeam> {
+/** `asSupport` (SOS targets only): join an SOS another team already has as support; the primary team keeps it. */
+export function sendTeam(teamId: string, target: OrderTarget, route?: RoadRoute, asSupport = false): Promise<OpsTeam> {
   const body: Record<string, unknown> = { target };
+  if (asSupport) body.as_support = true;
   const coords = route ? decimateRoute(route.coords) : [];
   if (route && coords.length >= 2) {
     body.route = coords;

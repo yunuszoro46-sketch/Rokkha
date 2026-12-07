@@ -46,20 +46,17 @@ export function SendTeamCard({ team, dest, bn, onSent, onCancel }: Props) {
   const go = async (asSupport: boolean) => {
     setBusy(true);
     setProblem(null);
-    const target = asSupport
-      ? { kind: "point" as const, lng: dest.lng, lat: dest.lat, label: tr(`Support: ${dest.label}`, `সহায়তা: ${dest.label}`) }
-      : dest.target;
     const useRoute = route && !route.estimated ? route : undefined;
     try {
       await act(
-        () => sendTeam(team.id, target, useRoute),
+        () => sendTeam(team.id, dest.target, useRoute, asSupport),
         (s) => ({ ...s, teams: s.teams.map((t) => (t.id === team.id ? { ...t, status: "en_route" } : t)) }) as typeof s
       );
       onSent(team, asSupport
         ? tr(`${team.name} is on the way to support.`, `${team.name} সহায়তায় রওনা হয়েছে।`)
         : tr(`${team.name} is on the way to ${dest.label}.`, `${team.name} ${dest.label}-এর পথে।`));
     } catch (error) {
-      setProblem({ text: errorText(error, tr), owner: asSupport ? null : conflictOwner(error) });
+      setProblem({ text: errorText(error, tr), owner: asSupport || !dest.realSos ? null : conflictOwner(error) });
     } finally {
       setBusy(false);
     }
@@ -106,7 +103,7 @@ export function SendTeamCard({ team, dest, bn, onSent, onCancel }: Props) {
       )}
       <div className="flex justify-end gap-2">
         <button type="button" className={BTN_SOFT} onClick={onCancel}>{tr("Cancel", "বাতিল")}</button>
-        <button type="button" className={BTN_MAIN} disabled={busy || !from} onClick={() => go(false)}>
+        <button type="button" className={BTN_MAIN} disabled={busy || !from} onClick={() => go(!!dest.asSupport)}>
           {busy && <Loader2 className="h-4 w-4 animate-spin" />}
           {tr(`Send ${team.name}`, `${team.name} পাঠান`)}
         </button>

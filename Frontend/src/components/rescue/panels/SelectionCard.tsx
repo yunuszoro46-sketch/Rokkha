@@ -138,7 +138,7 @@ function PersonFacts({ p, state, bn, tr, onChooseTeam }: { p: OpsPerson; state: 
   let dest = personDestination(p, tr);
   // Another team already has this real request: a send is support, it does not take it over.
   const support = p.kind === "sos" && !!p.team_id;
-  if (support) dest = { ...dest, target: { kind: "point", lng: p.lng, lat: p.lat, label: tr(`Support: ${dest.label}`, `সহায়তা: ${dest.label}`) } };
+  if (support) dest = { ...dest, asSupport: true };
   const place = placeText(p);
   return (
     <>

@@ -40,6 +40,8 @@ export interface Destination {
   lat: number;
   /** A real SOS (for "send as support" after a 409). */
   realSos?: boolean;
+  /** Join the SOS as a support team (another team already has it). */
+  asSupport?: boolean;
 }
 
 export function placeText(p: OpsPerson): string | null {
