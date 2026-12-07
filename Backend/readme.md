@@ -555,6 +555,18 @@ How it is built:
 Not covered: requests are kept until someone deletes them (no retention period is set), there is no SMS or
 push notification to teams (they must look at the board), and nothing verifies that a request is genuine.
 
+### Rescue Command centre (moderator mode, shared live map)
+
+One shared picture for NGOs and volunteer teams (design: `docs/superpowers/specs/2026-12-07-rescue-command-centre-design.md`):
+
+- **Moderator** (stored role `admin`, shown as "Moderator"): the Command centre on `/rescue` — every team and every person in need on one live map, areas coloured red (needs help), amber (help coming), green (covered) or purple (too many teams), one-click "Send" / "Recall", chat to one team or all, approval of new volunteers, and a small "More" menu (Facilities, close a fake SOS). The old admin panel is gone.
+- **Team member** (active rescuer in a team): the same map with their own order and big status buttons (On site, Done, Returning, I'm here). A team's status moves its linked SOS on the board.
+- **Public** (no login): `/rescue` shows the map with teams, area colours and counts only — no people, no exact location of anyone in need.
+- **One-click demo Moderator**: directs only demo teams and demo people, sees no personal details of real requests, cannot touch real accounts or teams.
+- **Everything stays in sync**: the board, the Mission map, the Command centre and the public view read the same `GET /ops/state` (or `/ops/public`) snapshot, polled every 5 s with a `version` (`304` when nothing changed); after any own action the page refreshes at once.
+- **Demo world** (`DEMO_WORLD_ENABLED`, default on): 8 demo teams and simulated people that move the same way for every viewer, always labelled "demo". Demo teams never count as help for real people.
+- **AI-assisted scoring** (not a trained model): area need = people waiting weighted by priority (critical 5, urgent 3, standard 1), ×1.5 for children / elderly / pregnant / disability, raised by the district's flood forecast; help = teams on site (1.0) and on the way (0.6, less when far). Suggestions pick the nearest capable free team by straight-line distance ×1.3 at 15 km/h; the moderator sees the real road distance before pressing Send and always decides.
+
 ## 7. Try the API without writing code
 
 1. Start the backend and open http://127.0.0.1:8000/docs.
