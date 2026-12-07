@@ -1094,7 +1094,7 @@ export const FloodMapExplorer: React.FC<Props> = ({ lang, targetDate, onChangeTa
     }
   };
 
-  const useMyLocation = async () => {
+  const locateMe = async () => {
     setLocating(true);
     setNotice(null);
     try {
@@ -1352,7 +1352,7 @@ export const FloodMapExplorer: React.FC<Props> = ({ lang, targetDate, onChangeTa
             <p className="text-[12px] text-rk-muted mt-0.5 leading-snug">{tr("Tap any spot on the map to check flood risk.", "মানচিত্রে যেকোনো জায়গায় চাপুন বা আপনার অবস্থান যাচাই করুন।")}</p>
             <button
               type="button"
-              onClick={useMyLocation}
+              onClick={locateMe}
               disabled={locating}
               className="mt-2.5 w-full h-8 px-2.5 rounded-lg bg-rk-brand text-white text-[12px] font-semibold inline-flex items-center justify-center gap-1.5 hover:bg-rk-brand-strong transition-colors"
             >
@@ -2129,7 +2129,7 @@ const PanelBody = () => {
         <h2 className="text-[13px] font-bold text-rk-forest flex items-center gap-1.5">
           <MapPin className="w-4 h-4 text-rk-brand" aria-hidden="true" /> {tr("Check a spot", "একটি জায়গা যাচাই")}
         </h2>
-        <button type="button" onClick={useMyLocation} disabled={locating} className="mt-2 h-11 w-full rounded-xl border border-rk-line font-semibold text-rk-forest inline-flex items-center justify-center gap-2 hover:bg-rk-secondary">
+        <button type="button" onClick={locateMe} disabled={locating} className="mt-2 h-11 w-full rounded-xl border border-rk-line font-semibold text-rk-forest inline-flex items-center justify-center gap-2 hover:bg-rk-secondary">
           {locating ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> : <Crosshair className="w-4 h-4" aria-hidden="true" />}
           {tr("Use my location", "আমার অবস্থান ব্যবহার করুন")}
         </button>
@@ -2314,7 +2314,7 @@ return (
         <button type="button" onClick={resetToBangladesh} title={tr("Show all of Bangladesh", "পুরো বাংলাদেশ")} aria-label={tr("Show all of Bangladesh", "পুরো বাংলাদেশ দেখুন")} className="h-[29px] w-[29px] rounded bg-white shadow-[0_0_0_2px_rgba(0,0,0,0.1)] inline-flex items-center justify-center text-rk-forest hover:bg-rk-secondary">
           <Home className="w-4 h-4" aria-hidden="true" />
         </button>
-        <button type="button" onClick={useMyLocation} disabled={locating} title={tr("Check my location", "আমার অবস্থান যাচাই")} aria-label={tr("Check my location", "আমার অবস্থান যাচাই")} className="h-[29px] w-[29px] rounded bg-white shadow-[0_0_0_2px_rgba(0,0,0,0.1)] inline-flex items-center justify-center text-rk-forest hover:bg-rk-secondary">
+        <button type="button" onClick={locateMe} disabled={locating} title={tr("Check my location", "আমার অবস্থান যাচাই")} aria-label={tr("Check my location", "আমার অবস্থান যাচাই")} className="h-[29px] w-[29px] rounded bg-white shadow-[0_0_0_2px_rgba(0,0,0,0.1)] inline-flex items-center justify-center text-rk-forest hover:bg-rk-secondary">
           {locating ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> : <Crosshair className="w-4 h-4" aria-hidden="true" />}
         </button>
       </div>
@@ -2336,7 +2336,7 @@ return (
           </p>
           <p className="mt-0.5 text-[13px] text-rk-muted">{tr("You will see its flood record, modelled flood depth, the district forecast and nearby help. Or search a place above.", "আপনি দেখবেন সেখানকার বন্যার ইতিহাস, মডেলের গভীরতা, জেলার পূর্বাভাস ও কাছের সহায়তা। অথবা ওপরে জায়গা খুঁজুন।")}</p>
           <div className="mt-2 flex flex-wrap gap-2">
-            <button type="button" onClick={() => (setPicking(false), useMyLocation())} disabled={locating} className="h-10 px-3 rounded-lg bg-rk-brand text-white font-semibold inline-flex items-center gap-1.5 hover:bg-rk-brand-strong">
+            <button type="button" onClick={() => (setPicking(false), locateMe())} disabled={locating} className="h-10 px-3 rounded-lg bg-rk-brand text-white font-semibold inline-flex items-center gap-1.5 hover:bg-rk-brand-strong">
               {locating ? <Loader2 className="w-4 h-4 motion-safe:animate-spin" aria-hidden="true" /> : <Crosshair className="w-4 h-4" aria-hidden="true" />} {tr("Use my location", "আমার অবস্থান ব্যবহার করুন")}
             </button>
             <button type="button" onClick={() => setPicking(false)} className="h-10 px-3 rounded-lg border border-rk-line font-semibold text-rk-forest hover:bg-rk-secondary">{tr("Cancel", "বাতিল")}</button>

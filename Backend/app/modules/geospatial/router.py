@@ -1,5 +1,4 @@
 from datetime import date, datetime, timezone
-from datetime import date
 
 from fastapi import APIRouter, HTTPException, Query, status
 
