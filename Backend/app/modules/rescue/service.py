@@ -83,7 +83,8 @@ def _team_of(user: dict) -> dict:
     # The team an account works in, as stored on requests: {id, name, organization}.
     team = user.get("team")
 
-    if not team:
+    # A volunteer still waiting for approval ("pending") is not a member yet.
+    if not team or user.get("status", "active") != "active":
         raise NoTeam()
 
     return {"id": team["id"], "name": team["name"], "organization": team["organization"]}

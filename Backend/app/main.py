@@ -17,6 +17,7 @@ from app.modules.alerts.router import router as alerts_router
 from app.modules.admin.router import router as admin_center_router, public_router as announcements_router
 from app.modules.accounts.router import router as accounts_router, admin_router
 from app.modules.rescue.router import router as rescue_router, teams_router
+from app.modules.operations.router import router as operations_router
 
 
 @asynccontextmanager
@@ -92,6 +93,8 @@ READ_ONLY_ALLOWED = (
     # Rescue requests are the reason the public server exists; the routes check
     # who may read or change them.
     "/sos",
+    # Moderator actions (approve volunteers, ...) check for a moderator login themselves.
+    "/ops/",
     # Admin routes and asset changes check for an admin login themselves.
     "/admin/",
     "/assets",
@@ -207,5 +210,10 @@ app.include_router(
 
 app.include_router(
     teams_router,
+    prefix=settings.API_V1_PREFIX
+)
+
+app.include_router(
+    operations_router,
     prefix=settings.API_V1_PREFIX
 )

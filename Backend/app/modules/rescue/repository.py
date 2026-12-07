@@ -121,6 +121,7 @@ def _team_to_api(document: dict, members: int = 0) -> dict:
         "organization": document["organization"],
         "created_at": document["created_at"],
         "members": members,
+        "demo": bool(document.get("demo")),
     }
 
 

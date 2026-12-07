@@ -261,7 +261,11 @@ async def assign_team(user_id: str, data: TeamAssign, admin: dict = Depends(admi
         raise HTTPException(status_code=404, detail="User not found")
 
     before = await accounts_repository.find_user(user_id)
-    after = await accounts_repository.update_user(user_id, {"team_id": data.team_id})
+    changes = {"team_id": data.team_id}
+    # Putting someone in a team counts as approving a pending volunteer.
+    if data.team_id is not None and (before or {}).get("status") == "pending":
+        changes["status"] = "active"
+    after = await accounts_repository.update_user(user_id, changes)
     await audit.record(admin, "team_membership_changed", "user", user_id, after["name"],
                        details={"from": ((before or {}).get("team") or {}).get("name"), "to": (after.get("team") or {}).get("name")})
     return after

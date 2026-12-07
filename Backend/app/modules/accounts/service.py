@@ -160,7 +160,8 @@ async def register(name: str, email: str, password: str, role: str = "user") -> 
     # Hashing is slow on purpose: run it in a thread so other requests are not held up.
     password_hash = await asyncio.to_thread(hash_password, password)
 
-    user = await repository.create_user(name, email, password_hash, role)
+    # A volunteer is "pending" until a moderator approves them into a team.
+    user = await repository.create_user(name, email, password_hash, role, "pending" if role == "rescuer" else None)
 
     if user is None:
         raise EmailTaken()
@@ -211,6 +212,13 @@ DEMO_ACCOUNTS = {
 }
 DEMO_TEAM = ("Rokkha Demo Rescue Team", "Rokkha (demo)")
 _NO_PASSWORD = "demo$no-password-login"
+DEMO_EMAIL_DOMAIN = "@demo.rokkha.app"
+
+
+def is_demo(user: dict | None) -> bool:
+
+    # Demo accounts (one-click entry) are told apart by their email address.
+    return bool(user) and str(user.get("email", "")).lower().endswith(DEMO_EMAIL_DOMAIN)
 
 
 async def _demo_team_id() -> str:

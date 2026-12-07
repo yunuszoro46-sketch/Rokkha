@@ -118,8 +118,9 @@ class UserResponse(BaseModel):
     district: DistrictRef | None
     location_updated_at: datetime | None
     created_at: datetime
+    # "pending": a volunteer waiting for a moderator to approve and place them in a team.
     # "suspended" accounts cannot log in; their sessions were ended when suspended.
-    status: Literal["active", "suspended"] = "active"
+    status: Literal["active", "pending", "suspended"] = "active"
     last_login_at: datetime | None = None
 
 
@@ -167,6 +168,6 @@ class UserListResponse(BaseModel):
 
 class StatusRequest(BaseModel):
 
-    status: Literal["active", "suspended"]
+    status: Literal["active", "pending", "suspended"]
     # Why: kept in the audit log. Required so every suspension can be explained later.
     reason: str = Field(min_length=3, max_length=300)
