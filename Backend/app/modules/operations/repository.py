@@ -14,18 +14,20 @@ async def list_pending() -> list[dict]:
 TEAM_FIELDS = ("color", "capabilities", "base")
 
 
-async def find_team(team_id: str) -> dict | None:
-
-    document = await get_db()[TEAMS].find_one({"_id": team_id})
-
-    if document is None:
-        return None
+def _merged(document: dict) -> dict:
 
     return {
         **_team_to_api(document),
         **{k: v for k, v in document.items() if k in TEAM_DEFAULTS and k != "demo"},
         "demo": bool(document.get("demo", False)),
     }
+
+
+async def find_team(team_id: str) -> dict | None:
+
+    document = await get_db()[TEAMS].find_one({"_id": team_id})
+
+    return None if document is None else _merged(document)
 
 
 async def update_team(team_id: str, fields: dict) -> dict | None:
@@ -55,19 +57,19 @@ async def set_demo_enabled(enabled: bool) -> None:
     await get_db()[SETTINGS].update_one({"_id": "demo_world"}, {"$set": {"enabled": enabled}}, upsert=True)
 
 
-async def ensure_team(name: str, organization: str, fields: dict) -> None:
+async def ensure_team(team_id: str, name: str, organization: str, fields: dict) -> None:
 
-    # Idempotent: an existing team of that name keeps its (possibly moderator-edited) fields.
+    # Idempotent and race-safe (the filter is the _id): an existing team keeps its (possibly edited) fields.
     await get_db()[TEAMS].update_one(
-        {"organization": organization, "name": name},
-        {"$setOnInsert": {"_id": f"demo-team:{name}", "created_at": datetime.now(timezone.utc), **fields}},
+        {"_id": team_id},
+        {"$setOnInsert": {"created_at": datetime.now(timezone.utc), "name": name, "organization": organization, **fields}},
         upsert=True,
     )
 
 
-async def list_demo_teams() -> list[dict]:
+async def list_demo_teams(id_prefix: str) -> list[dict]:
 
-    ids = [d["_id"] async for d in get_db()[TEAMS].find({"demo": True}, {"_id": 1}).sort("name", 1)]
-    found = [await find_team(i) for i in ids]
+    # One query: only the demo world's own teams (not the one-click demo rescuer's team).
+    cursor = get_db()[TEAMS].find({"_id": {"$regex": f"^{id_prefix}"}, "demo": True}).sort("name", 1)
 
-    return [t for t in found if t]
+    return [_merged(d) async for d in cursor]

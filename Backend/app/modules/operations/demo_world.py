@@ -10,9 +10,12 @@ from datetime import date, datetime, timedelta, timezone
 from math import asin, atan2, cos, degrees, radians, sin
 
 from app.core.config import settings
+from app.core.database import get_db
 from app.modules.operations import geo, repository
 
 ORGANIZATION = "Rokkha (demo world)"
+ID_PREFIX = "demo-team:"  # only teams with this id are simulated (not the one-click demo team)
+_ensured_for = None  # the database the teams were last created in (once per process)
 DHAKA = timezone(timedelta(hours=6))
 
 # Same six areas as rescueSim.ts (id, English name, base-town centre).
@@ -142,12 +145,19 @@ async def enabled() -> bool:
 
 async def ensure_demo_teams() -> None:
 
+    global _ensured_for
+    db = get_db()
+
+    if _ensured_for is db:
+        return
+
     for (name, color, capabilities), area in zip(TEAM_NAMES, OPERATING_AREAS + OPERATING_AREAS[:2]):
-        await repository.ensure_team(name, ORGANIZATION, {
+        await repository.ensure_team(ID_PREFIX + name, name, ORGANIZATION, {
             "color": color, "capabilities": capabilities, "demo": True, "status": "available", "order": None,
             "position": None, "base": {"lng": area["lng"], "lat": area["lat"]},
-            "organization": ORGANIZATION, "name": name,
         })
+
+    _ensured_for = db
 
 
 def _aware(moment: datetime) -> datetime:
@@ -186,7 +196,7 @@ def advance(teams: list[dict], persons: list[dict], now: datetime) -> tuple[list
     results: dict[str, dict] = {}
     state = []  # per team: [next_decision_time, position, team, current_cycle]
 
-    for team in sorted((t for t in teams if t.get("demo") and t.get("base")), key=lambda t: t["id"]):
+    for team in sorted((t for t in teams if t.get("demo") and t.get("base") and str(t["id"]).startswith(ID_PREFIX)), key=lambda t: t["id"]):
         order = team.get("order")
         base = (team["base"]["lng"], team["base"]["lat"])
         start, pos = day_start, base
@@ -196,7 +206,8 @@ def advance(teams: list[dict], persons: list[dict], now: datetime) -> tuple[list
             if now < end:
                 results[team["id"]] = team
                 continue
-            start, pos = max(end, day_start), tuple(order["route"][-1]) if order.get("route") else base
+            if end > day_start and order.get("route"):  # ended earlier than today: start from base
+                start, pos = end, tuple(order["route"][-1])
 
         results[team["id"]] = {**team, "status": "available", "order": None, "position": team["base"]}
         state.append({"t": start, "pos": pos, "team": team, "area": _area_of(team["base"]), "cycle": None})
@@ -263,6 +274,6 @@ async def snapshot(now: datetime) -> dict:
 
     await ensure_demo_teams()
     persons = people(_aware(now).astimezone(DHAKA).date())
-    teams, served = advance(await repository.list_demo_teams(), persons, now)
+    teams, served = advance(await repository.list_demo_teams(ID_PREFIX), persons, now)
 
     return {"teams": teams, "people": [p for p in persons if p["id"] not in served], "served": served}

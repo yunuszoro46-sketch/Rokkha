@@ -21,7 +21,7 @@ def at(hour, minute=0):
 
 
 def world_teams():
-    return [{"id": f"t{i}", "name": f"T{i}", "demo": True, "status": "available", "order": None,
+    return [{"id": f"demo-team:t{i}", "name": f"T{i}", "demo": True, "status": "available", "order": None,
              "position": None, "base": {"lng": a["lng"], "lat": a["lat"]}}
             for i, a in enumerate(demo_world.OPERATING_AREAS)]
 
@@ -71,10 +71,10 @@ def test_moderator_order_on_demo_team_overrides_cycle_until_done():
              "route": route, "distance_m": 11000.0, "eta_s": 3600, "started_at": at(9), "by": {"id": "u", "name": "m"}, "leg": "out"}
     teams[0] = {**teams[0], "status": "en_route", "order": order}
 
-    during = {t["id"]: t for t in demo_world.advance(teams, people, at(9, 30))[0]}["t0"]
+    during = {t["id"]: t for t in demo_world.advance(teams, people, at(9, 30))[0]}["demo-team:t0"]
     assert during["order"] == order and during["status"] == "en_route"
 
-    after = {t["id"]: t for t in demo_world.advance(teams, people, at(12))[0]}["t0"]
+    after = {t["id"]: t for t in demo_world.advance(teams, people, at(12))[0]}["demo-team:t0"]
     assert after["order"] is None or after["order"]["by"] is None
     assert after["order"] != order
 
@@ -96,3 +96,13 @@ def test_disabled_demo_world_returns_no_demo_people_or_teams(client, monkeypatch
     client.portal.call(repository.set_demo_enabled, True)
     monkeypatch.setattr(settings, "DEMO_WORLD_ENABLED", False)
     assert client.portal.call(demo_world.enabled) is False
+
+
+def test_one_click_demo_team_with_a_base_is_not_simulated(client):
+    own = {**world_teams()[0], "id": "one-click"}
+    assert [t["id"] for t in demo_world.advance([own], demo_world.people(DAY), at(10))[0]] == []
+    database()["rescue_teams"].insert_one({"_id": "x", "name": "Rokkha Demo Rescue Team", "organization": "Rokkha (demo)",
+                                           "demo": True, "base": own["base"]})
+    client.portal.call(demo_world.ensure_demo_teams)
+    teams = client.portal.call(repository.list_demo_teams, demo_world.ID_PREFIX)
+    assert len(teams) == 8 and all(t["id"].startswith(demo_world.ID_PREFIX) for t in teams)
