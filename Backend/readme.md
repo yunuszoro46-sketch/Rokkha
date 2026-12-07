@@ -435,6 +435,9 @@ confident (section 13).
 | POST | `/auth/register` | Create an account from `{"name", "email", "password"}` (password at least 8 characters). Returns a login token |
 | POST | `/auth/login` | Log in with `{"email", "password"}`. Returns a login token valid for 30 days |
 | POST | `/auth/demo` | One-click demo entry: `{"role": "rescuer"}` (or `"admin"`, `"user"`) returns a login for a ready-made demo account, no password. The demo rescuer is in "Rokkha Demo Rescue Team". Nobody can log in to the demo accounts with a password. Switch off with `DEMO_LOGIN_ENABLED=false` |
+| POST | `/ops/teams/{id}/order` | Moderator (demo moderator: demo teams only) sends a team to an SOS, demo person, area or point; a real SOS is accepted for that team and set "en route" on the board (409 if another team has it; demo teams never get real SOS). No route given: straight line ×1.3 at 15 km/h, marked estimated |
+| POST | `/ops/teams/{id}/recall` | Moderator calls a team back to base; an SOS it had not reached yet goes back on the board ("unable to reach", "recalled by moderator") |
+| POST | `/ops/teams/me/status` | A team member reports `on_site` (SOS → arrived), `done` (SOS → completed, with outcome; team returns), `returning` or `available`, optionally with the phone's location |
 | PUT | `/ops/demo-world` | Real admin only: `{"enabled": bool}` switches the simulated demo people and demo teams on or off |
 | POST | `/auth/logout` | End this login |
 | GET | `/auth/me` | The logged-in user |

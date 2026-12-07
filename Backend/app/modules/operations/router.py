@@ -4,8 +4,11 @@ from app.modules.accounts import repository as accounts_repository
 from app.modules.accounts.schemas import UserResponse
 from app.modules.admin import audit
 from app.modules.operations import access, repository
-from app.modules.operations import teams
-from app.modules.operations.schemas import ApproveRequest, DemoWorldToggle, PendingAccountsResponse, TeamPatch
+from app.modules.operations import orders, teams
+from app.modules.accounts.router import current_user
+from app.modules.operations.schemas import (
+    ApproveRequest, DemoWorldToggle, OrderRequest, PendingAccountsResponse, TeamPatch, TeamStatusUpdate,
+)
 from app.modules.rescue import repository as rescue_repository
 from app.modules.rescue import service as rescue_service
 
@@ -92,6 +95,36 @@ async def patch_team(team_id: str, data: TeamPatch, user: dict = Depends(access.
     updated = await repository.update_team(team_id, fields)
 
     return teams.view(updated, rescue_repository.now())
+
+
+async def _run(action):
+
+    try:
+        return await action
+    except orders.OrderError as error:
+        raise HTTPException(status_code=error.status_code, detail=error.detail)
+
+
+@router.post("/teams/me/status")
+async def team_status(data: TeamStatusUpdate, user: dict = Depends(current_user)):
+
+    # A team member's buttons: on site / done / returning / available (+ optional phone location).
+    location = data.location.model_dump() if data.location else None
+    outcome = data.outcome.model_dump() if data.outcome else None
+
+    return await _run(orders.set_status(user, data.status, location, outcome))
+
+
+@router.post("/teams/{team_id}/order")
+async def order_team(team_id: str, data: OrderRequest, user: dict = Depends(access.moderator)):
+
+    return await _run(orders.send(team_id, data.target.model_dump(), data.route, data.distance_m, data.eta_s, user))
+
+
+@router.post("/teams/{team_id}/recall")
+async def recall_team(team_id: str, user: dict = Depends(access.moderator)):
+
+    return await _run(orders.recall(team_id, user))
 
 
 # ==========================================

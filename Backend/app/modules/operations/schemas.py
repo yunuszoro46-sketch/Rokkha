@@ -3,7 +3,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
 
-from app.modules.rescue.schemas import TeamCreate
+from app.modules.rescue.schemas import SosOutcome, TeamCreate
 
 
 class PendingAccount(BaseModel):
@@ -56,3 +56,66 @@ class TeamPatch(BaseModel):
 class DemoWorldToggle(BaseModel):
 
     enabled: bool
+
+
+# ==========================================
+# ORDERS AND TEAM STATUS
+# ==========================================
+
+MAX_ROUTE_POINTS = 2000
+
+
+def inside_bangladesh(lng: float, lat: float) -> bool:
+
+    return MIN_LNG <= lng <= MAX_LNG and MIN_LAT <= lat <= MAX_LAT
+
+
+class OrderTarget(BaseModel):
+
+    kind: Literal["sos", "demo_person", "area", "point"]
+    # The SOS id or demo person id ("sos" / "demo_person"); an optional name for an area.
+    ref: str | None = Field(default=None, min_length=1, max_length=100)
+    # Needed for "area" / "point"; for an SOS without GPS, where to draw it (e.g. its upazila centre).
+    lng: float | None = Field(default=None, ge=MIN_LNG, le=MAX_LNG)
+    lat: float | None = Field(default=None, ge=MIN_LAT, le=MAX_LAT)
+    label: str | None = Field(default=None, max_length=200)
+
+    @model_validator(mode="after")
+    def complete(self):
+
+        if self.kind in ("sos", "demo_person") and self.ref is None:
+            raise ValueError("Say which request or person the team is sent to (ref).")
+
+        if (self.lng is None) != (self.lat is None):
+            raise ValueError("Send both lng and lat, or neither.")
+
+        if self.kind in ("area", "point") and self.lng is None:
+            raise ValueError("An area or point target needs lng and lat.")
+
+        return self
+
+
+class OrderRequest(BaseModel):
+
+    target: OrderTarget
+    # Road route from the map's router, [[lng, lat], ...]; without it a straight line is estimated.
+    route: list[list[float]] | None = Field(default=None, min_length=2, max_length=MAX_ROUTE_POINTS)
+    distance_m: float | None = Field(default=None, ge=0)
+    eta_s: float | None = Field(default=None, ge=0)
+
+    @model_validator(mode="after")
+    def route_in_bangladesh(self):
+
+        for point in self.route or []:
+            if len(point) != 2 or not inside_bangladesh(point[0], point[1]):
+                raise ValueError("Every route point must be [lng, lat] inside Bangladesh.")
+
+        return self
+
+
+class TeamStatusUpdate(BaseModel):
+
+    status: Literal["on_site", "returning", "available", "done"]
+    location: Point | None = None
+    # Required when "done" finishes a real SOS (same as the board's "completed").
+    outcome: SosOutcome | None = None
