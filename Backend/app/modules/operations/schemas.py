@@ -1,8 +1,7 @@
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, StringConstraints, model_validator
-from typing import Annotated
 
 from app.modules.rescue.schemas import SosOutcome, TeamCreate
 

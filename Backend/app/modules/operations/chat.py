@@ -13,6 +13,7 @@ from uuid import uuid4
 from app.core.database import get_db
 from app.modules.admin import audit
 from app.modules.admin import service as admin_service
+from app.modules.admin.permissions import has_permission
 from app.modules.operations import access, demo_world, repository
 from app.modules.operations.snapshot import CHAT
 from app.modules.rescue import repository as rescue_repository
@@ -43,17 +44,19 @@ async def _check(user: dict, channel: str) -> None:
 
     kind = access.viewer_kind(user)
 
+    # Any demo account (moderator or one-click rescuer) stays in the demo channel: demo and real never mix.
+    if access.is_demo(user):
+        if channel != "demo":
+            raise ChatError(403, "Demo accounts can only use the demo channel.")
+        if kind in ("member", "demo_moderator"):
+            return
+
     if channel not in ("all", "demo", "public") and not (channel.startswith("team:") and len(channel) > 5 and len(channel) <= 80):
         raise ChatError(422, "Unknown channel.")
 
     if kind == "moderator":
         if channel.startswith("team:") and await repository.find_team(channel[5:]) is None:
             raise ChatError(404, "Team not found")
-        return
-
-    if kind == "demo_moderator":
-        if channel != "demo":
-            raise ChatError(403, "The demo moderator can only use the demo channel.")
         return
 
     if kind == "member" and (channel == "all" or channel == f"team:{_own_team(user)}"):
@@ -84,6 +87,10 @@ async def post(user: dict, channel: str, text: str) -> dict:
     document = _document(channel, text, user, at)
 
     if channel == "public":
+        # The same permission the announcements screen needs.
+        if not has_permission(user, "announcements.publish"):
+            raise ChatError(403, "Your account is not allowed to publish announcements.")
+
         # Announcement rules apply (not an official warning, 3+ characters): refused as 422 before anything is stored.
         from app.modules.admin.router import check_not_official
 
@@ -115,6 +122,9 @@ def _parse_after(after: str | None) -> datetime | None:
         return _aware(datetime.fromisoformat(after.strip().replace(" ", "+").replace("Z", "+00:00")))
     except ValueError:
         raise ChatError(422, "after must be an ISO date and time.")
+
+
+_cache: tuple | None = None  # (key, messages): only the latest entry is kept
 
 
 def _automatic(now: datetime, teams: list[dict], day_people) -> list[dict]:
@@ -168,10 +178,17 @@ async def read(user: dict, channel: str, after: str | None) -> list[dict]:
     messages.sort(key=lambda m: m["at"])
 
     if channel == "demo" and await demo_world.enabled():
+        global _cache
         now = rescue_repository.now()
-        await demo_world.ensure_demo_teams()
-        teams = await repository.list_demo_teams(demo_world.ID_PREFIX)
-        automatic = [_out(d) for d in _automatic(now, teams, demo_world.people)]
+        key = (id(get_db()), int(now.timestamp() // 60), True)
+
+        # The replay is CPU-bound and the page polls every few seconds: compute it once a minute.
+        if _cache is None or _cache[0] != key:
+            await demo_world.ensure_demo_teams()
+            teams = await repository.list_demo_teams(demo_world.ID_PREFIX)
+            _cache = (key, [_out(d) for d in _automatic(now, teams, demo_world.people)])
+
+        automatic = _cache[1]
         messages += [m for m in automatic if since is None or m["at"] > since]
         messages.sort(key=lambda m: (m["at"], m["id"]))
         messages = messages[-LIMIT:] if since is None else messages[:LIMIT]

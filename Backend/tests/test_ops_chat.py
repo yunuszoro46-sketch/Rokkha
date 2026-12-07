@@ -147,3 +147,53 @@ def test_a_chat_message_changes_the_state_version(client):
     assert after != before
     stored = database()["ops_chat"].find_one({"_id": sent["id"]})
     assert stored["updated_at"] == stored["at"]
+
+
+def test_a_demo_rescuer_is_limited_to_the_demo_channel(client):
+
+    demo = client.post(f"{OPS.replace('/ops', '/auth')}/demo", json={"role": "rescuer"}).json()
+    headers = {"Authorization": f"Bearer {demo['token']}"}
+
+    assert post(client, headers, "demo", "Practice").status_code == 201
+    assert read(client, headers, "demo")
+    for channel in ("all", "public"):
+        assert post(client, headers, channel).status_code == 403
+        assert client.get(CHAT, headers=headers, params={"channel": channel}).status_code == 403
+    assert post(client, headers, f"team:{demo['user']['team']['id']}").status_code == 403
+
+
+def test_public_needs_the_announcement_permission(client, monkeypatch):
+
+    from app.modules.admin import permissions
+
+    admin, _, _, _, _ = setup_two_teams(client)
+    monkeypatch.setitem(permissions.ROLE_PERMISSIONS, "admin", permissions.ADMIN_PERMISSIONS - {"announcements.publish"})
+
+    assert post(client, admin, "public", "Stay on high ground").status_code == 403
+    assert post(client, admin, "all").status_code == 201
+    assert database()["announcements"].count_documents({}) == 0
+
+
+def test_the_demo_replay_is_computed_once_a_minute(client, monkeypatch):
+
+    from app.modules.operations import chat, demo_world
+    from app.modules.rescue import repository as rescue_repository
+    from datetime import datetime, timezone
+
+    admin = demo_moderator(client)
+    fixed = datetime(2026, 12, 7, 6, 0, 10, tzinfo=timezone.utc)
+    monkeypatch.setattr(rescue_repository, "now", lambda: fixed)
+    monkeypatch.setattr(chat, "_cache", None)
+    calls = []
+    real = demo_world.advance
+    monkeypatch.setattr(demo_world, "advance", lambda *a: calls.append(1) or real(*a))
+
+    first = read(client, admin, "demo")
+    computed = len(calls)
+    assert computed > 0
+    assert read(client, admin, "demo") == first
+    assert len(calls) == computed
+
+    monkeypatch.setattr(rescue_repository, "now", lambda: fixed.replace(minute=1))
+    read(client, admin, "demo")
+    assert len(calls) > computed
