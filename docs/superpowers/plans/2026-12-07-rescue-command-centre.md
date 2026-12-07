@@ -25,6 +25,7 @@
 - Coverage weights: priority critical 5, urgent 3, standard 1; vulnerability (children/elderly/pregnant/disability) ×1.5; en-route team counts 0.6, on-site 1.0; max 3 suggestions; "Skip" hides a suggestion 10 minutes.
 - UI wording for the AI: "AI-assisted scoring" / "এআই-সহায়ক মূল্যায়ন" — never "trained model".
 - Never run `npm run build` in `Frontend/` while the dev server (port 3200) runs from that folder: stop it first (`fuser -k 3200/tcp`) or build in a temporary copy.
+- UI layout follows spec 6.11 "Core first, extras one click away": only the listed core items are visible by default; everything else is collapsed and opens with one click. Every card has one main button.
 - Each backend task appends its routes to `Backend/docs/FRONTEND_API_GUIDE.md`; Task 15 updates `Backend/readme.md`.
 
 ## Review Focus
@@ -382,7 +383,7 @@ def test_a_chat_message_changes_the_state_version(client): ...
 
 **Interfaces:**
 - Consumes: Tasks 9–11.
-- Behaviour: full-screen map; floating collapsible panels (collapse state in `localStorage` key `rk.cc.panels`, wrapped in try/catch); phones (< 768 px) → bottom sheet with tabs Teams / Chat / AI. **Send flow**: select team → click person/area/point → `SendTeamCard` shows road distance/ETA from `roadRoute` (fallback `estimateTravel`, "approximate" tag) → Send = `act(() => sendTeam(...))`; 409 → message with owner and "Send as support" (calls existing support join). **Recall** button on team card. **TeamsPanel**: grouped by status, real/demo filter, "Pending approval (n)" → `ApproveDialog` (choose team or create new). **SuggestionBar**: up to 3, Send/Skip (skip stored in `localStorage` `rk.cc.skip` for 10 min). **StatsBar**: counts, demo-world toggle (hidden for demo moderator), "Public view" link, "Reconnecting…" badge while `offline`. **Team settings** (real moderator; demo moderator for demo teams): colour, capabilities, and base set by clicking the map → `patchTeam`. **Empty state** when the demo world is off and there are no real teams or requests: a card explaining how volunteers sign up and get approved. **ChatPanel**: channel picker (All, each team, Public; demo moderator: Demo only), polls `getChat` every 5 s while open. **MoreMenu** (real moderator only): Facilities, Close a fake/duplicate SOS (existing close route with reason).
+- Behaviour: follow spec 6.11 for what is visible by default (map, 3-number top bar, top suggestion with Send and "+2 more", selection card with one main button, chat button with unread count, pending badge) and what is collapsed (team list as a one-line summary, chat panel, other suggestions, settings ⋯ menu with demo toggle, public view link, More). Full-screen map; floating collapsible panels (collapse state in `localStorage` key `rk.cc.panels`, wrapped in try/catch); phones (< 768 px) → bottom sheet with tabs Teams / Chat / AI. **Send flow**: select team → click person/area/point → `SendTeamCard` shows road distance/ETA from `roadRoute` (fallback `estimateTravel`, "approximate" tag) → Send = `act(() => sendTeam(...))`; 409 → message with owner and "Send as support" (calls existing support join). **Recall** button on team card. **TeamsPanel**: grouped by status, real/demo filter, "Pending approval (n)" → `ApproveDialog` (choose team or create new). **SuggestionBar**: up to 3, Send/Skip (skip stored in `localStorage` `rk.cc.skip` for 10 min). **StatsBar**: counts, demo-world toggle (hidden for demo moderator), "Public view" link, "Reconnecting…" badge while `offline`. **Team settings** (real moderator; demo moderator for demo teams): colour, capabilities, and base set by clicking the map → `patchTeam`. **Empty state** when the demo world is off and there are no real teams or requests: a card explaining how volunteers sign up and get approved. **ChatPanel**: channel picker (All, each team, Public; demo moderator: Demo only), polls `getChat` every 5 s while open. **MoreMenu** (real moderator only): Facilities, Close a fake/duplicate SOS (existing close route with reason).
 
 - [ ] **Step 1: Write e2e test** (runs against local backend + dev server): demo Moderator enters, sees Command centre, sends a demo team to a demo person, sees it in the team list as "en route"; chat message posted to Demo channel appears; MoreMenu and demo toggle are absent.
 - [ ] **Step 2: Run** `npm run test:e2e -- command-centre` — FAIL. **Step 3: Implement.** **Step 4:** PASS; manual check at 390 px width.
@@ -396,6 +397,7 @@ def test_a_chat_message_changes_the_state_version(client): ...
 - Test: extend `tests/e2e/command-centre.spec.ts`
 
 **Interfaces:**
+- Default view (spec 6.11): `MyTeamCard` + map with my route; board, chat and other teams one click away.
 - `MyTeamCard`: shows current order (target, distance, ETA, who sent it), buttons "I'm here" (sends phone location once if permitted), "On site", "Done" (outcome dialog for SOS targets), "Returning"; team chat (own team + All) reuses `ChatPanel` with `mode="member"`.
 
 - [ ] **Step 1: Write e2e test** — moderator (real admin seeded in local DB via `scripts/seed_local_test_accounts.py`) sends a real team to a real SOS; within 6 s the team member's board shows the SOS as "en route" for their team and Mission map shows the route; member presses "On site" → moderator map shows the team on site and the board shows "arrived".
@@ -405,7 +407,7 @@ def test_a_chat_message_changes_the_state_version(client): ...
 ### Task 14: Public live view, Moderator entry, remove the old admin panel
 
 **Files:**
-- Create: `Frontend/src/components/rescue/PublicLiveMap.tsx`
+- Create: `Frontend/src/components/rescue/PublicLiveMap.tsx` (spec 6.11: map + 3 numbers + one-line legend; area details on tap)
 - Modify: `CitizenPortalApp.tsx` (`/rescue` without login → `PublicLiveMap`; remove `AdminConsole` view), `site/SiteNavigation.tsx` (nav item "Live missions" / "চলমান উদ্ধার অভিযান"; remove "Admin Control Centre"; role label `admin` → "Moderator"), `QuickEntry.tsx` (card "Moderator" / "মডারেটর", text "Command centre: teams, needs and chat on one map", enters `/rescue`)
 - Delete: `src/app/admin/`, `src/components/admin/`, `src/components/AdminPanel.tsx`, unused exports in `src/services/admin.ts`
 - Test: extend e2e — anonymous `/rescue` shows the map with teams and area colours, network responses contain no `phone`/`name` keys for people; `/admin` returns 404.

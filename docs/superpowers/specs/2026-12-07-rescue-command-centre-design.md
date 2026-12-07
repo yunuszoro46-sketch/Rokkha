@@ -316,3 +316,35 @@ How:
   chat); the client asks with `?since=version` and gets `304 Not Modified` / an empty diff when nothing
   changed, keeping polling cheap on Render.
 - Tests: a backend test per sync path above (write via one route, read via the others).
+
+### 6.11 Core first, extras one click away (asked for by the user)
+
+The features that decide whether a mission succeeds are always in front of the user. Everything that
+helps but isn't needed every minute is folded away and opens with one click. Plain words, one main
+action per card, the same colours everywhere (red = needs help, amber = help coming, green = covered).
+
+**Moderator — always visible**
+
+- The map: area colours, team badges moving, people pins.
+- Top bar with three numbers only: areas needing help · people waiting · teams active.
+- The single most important AI suggestion with **Send** (a "+2 more" link opens the others).
+- When something is clicked: one card with the facts and **one main button** ("Send a team",
+  "Recall", "Send support").
+- A chat button with an unread count (the chat itself opens on click).
+- A small "Pending approval" badge when volunteers are waiting.
+
+**Moderator — one click away**
+
+- Full team list (closed by default to one line: "12 teams · 5 moving · 4 on site · 3 returning").
+- Chat panel, other suggestions, pending-approval list.
+- Team settings (colour, abilities, base), filters (real/demo), map legend.
+- Settings menu (⋯): demo world on/off, public view link, More → Facilities, Close a fake SOS.
+
+**Team member — always visible:** my current order (where, how far, who sent it) with big status
+buttons (On site · Done · Returning), the map with my route. **One click away:** the full SOS board,
+chat, other teams, history.
+
+**Public — always visible:** the map with area colours and teams, three numbers, a one-line legend.
+**One click away:** area details (needs by type, teams there) on tap.
+
+On phones the always-visible items stay; the one-click items move into a bottom sheet.
