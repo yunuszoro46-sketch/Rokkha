@@ -3,6 +3,7 @@
 
 import { AccountUser, call, callAllowNotModified } from "./auth";
 import type { RoadRoute } from "./routing";
+import { decimateRoute } from "@/lib/opsGeo";
 
 export type Capability = "boat" | "medical" | "food_water" | "evacuation";
 export type TeamStatus = "available" | "en_route" | "on_site" | "returning";
@@ -84,8 +85,8 @@ export interface OpsArea {
   waiting: number;
   by_need: Record<string, number>;
   state: AreaState;
-  teams_on_site: number;
-  teams_coming: number;
+  teams_on_site: string[];
+  teams_coming: string[];
   demo: boolean;
   center: LngLatPoint;
 }
@@ -165,8 +166,9 @@ export function getPublicState(since?: string): Promise<PublicState | "unchanged
 
 export function sendTeam(teamId: string, target: OrderTarget, route?: RoadRoute): Promise<OpsTeam> {
   const body: Record<string, unknown> = { target };
-  if (route) {
-    body.route = route.coords;
+  const coords = route ? decimateRoute(route.coords) : [];
+  if (route && coords.length >= 2) {
+    body.route = coords;
     body.distance_m = Math.round(route.km * 1000);
     body.eta_s = Math.round(route.min * 60);
   }

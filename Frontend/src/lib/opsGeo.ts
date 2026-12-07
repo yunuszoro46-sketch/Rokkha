@@ -59,3 +59,11 @@ export function teamPositionAt(team: OpsTeam, nowMs: number): [number, number] |
   }
   return stored ?? base;
 }
+
+/** The backend takes 2-2,000 route points: thin a longer route evenly, keeping the first and last point. */
+export function decimateRoute(coords: [number, number][], max = 2000): [number, number][] {
+  if (coords.length <= max) return coords;
+  const out: [number, number][] = [];
+  for (let i = 0; i < max; i++) out.push(coords[Math.round((i * (coords.length - 1)) / (max - 1))]);
+  return out;
+}

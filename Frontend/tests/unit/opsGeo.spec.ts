@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { positionAlong, teamPositionAt } from "../../src/lib/opsGeo";
+import { decimateRoute, positionAlong, teamPositionAt } from "../../src/lib/opsGeo";
 import type { OpsTeam } from "../../src/services/operations";
 
 const START = Date.parse("2026-12-07T10:00:00Z");
@@ -45,4 +45,15 @@ test("teamPositionAt: interpolates en route, clamps to the end, returning ends a
   // no usable route: stored position, else base
   const noRoute = team({ status: "en_route", base: { lng: 90, lat: 23 }, position: { lng: 5, lat: 6 }, order: order({ route: [] }) as any });
   expect(teamPositionAt(noRoute, START)).toEqual([5, 6]);
+});
+
+test("decimateRoute: keeps short routes, thins long ones to the limit keeping both ends", () => {
+  const short: [number, number][] = [[0, 0], [1, 1]];
+  expect(decimateRoute(short)).toEqual(short);
+  const long: [number, number][] = Array.from({ length: 5001 }, (_, i) => [i, 0]);
+  const out = decimateRoute(long);
+  expect(out).toHaveLength(2000);
+  expect(out[0]).toEqual([0, 0]);
+  expect(out[1999]).toEqual([5000, 0]);
+  expect(out[1][0]).toBeGreaterThan(0);
 });
