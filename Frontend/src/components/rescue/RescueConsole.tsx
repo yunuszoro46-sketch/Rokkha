@@ -11,6 +11,7 @@ import { Language } from "@/lib/translations";
 import { RescuePanel } from "../RescuePanel";
 import { QuickEntry } from "../QuickEntry";
 import { RescueMissions } from "./RescueMissions";
+import { OpsStateProvider } from "./useOpsState";
 
 interface Props {
   user: AccountUser | null;
@@ -49,6 +50,7 @@ export function RescueConsole({ user, lang, onEntered, onOpenLogin }: Props) {
     { id: "board" as const, label: tr("Live SOS board", "লাইভ SOS বোর্ড"), Icon: ListChecks },
   ];
   return (
+    <OpsStateProvider mode={user?.role === "admin" ? "moderator" : "member"}>
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="inline-flex rounded-xl border border-rk-line bg-white p-1 shadow-xs" role="tablist">
@@ -78,5 +80,6 @@ export function RescueConsole({ user, lang, onEntered, onOpenLogin }: Props) {
         <RescuePanel user={user} lang={lang} onOpenLogin={onOpenLogin} />
       )}
     </div>
+    </OpsStateProvider>
   );
 }
