@@ -30,10 +30,22 @@ export function RescueConsole({ user, lang, onEntered, onOpenLogin }: Props) {
   useEffect(() => {
     if (moderator) setView("command");
   }, [moderator]);
-  const allowed = user?.role === "rescuer" || user?.role === "admin";
+  // "Public view" links (/rescue?view=public) show the public map even when logged in.
+  const [forcePublic, setForcePublic] = useState(false);
+  useEffect(() => {
+    try {
+      setForcePublic(new URLSearchParams(window.location.search).get("view") === "public");
+    } catch {
+      // no URL access: keep the normal view
+    }
+  }, []);
+  // A volunteer still waiting for approval (or a rescuer without a team) cannot read
+  // the live picture yet (spec 6.1): they see the public map with a banner.
+  const waiting = user?.role === "rescuer" && (user.status === "pending" || !user.team);
+  const allowed = !forcePublic && !waiting && (user?.role === "rescuer" || user?.role === "admin");
   const opsMode = moderator ? "moderator" : "member";
   // A rescuer who signs in after a moderator must not land on the moderators' tab.
-  const shown = view === "command" && !moderator ? "missions" : view;
+  const shown = view === "command" && !moderator ? "missions" : view === "missions" && moderator ? "command" : view;
 
   if (!allowed) {
     // Public live view (spec 6.3): anyone sees where help is going. Team and
@@ -41,10 +53,16 @@ export function RescueConsole({ user, lang, onEntered, onOpenLogin }: Props) {
     return (
       <OpsStateProvider mode="public">
         <div className="space-y-3">
+          {waiting && !forcePublic && (
+            <p role="status" className="rounded-xl bg-[#fff1d6] px-4 py-3 text-sm font-semibold text-[#8a5a00]">
+              {tr("Waiting for approval: a moderator will check your account and put you in a team. Until then you see the public map.", "অনুমোদনের অপেক্ষায়: একজন মডারেটর আপনার অ্যাকাউন্ট যাচাই করে দলে যুক্ত করবেন। ততক্ষণ আপনি জনসাধারণের মানচিত্র দেখবেন।")}
+            </p>
+          )}
           <p className="text-sm text-rk-muted">
             {tr("Where rescue teams are and which areas still need help, live.", "উদ্ধারকারী দল কোথায় আছে আর কোন এলাকায় এখনো সাহায্য দরকার, লাইভ।")}
           </p>
           <PublicLiveMap bn={bn} />
+          {!forcePublic && !waiting && (
           <details className="rounded-2xl border border-rk-line bg-white p-4">
             <summary className="cursor-pointer text-sm font-bold text-rk-forest">
               {tr("I'm a rescue team or moderator", "আমি উদ্ধারকারী দল বা মডারেটর")}
@@ -61,6 +79,7 @@ export function RescueConsole({ user, lang, onEntered, onOpenLogin }: Props) {
               </button>
             </div>
           </details>
+          )}
         </div>
       </OpsStateProvider>
     );
@@ -68,7 +87,7 @@ export function RescueConsole({ user, lang, onEntered, onOpenLogin }: Props) {
 
   const tabs = [
     ...(moderator ? [{ id: "command" as const, label: tr("Command centre", "কমান্ড সেন্টার"), Icon: LayoutDashboard }] : []),
-    { id: "missions" as const, label: tr("Mission map", "মিশন মানচিত্র"), Icon: MapIcon },
+    ...(moderator ? [] : [{ id: "missions" as const, label: tr("Mission map", "মিশন মানচিত্র"), Icon: MapIcon }]),
     { id: "board" as const, label: tr("Live SOS board", "লাইভ SOS বোর্ড"), Icon: ListChecks },
   ];
   return (

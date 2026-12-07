@@ -96,7 +96,7 @@ export function CommandCentre({ bn }: { bn: boolean }) {
 
   const channels = state ? chatChannels(kind, state.teams, state.viewer.team_id, bn) : [];
   const chatOpen = phone ? sheet === "chat" : panels.chat;
-  const unread = useChatUnread(channels[0]?.id ?? "all", chatOpen || !state);
+  const unread = useChatUnread(channels.map((c) => c.id), chatOpen || !state);
 
   const teamById = (id: string | null) => (id && state ? state.teams.find((t) => t.id === id) ?? null : null);
   const armedTeam = teamById(armed);

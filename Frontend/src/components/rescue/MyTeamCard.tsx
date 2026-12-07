@@ -48,7 +48,7 @@ export function MyTeamCard({ state, bn }: Props) {
   }
 
   const order = team.order;
-  const sosTarget = order?.target.kind === "sos" && order.leg !== "back";
+  const sosTarget = order?.target.kind === "sos" && order.leg !== "back" && !order.as_support;
   const run = async (status: TeamStatusChoice | "here", outcome?: { people_helped: number }) => {
     setBusy(status);
     setError(null);

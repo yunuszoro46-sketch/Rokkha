@@ -36,9 +36,10 @@ def _compose(stamps: list, demo_on: bool, now: datetime) -> str:
     known = [_aware(s) for s in stamps if s]
     text = max(known).astimezone(timezone.utc).isoformat(timespec="milliseconds") if known else "0"
 
-    if demo_on:
-        bucket = int(_aware(now).timestamp()) // BUCKET_S * BUCKET_S
-        text += "~demo-" + datetime.fromtimestamp(bucket, timezone.utc).isoformat()
+    # Always move with time: team positions, arrivals and waiting times change
+    # even when nobody writes anything (real operations run with the demo world off).
+    bucket = int(_aware(now).timestamp()) // BUCKET_S * BUCKET_S
+    text += ("~demo-" if demo_on else "~t-") + datetime.fromtimestamp(bucket, timezone.utc).isoformat()
 
     return text
 
@@ -56,7 +57,7 @@ async def _settings() -> tuple[datetime | None, bool]:
 
 async def version(now: datetime | None = None) -> str:
 
-    """Changes whenever any SOS, team, chat message or setting changes, and every 30 s while the demo world is on."""
+    """Changes whenever any SOS, team, chat message or setting changes, and every 30 s (positions and waiting times move with time)."""
 
     now = now or rescue_repository.now()
     stamps = [await repository.latest_update(c) for c in (rescue_repository.REQUESTS, rescue_repository.TEAMS, CHAT)]

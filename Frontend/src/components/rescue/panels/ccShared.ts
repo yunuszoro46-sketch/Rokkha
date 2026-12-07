@@ -58,8 +58,11 @@ export function personLabel(p: OpsPerson, tr: Tr): string {
 
 export function personDestination(p: OpsPerson, tr: Tr): Destination {
   const label = personLabel(p, tr);
+  // The order label is stored on the team and seen by other teams: never the
+  // person's name for a real request, only the place or reference number.
+  const orderLabel = p.kind === "sos" ? placeText(p) || p.reference || tr("SOS request", "SOS অনুরোধ") : label;
   return {
-    target: { kind: p.kind === "sos" ? "sos" : "demo_person", ref: p.id, label },
+    target: { kind: p.kind === "sos" ? "sos" : "demo_person", ref: p.id, label: orderLabel },
     label,
     lng: p.lng,
     lat: p.lat,

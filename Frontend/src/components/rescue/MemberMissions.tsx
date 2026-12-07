@@ -31,7 +31,7 @@ export function MemberMissions({ bn, demo }: Props) {
       ? [{ id: "demo", label: tr("Demo", "ডেমো") }]
       : chatChannels("member", ops.teams, ops.viewer.team_id, bn)
     : [];
-  const unread = useChatUnread(channels[0]?.id ?? "all", chatOpen || !ops);
+  const unread = useChatUnread(channels.map((c) => c.id), chatOpen || !ops);
 
   return (
     <div className="relative h-[calc(100dvh-210px)] min-h-[540px] overflow-hidden rounded-2xl border border-rk-line shadow-sm">

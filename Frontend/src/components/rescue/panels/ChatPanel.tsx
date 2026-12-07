@@ -33,9 +33,11 @@ export function chatChannels(kind: ViewerKind | undefined, teams: OpsTeam[], own
   ];
 }
 
-/** New messages (from people, not the automatic ones) on a channel since the chat was last open. */
-export function useChatUnread(channel: string, chatOpen: boolean): number {
+/** New messages (from people, not the automatic ones) on any of these channels since the chat was last open. */
+export function useChatUnread(channelIds: string[], chatOpen: boolean): number {
   const [unread, setUnread] = useState(0);
+  // Public announcements are posted by the moderator; they never count as unread.
+  const key = channelIds.filter((c) => c !== "public").join("|");
   useEffect(() => {
     if (chatOpen) {
       writeStore(SEEN_KEY, new Date().toISOString());
@@ -43,12 +45,14 @@ export function useChatUnread(channel: string, chatOpen: boolean): number {
       return;
     }
     let alive = true;
+    const ids = key ? key.split("|") : [];
     const check = async () => {
-      if (document.hidden) return;
+      if (document.hidden || !ids.length) return;
       try {
         const seen = readStore<string | null>(SEEN_KEY, null);
-        const msgs = await getChat(channel);
-        if (alive) setUnread(msgs.filter((m) => !m.auto && (!seen || m.at > seen)).length);
+        const lists = await Promise.all(ids.map((c) => getChat(c).catch(() => [] as ChatMessage[])));
+        const count = lists.flat().filter((m) => !m.auto && (!seen || m.at > seen)).length;
+        if (alive) setUnread(count);
       } catch {
         // the chat button just shows no count
       }
@@ -60,7 +64,7 @@ export function useChatUnread(channel: string, chatOpen: boolean): number {
       clearInterval(timer);
       writeStore(SEEN_KEY, new Date().toISOString());
     };
-  }, [channel, chatOpen]);
+  }, [key, chatOpen]);
   return unread;
 }
 
@@ -80,6 +84,8 @@ export function ChatPanel({ channels, bn, onClose, embedded }: Props) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const current = useRef(channel);
+  current.current = channel;
 
   useEffect(() => {
     if (!channels.some((c) => c.id === channel) && channels[0]) setChannel(channels[0].id);
@@ -88,6 +94,8 @@ export function ChatPanel({ channels, bn, onClose, embedded }: Props) {
   const load = useCallback(async (ch: string) => {
     try {
       const msgs = await getChat(ch);
+      // A reply for a channel the user has since left must not show under the new one.
+      if (ch !== current.current) return;
       setMessages(msgs);
       setProblem(null);
     } catch (error) {

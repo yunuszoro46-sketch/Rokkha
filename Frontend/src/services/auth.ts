@@ -34,7 +34,7 @@ export interface AccountUser {
   location_updated_at: string | null;
   created_at: string;
   /** "suspended" accounts cannot log in (set by an admin). Older backends do not send it. */
-  status?: "active" | "suspended";
+  status?: "active" | "suspended" | "pending";
   last_login_at?: string | null;
 }
 
