@@ -13,6 +13,7 @@ import { QuickEntry } from "../QuickEntry";
 import { MemberMissions } from "./MemberMissions";
 import { OpsStateProvider } from "./useOpsState";
 import { CommandCentre } from "./CommandCentre";
+import { PublicLiveMap } from "./PublicLiveMap";
 
 interface Props {
   user: AccountUser | null;
@@ -35,21 +36,33 @@ export function RescueConsole({ user, lang, onEntered, onOpenLogin }: Props) {
   const shown = view === "command" && !moderator ? "missions" : view;
 
   if (!allowed) {
+    // Public live view (spec 6.3): anyone sees where help is going. Team and
+    // moderator entry is one click away below the map.
     return (
-      <div className="mx-auto max-w-md space-y-4 py-6">
-        <div className="text-center">
-          <h2 className="text-xl font-extrabold text-rk-forest">{tr("Rescue teams only", "শুধু উদ্ধারকারী দলের জন্য")}</h2>
-          <p className="mt-1 text-sm text-rk-muted">
-            {user
-              ? tr("This account is not a rescuer. Enter as the demo rescue team to see the mission map.", "এই অ্যাকাউন্টটি উদ্ধারকারীর নয়। মিশন মানচিত্র দেখতে ডেমো উদ্ধারকারী দল হিসেবে প্রবেশ করুন।")
-              : tr("One click, no password.", "এক ক্লিক, পাসওয়ার্ড লাগবে না।")}
+      <OpsStateProvider mode="public">
+        <div className="space-y-3">
+          <p className="text-sm text-rk-muted">
+            {tr("Where rescue teams are and which areas still need help, live.", "উদ্ধারকারী দল কোথায় আছে আর কোন এলাকায় এখনো সাহায্য দরকার, লাইভ।")}
           </p>
+          <PublicLiveMap bn={bn} />
+          <details className="rounded-2xl border border-rk-line bg-white p-4">
+            <summary className="cursor-pointer text-sm font-bold text-rk-forest">
+              {tr("I'm a rescue team or moderator", "আমি উদ্ধারকারী দল বা মডারেটর")}
+            </summary>
+            <div className="mx-auto mt-3 max-w-md space-y-3">
+              {user && (
+                <p className="text-sm text-rk-muted">
+                  {tr("This account is not a rescuer. Enter as a demo team or moderator, or sign in with a rescue account.", "এই অ্যাকাউন্টটি উদ্ধারকারীর নয়। ডেমো দল বা মডারেটর হিসেবে প্রবেশ করুন, অথবা উদ্ধারকারী অ্যাকাউন্টে লগ ইন করুন।")}
+                </p>
+              )}
+              <QuickEntry lang={lang} roles={["rescuer", "admin"]} onEntered={(u) => u && onEntered(u)} />
+              <button type="button" onClick={onOpenLogin} className="block w-full text-center text-sm font-semibold text-rk-muted underline underline-offset-4 hover:text-rk-forest">
+                {tr("Sign in with your own account", "নিজের অ্যাকাউন্ট দিয়ে লগ ইন করুন")}
+              </button>
+            </div>
+          </details>
         </div>
-        <QuickEntry lang={lang} roles={["rescuer"]} onEntered={(u) => u && onEntered(u)} />
-        <button type="button" onClick={onOpenLogin} className="block w-full text-center text-sm font-semibold text-rk-muted underline underline-offset-4 hover:text-rk-forest">
-          {tr("Sign in with your own account", "নিজের অ্যাকাউন্ট দিয়ে লগ ইন করুন")}
-        </button>
-      </div>
+      </OpsStateProvider>
     );
   }
 

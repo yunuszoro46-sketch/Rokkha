@@ -74,7 +74,7 @@ function sectionsFor(): NavSection[] {
       ],
     },
     { id: "intelligence", label: { en: "AI performance", bn: "এআই পূর্বাভাসের নির্ভুলতা" }, action: { kind: "view", view: "intelligence" } },
-    { id: "rescuers", label: { en: "For rescuers", bn: "উদ্ধারকর্মীদের জন্য" }, action: { kind: "view", view: "login" } },
+    { id: "rescuers", label: { en: "Live missions", bn: "চলমান উদ্ধার অভিযান" }, action: { kind: "view", view: "rescue" } },
   ];
 }
 
@@ -197,7 +197,7 @@ const DesktopSection: React.FC<{
 const ROLE_WORDS: Record<AccountUser["role"], Words> = {
   user: { en: "User", bn: "সাধারণ ব্যবহারকারী" },
   rescuer: { en: "Rescuer", bn: "উদ্ধারকারী" },
-  admin: { en: "Admin", bn: "অ্যাডমিন" },
+  admin: { en: "Moderator", bn: "মডারেটর" },
 };
 
 export function initialsOf(name: string): string {
@@ -214,8 +214,8 @@ function accountItems(user: AccountUser): Array<{ label: Words; icon: React.Elem
     { label: { en: "My place and flood report", bn: "আমার স্থান ও বন্যা প্রতিবেদন" }, icon: FileText, action: { kind: "anchor", view: "alerts", id: "my-report" } },
     { label: { en: "My help requests", bn: "আমার সাহায্যের অনুরোধ" }, icon: ListChecks, action: { kind: "track" } },
   ];
-  if (user.role === "rescuer" || user.role === "admin") items.push({ label: { en: "Rescue board", bn: "উদ্ধার বোর্ড" }, icon: Siren, action: { kind: "view", view: "rescue" } });
-  if (user.role === "admin") items.push({ label: { en: "Admin Control Centre", bn: "অ্যাডমিন কন্ট্রোল সেন্টার" }, icon: ShieldCheck, action: { kind: "view", view: "admin" } });
+  if (user.role === "admin") items.push({ label: { en: "Command centre", bn: "কমান্ড সেন্টার" }, icon: ShieldCheck, action: { kind: "view", view: "rescue" } });
+  else if (user.role === "rescuer") items.push({ label: { en: "Rescue board", bn: "উদ্ধার বোর্ড" }, icon: Siren, action: { kind: "view", view: "rescue" } });
   return items;
 }
 

@@ -103,19 +103,7 @@ import {
 } from "@/services/location";
 
 // Dynamically import Leaflet map for interactive exploration
-// Admin Control Centre: staff-only code, loaded only on /admin pages.
-const AdminConsole = dynamic(
-  () =>
-    import("@/components/admin/AdminConsole").then((mod) => mod.AdminConsole),
-  {
-    ssr: false,
-    loading: () => (
-      <div className="py-16 text-center text-sm text-rk-muted" role="status">
-        Loading the control centre…
-      </div>
-    ),
-  },
-);
+
 
 // Rokkha Intelligence page (charts and long text): loaded only on /intelligence.
 const IntelligencePage = dynamic(
@@ -445,9 +433,9 @@ const PAGE_METADATA: Record<
     },
     rescue: {
       eyebrow: "RESCUE COORDINATION",
-      title: "Rescue mission control",
+      title: "Live rescue missions",
       subtitle:
-        "Requests sent with the SOS button, longest-waiting first. For rescuer and admin accounts only.",
+        "Where rescue teams are going and which areas still need help. Teams and moderators coordinate here.",
     },
     contacts: {
       eyebrow: "CONTACTS",
@@ -459,12 +447,6 @@ const PAGE_METADATA: Record<
       title: "The data, model and limits behind Rokkha",
       subtitle:
         "How satellite, rain, river and geographic data become district flood forecasts.",
-    },
-    admin: {
-      eyebrow: "ADMINISTRATION",
-      title: "Teams, accounts and places",
-      subtitle:
-        "Give accounts the rescuer or admin role, and add or remove registered places. For admin accounts only.",
     },
   },
   bn: {
@@ -500,9 +482,9 @@ const PAGE_METADATA: Record<
     },
     rescue: {
       eyebrow: "উদ্ধার সমন্বয়",
-      title: "উদ্ধার মিশন নিয়ন্ত্রণ",
+      title: "চলমান উদ্ধার অভিযান",
       subtitle:
-        "জরুরি সাহায্য বোতাম দিয়ে পাঠানো অনুরোধ; যিনি সবচেয়ে বেশি অপেক্ষা করছেন তিনি আগে। শুধু উদ্ধারকারী ও অ্যাডমিন অ্যাকাউন্টের জন্য।",
+        "উদ্ধারকারী দল কোথায় যাচ্ছে আর কোন এলাকায় এখনো সাহায্য দরকার। দল ও মডারেটর এখানে সমন্বয় করেন।",
     },
     contacts: {
       eyebrow: "যোগাযোগ",
@@ -514,12 +496,6 @@ const PAGE_METADATA: Record<
       title: "রক্ষার পেছনের তথ্য, মডেল ও সীমাবদ্ধতা",
       subtitle:
         "স্যাটেলাইট, বৃষ্টি, নদী ও ভৌগোলিক তথ্য থেকে জেলাভিত্তিক পূর্বাভাস।",
-    },
-    admin: {
-      eyebrow: "প্রশাসন",
-      title: "দল, অ্যাকাউন্ট ও স্থান",
-      subtitle:
-        "অ্যাকাউন্টকে উদ্ধারকারী বা অ্যাডমিনের ভূমিকা দিন, এবং নিবন্ধিত স্থান যোগ করুন বা মুছুন। শুধু অ্যাডমিন অ্যাকাউন্টের জন্য।",
     },
   },
 };
@@ -573,11 +549,8 @@ function LoadingScreen({ lang = "en" }: { lang?: Language }) {
 
 export function CitizenPortalApp({
   initialView = "overview",
-  adminSection,
 }: {
   initialView?: CitizenView;
-  /** Admin Control Centre section from the URL (/admin/<section>). */
-  adminSection?: string;
 }) {
   const [activeView, setActiveView] = useState<CitizenView>(initialView);
   // No artificial splash: on a help platform nothing may delay the "Request help" button.
@@ -1016,7 +989,6 @@ export function CitizenPortalApp({
         path === "hydro" ||
         path === "shelters" ||
         path === "rescue" ||
-        path === "admin" ||
         path === "contacts" ||
         path === "intelligence" ||
         path === "login"
@@ -1295,20 +1267,6 @@ export function CitizenPortalApp({
                       />
                     )}
 
-                    {/* Admins: roles and registered places */}
-                    {activeView === "admin" && (
-                      <AdminConsole
-                        user={accountUser}
-                        lang={lang}
-                        initialSection={adminSection}
-                        onOpenLogin={() => navigateToPage("login")}
-                        placesProps={{
-                          districtPcode: selectedPcode,
-                          districtName: selectedName,
-                          pickedPoint: inspectedPoint,
-                        }}
-                      />
-                    )}
                   </section>
                 )}
             </div>
@@ -1815,8 +1773,8 @@ export function CitizenPortalApp({
           onLoginSuccess={(user) => {
             if (user) setAccountUser(user);
             setIsLoginOpen(false);
-            // Rescue teams land on their mission map, admins on the admin console, everyone else on the flood map.
-            navigateToPage(user?.role === "admin" ? "admin" : user?.role === "rescuer" ? "rescue" : "map");
+            // Moderators and rescue teams land on the rescue page, everyone else on the flood map.
+            navigateToPage(user?.role === "admin" || user?.role === "rescuer" ? "rescue" : "map");
           }}
           lang={lang}
           onToggleLanguage={toggleLanguage}

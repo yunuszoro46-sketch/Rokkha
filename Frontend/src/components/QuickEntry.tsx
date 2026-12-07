@@ -2,7 +2,7 @@
 
 // One-click entry: big buttons that sign in as a ready-made demo account
 // (POST /auth/demo), so nobody has to type an email and password to show or
-// test the rescue and admin portals.
+// test the rescue portal as a team or as the moderator.
 
 import React, { useEffect, useState } from "react";
 import { ArrowRight, LifeBuoy, Loader2, ShieldCheck, UserRound } from "lucide-react";
@@ -30,10 +30,10 @@ const TEXT: Record<EntryRole, { en: string; bn: string; subEn: string; subBn: st
     Icon: LifeBuoy,
   },
   admin: {
-    en: "Administrator",
-    bn: "অ্যাডমিন",
-    subEn: "Teams, accounts, registered places and system health",
-    subBn: "দল, অ্যাকাউন্ট, নিবন্ধিত স্থান ও সিস্টেমের অবস্থা",
+    en: "Moderator",
+    bn: "মডারেটর",
+    subEn: "Command centre: teams, needs and chat on one map",
+    subBn: "কমান্ড সেন্টার: এক মানচিত্রে দল, প্রয়োজন ও চ্যাট",
     color: "#173D32",
     Icon: ShieldCheck,
   },

@@ -121,3 +121,28 @@ test("a team member sees the shared live map, their team card and a chat button"
   await page.getByRole("tab", { name: "Live SOS board" }).click();
   await expect(page.getByRole("tab", { name: "Live SOS board" })).toHaveAttribute("aria-selected", "true");
 });
+
+test("anyone sees the public live map without personal details, and /admin is gone", async ({ page }) => {
+  const bodies: string[] = [];
+  page.on("response", async (r) => {
+    if (r.url().includes("/ops/public") && r.status() === 200) bodies.push(await r.text());
+  });
+  await page.addInitScript(() => {
+    try {
+      localStorage.removeItem("rokkha_token");
+      localStorage.setItem("rokkha_lang", "en");
+    } catch {}
+  });
+  await page.goto("/rescue");
+  await expect(page.getByRole("region", { name: "Live numbers" })).toContainText("teams active", { timeout: 60_000 });
+  await expect(page.locator(".rk-cm-team").first()).toBeVisible({ timeout: 60_000 });
+  await expect(page.locator(".rk-cm-person")).toHaveCount(0);
+  expect(bodies.length).toBeGreaterThan(0);
+  for (const b of bodies) {
+    const j = JSON.parse(b);
+    expect(j.people).toBeUndefined();
+    expect(b).not.toMatch(/"phone"|"email"|"note"/);
+  }
+  const admin = await page.goto("/admin");
+  expect(admin?.status()).toBe(404);
+});
