@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -31,3 +32,22 @@ class ApproveRequest(BaseModel):
             raise ValueError("Send exactly one of team_id or new_team.")
 
         return self
+
+
+# Bangladesh and its waters, as used by the rest of the product.
+MIN_LNG, MIN_LAT, MAX_LNG, MAX_LAT = 87.4, 20.3, 93.3, 26.9
+
+Capability = Literal["boat", "medical", "food_water", "evacuation"]
+
+
+class Point(BaseModel):
+
+    lng: float = Field(ge=MIN_LNG, le=MAX_LNG)
+    lat: float = Field(ge=MIN_LAT, le=MAX_LAT)
+
+
+class TeamPatch(BaseModel):
+
+    color: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
+    capabilities: list[Capability] | None = None
+    base: Point | None = None

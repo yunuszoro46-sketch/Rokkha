@@ -4,7 +4,9 @@ from app.modules.accounts import repository as accounts_repository
 from app.modules.accounts.schemas import UserResponse
 from app.modules.admin import audit
 from app.modules.operations import access, repository
-from app.modules.operations.schemas import ApproveRequest, PendingAccountsResponse
+from app.modules.operations import teams
+from app.modules.operations.schemas import ApproveRequest, PendingAccountsResponse, TeamPatch
+from app.modules.rescue import repository as rescue_repository
 from app.modules.rescue import service as rescue_service
 
 
@@ -68,3 +70,25 @@ async def reject(account_id: str, moderator: dict = Depends(access.real_moderato
     await audit.record(moderator, "volunteer_rejected", "user", account_id, after["name"])
 
     return after
+
+
+# ==========================================
+# TEAMS
+# ==========================================
+
+@router.patch("/teams/{team_id}")
+async def patch_team(team_id: str, data: TeamPatch, user: dict = Depends(access.moderator)):
+
+    team = await repository.find_team(team_id)
+
+    if team is None:
+        raise HTTPException(status_code=404, detail="Team not found")
+
+    # The demo moderator may only touch the demo world's teams.
+    if access.is_demo(user) and not team.get("demo"):
+        raise HTTPException(status_code=403, detail="The demo moderator can only change demo teams.")
+
+    fields = data.model_dump(exclude_none=True)
+    updated = await repository.update_team(team_id, fields)
+
+    return teams.view(updated, rescue_repository.now())
