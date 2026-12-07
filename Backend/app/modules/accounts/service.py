@@ -197,6 +197,53 @@ async def login(email: str, password: str) -> dict:
     return await _open_session(user)
 
 
+# ==========================================
+# DEMO ENTRY (one click, no password)
+# ==========================================
+
+# One fixed account per role. Their stored "password hash" is not a valid
+# hash, so nobody can log in to them with a password: only through demo_login,
+# which the server can switch off (DEMO_LOGIN_ENABLED).
+DEMO_ACCOUNTS = {
+    "rescuer": ("Demo rescue team member", "demo-rescuer@demo.rokkha.app"),
+    "admin": ("Demo administrator", "demo-admin@demo.rokkha.app"),
+    "user": ("Demo citizen", "demo-citizen@demo.rokkha.app"),
+}
+DEMO_TEAM = ("Rokkha Demo Rescue Team", "Rokkha (demo)")
+_NO_PASSWORD = "demo$no-password-login"
+
+
+async def _demo_team_id() -> str:
+
+    from app.modules.rescue import repository as rescue_repository
+
+    name, organization = DEMO_TEAM
+    team = await rescue_repository.insert_team(name, organization)
+    if team is None:  # already there
+        team = next(t for t in await rescue_repository.list_teams() if t["name"] == name and t["organization"] == organization)
+
+    return team["id"]
+
+
+async def demo_login(role: str) -> dict:
+
+    name, email = DEMO_ACCOUNTS[role]
+
+    found = await repository.find_password_hash(email)
+    if found is None:
+        await repository.create_user(name, email, _NO_PASSWORD, role)
+        found = await repository.find_password_hash(email)
+
+    # Put the account back the way the demo needs it, whatever someone changed
+    # with it last time (role, suspension, team).
+    changes = {"role": role, "status": "active", "last_login_at": repository.now()}
+    changes["team_id"] = await _demo_team_id() if role == "rescuer" else None
+
+    user = await repository.update_user(found[0], changes)
+
+    return await _open_session(user)
+
+
 async def user_for_token(token: str) -> dict | None:
 
     session = await repository.find_session(_token_hash(token))

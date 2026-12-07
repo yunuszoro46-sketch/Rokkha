@@ -159,6 +159,13 @@ export async function logIn(email: string, password: string): Promise<AccountUse
   return session.user;
 }
 
+/** One-click entry as a ready-made demo account (no password). 404 when the server switched it off. */
+export async function demoLogin(role: "rescuer" | "admin" | "user"): Promise<AccountUser> {
+  const session = await call<Session>("/auth/demo", { method: "POST", body: JSON.stringify({ role }) }, false);
+  setToken(session.token);
+  return session.user;
+}
+
 export async function logOut(): Promise<void> {
   try {
     if (getToken()) await call<void>("/auth/logout", { method: "POST" });

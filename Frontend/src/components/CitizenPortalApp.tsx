@@ -89,7 +89,6 @@ import {
 import { AssetNearResult } from "@/types/api";
 import { MyLocationReport } from "@/components/MyLocationReport";
 import { SosCenter } from "@/components/SosCenter";
-import { RescuePanel } from "@/components/RescuePanel";
 import {
   AccountUser,
   SESSION_ENDED,
@@ -135,6 +134,12 @@ const IntelligencePage = dynamic(
       </div>
     ),
   },
+);
+
+// MapLibre needs the browser: load the rescue portal on the client only.
+const RescueConsole = dynamic(
+  () => import("@/components/rescue/RescueConsole").then((mod) => mod.RescueConsole),
+  { ssr: false, loading: () => <div className="h-[60vh] rounded-2xl border border-rk-line bg-white animate-pulse" /> },
 );
 
 // Bangladesh flood-intelligence map (MapLibre, docs/MAPPING_ARCHITECTURE.md). Loaded only on /map.
@@ -440,7 +445,7 @@ const PAGE_METADATA: Record<
     },
     rescue: {
       eyebrow: "RESCUE COORDINATION",
-      title: "Rescue board",
+      title: "Rescue mission control",
       subtitle:
         "Requests sent with the SOS button, longest-waiting first. For rescuer and admin accounts only.",
     },
@@ -495,7 +500,7 @@ const PAGE_METADATA: Record<
     },
     rescue: {
       eyebrow: "উদ্ধার সমন্বয়",
-      title: "উদ্ধার বোর্ড",
+      title: "উদ্ধার মিশন নিয়ন্ত্রণ",
       subtitle:
         "জরুরি সাহায্য বোতাম দিয়ে পাঠানো অনুরোধ; যিনি সবচেয়ে বেশি অপেক্ষা করছেন তিনি আগে। শুধু উদ্ধারকারী ও অ্যাডমিন অ্যাকাউন্টের জন্য।",
     },
@@ -1282,9 +1287,10 @@ export function CitizenPortalApp({
 
                     {/* Rescuers: requests for help */}
                     {activeView === "rescue" && (
-                      <RescuePanel
+                      <RescueConsole
                         user={accountUser}
                         lang={lang}
+                        onEntered={(user) => setAccountUser(user)}
                         onOpenLogin={() => navigateToPage("login")}
                       />
                     )}
@@ -1809,12 +1815,8 @@ export function CitizenPortalApp({
           onLoginSuccess={(user) => {
             if (user) setAccountUser(user);
             setIsLoginOpen(false);
-            // Rescue teams and admins land on their board; everyone else on the forecast for their area.
-            navigateToPage(
-              user && (user.role === "rescuer" || user.role === "admin")
-                ? "rescue"
-                : "map",
-            );
+            // Rescue teams land on their mission map, admins on the admin console, everyone else on the flood map.
+            navigateToPage(user?.role === "admin" ? "admin" : user?.role === "rescuer" ? "rescue" : "map");
           }}
           lang={lang}
           onToggleLanguage={toggleLanguage}

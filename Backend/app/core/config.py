@@ -38,6 +38,11 @@ class Settings(BaseSettings):
     # stranger from deleting assets or using up the Open-Meteo call budget.
     PUBLIC_READ_ONLY: bool = False
 
+    # One-click demo entry (POST /api/v1/auth/demo): ready-made demo accounts
+    # for judges and the team, no password. Real accounts are unaffected.
+    # Set to false to switch the demo buttons off.
+    DEMO_LOGIN_ENABLED: bool = True
+
     model_config = SettingsConfigDict(
         env_file=".env",
         extra="ignore"

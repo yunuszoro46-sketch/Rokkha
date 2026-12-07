@@ -310,6 +310,7 @@ What the hosted copy is set to do (all in `render.yaml`):
 | Setting | Value | Why |
 | --- | --- | --- |
 | `PUBLIC_READ_ONLY` | `true` | Anyone on the internet can reach this server. In this mode ingestion runs, new predictions, weather records and saved locations are refused with **403**, and changing assets needs an admin login. Reading, the point checks, user accounts and rescue requests work normally |
+| `DEMO_LOGIN_ENABLED` | `true` (default) | The one-click demo buttons for judges and the team. Set to `false` to switch them off; real accounts keep working |
 | `CORS_ORIGINS` | the Vercel address and localhost | Only these websites may call the API from a browser. Add the address here if the frontend moves |
 | Start command | `uvicorn app.main:app --host 0.0.0.0 --port $PORT` | One process, no `--reload` |
 | Region | Singapore | Closest to Bangladesh |
@@ -432,6 +433,7 @@ confident (section 13).
 | --- | --- | --- |
 | POST | `/auth/register` | Create an account from `{"name", "email", "password"}` (password at least 8 characters). Returns a login token |
 | POST | `/auth/login` | Log in with `{"email", "password"}`. Returns a login token valid for 30 days |
+| POST | `/auth/demo` | One-click demo entry: `{"role": "rescuer"}` (or `"admin"`, `"user"`) returns a login for a ready-made demo account, no password. The demo rescuer is in "Rokkha Demo Rescue Team". Nobody can log in to the demo accounts with a password. Switch off with `DEMO_LOGIN_ENABLED=false` |
 | POST | `/auth/logout` | End this login |
 | GET | `/auth/me` | The logged-in user |
 | DELETE | `/auth/me` | Delete the account, its saved location and all its logins |
@@ -930,7 +932,7 @@ secret**, name `MONGODB_URI`, value the Atlas connection string. It can also be 
 **Actions** tab. Rehearsed on 13 November 2026 in a clean copy of the repository: 2 minutes 19 seconds, and the
 56 predictions were identical to the ones made on the developer's machine.
 
-New satellite passes are files, not database rows, so the job commits them to `main`
+New satellite passes are files, not database rows, so the job commits them to `production` (the default branch since 7 December 2026; before that `main`)
 (`data/labels/.cache/` month files and `district_flood_observations.json`, as the user
 `rokkha-daily-update`). Render redeploys from that commit, which keeps the satellite timeline and the
 "observed" map of the hosted backend up to date. **Run `git pull` before you start work**: there is usually
@@ -967,7 +969,7 @@ else, including chats):
    - URL `https://api.github.com/repos/yunuszoro46-sketch/Rokkha/actions/workflows/daily-update.yml/dispatches`
    - Schedule: every day at **09:30**, time zone **Asia/Dhaka** (= 03:30 UTC).
    - **Advanced**: request method **POST**; headers `Authorization: Bearer <the token>`,
-     `Accept: application/vnd.github+json`, `X-GitHub-Api-Version: 2022-11-28`; request body `{"ref":"main"}`.
+     `Accept: application/vnd.github+json`, `X-GitHub-Api-Version: 2022-11-28`; request body `{"ref":"production"}` (was `{"ref":"main"}` until 7 December 2026).
    - Save, then press **Test run**: GitHub answers `204 No Content`, and a run started by `workflow_dispatch`
      appears in the **Actions** tab within a minute.
 3. If the token expires the timer's runs fail (401) and the GitHub backups take over, late again. Make a new

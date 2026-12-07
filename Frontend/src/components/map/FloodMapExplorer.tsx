@@ -1123,7 +1123,7 @@ export const FloodMapExplorer: React.FC<Props> = ({ lang, targetDate, onChangeTa
         map.addLayer({ id: "sel-district", type: "line", source: "districts", filter: ["==", ["get", "pcode"], ""], paint: { "line-color": "#173D32", "line-width": 3.2 } });
         map.addLayer({ id: "sel-district-fine", type: "line", source: "upazilas", filter: ["==", ["get", "outline"], true], paint: { "line-color": "#173D32", "line-width": 3.4 } });
         map.addLayer({ id: "sel-upazila", type: "line", source: "upazilas", filter: ["==", ["get", "pcode"], ""], paint: { "line-color": "#247A5B", "line-width": 3, "line-opacity": 0.95 } });
-        map.addLayer({ id: "mask-fill", type: "fill", source: "mask", paint: { "fill-color": "#F4F0E6", "fill-opacity": 0.9 } });
+        map.addLayer({ id: "mask-fill", type: "fill", source: "mask", paint: { "fill-color": "#F4F0E6", "fill-opacity": 1 } }); // Bangladesh only: nothing of the neighbours shows
         map.addLayer({ id: "mask-line", type: "line", source: "mask", paint: { "line-color": "#173D32", "line-width": 2, "line-opacity": 0.85 } });
         // River-flow stations: a ring with a centre dot (never mistaken for an area), status colour inside.
         map.addSource("stations", { type: "geojson", data: EMPTY_FC, promoteId: "id" });

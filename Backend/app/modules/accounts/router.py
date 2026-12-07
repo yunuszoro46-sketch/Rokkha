@@ -7,6 +7,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from app.core.config import settings
 from app.modules.accounts import service
 from app.modules.accounts.schemas import (
+    DemoLoginRequest,
     LocationReportResponse,
     LocationRequest,
     LoginRequest,
@@ -147,6 +148,21 @@ async def login(data: LoginRequest):
     except service.AccountSuspended:
         # Only reached with the correct password, so it reveals nothing to someone guessing.
         raise HTTPException(status_code=403, detail="This account is suspended. Contact a Rokkha administrator.")
+
+
+@router.post(
+    "/demo",
+    response_model=SessionResponse
+)
+async def demo_login(data: DemoLoginRequest):
+
+    # One-click entry for demos and judging: a session for a ready-made demo
+    # account of the chosen role (the rescuer one is in a demo team). No
+    # password. Switched off with DEMO_LOGIN_ENABLED=false.
+    if not settings.DEMO_LOGIN_ENABLED:
+        raise HTTPException(status_code=404, detail="Demo entry is switched off on this server.")
+
+    return await service.demo_login(data.role)
 
 
 @router.post(
