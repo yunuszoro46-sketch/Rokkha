@@ -16,6 +16,9 @@ def haversine_m(a: tuple[float, float], b: tuple[float, float]) -> float:
 def position_along(route: list[list[float]], fraction: float) -> tuple[float, float]:
 
     # The point a given share (0-1) of the route's length from its start.
+    if not route:
+        raise ValueError("A route needs at least one point.")
+
     if len(route) == 1:
         return (route[0][0], route[0][1])
 

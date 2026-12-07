@@ -95,3 +95,12 @@ def test_demo_moderator_only_changes_demo_teams_and_citizens_nothing(client):
     assert client.patch(f"{OPS}/teams/{demo_team['id']}", json={"capabilities": ["boat"]}, headers=headers).status_code == 200
     citizen = account(client, "c@example.org")
     assert client.patch(f"{OPS}/teams/{real['id']}", json={}, headers=citizen).status_code == 403
+
+
+def test_empty_route_does_not_crash_and_falls_back_to_base():
+    team = moving_team(route=[])
+    team["order"]["route"] = []
+    v = view(team, T0 + timedelta(seconds=10))
+    assert v["position"] == BASE
+    with pytest.raises(ValueError):
+        geo.position_along([], 0.5)

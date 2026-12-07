@@ -24,7 +24,7 @@ def view(team: dict, now: datetime) -> dict:
     result["progress"] = None
     result["eta_at"] = None
 
-    if order and result["status"] in ("en_route", "returning"):
+    if order and order.get("route") and result["status"] in ("en_route", "returning"):
         started = _aware(order["started_at"])
         eta_s = order.get("eta_s") or 0
         elapsed = (_aware(now) - started).total_seconds()
@@ -43,7 +43,7 @@ def view(team: dict, now: datetime) -> dict:
         else:
             result["position"] = _point(geo.position_along(route, fraction))
 
-    elif result["position"] is None:
+    elif result["position"] is None:  # idle, or a stored order without a usable route
         # Idle teams sit at their base; with no base they are listed but not drawn.
         result["position"] = result["base"]
 

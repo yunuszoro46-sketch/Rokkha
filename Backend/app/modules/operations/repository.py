@@ -19,7 +19,11 @@ async def find_team(team_id: str) -> dict | None:
     if document is None:
         return None
 
-    return {**_team_to_api(document), **{k: v for k, v in document.items() if k in TEAM_DEFAULTS and k != "demo"}}
+    return {
+        **_team_to_api(document),
+        **{k: v for k, v in document.items() if k in TEAM_DEFAULTS and k != "demo"},
+        "demo": bool(document.get("demo", False)),
+    }
 
 
 async def update_team(team_id: str, fields: dict) -> dict | None:
