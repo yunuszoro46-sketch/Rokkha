@@ -104,7 +104,16 @@ function readDetail(body: any, fallback: string): string {
 export const SESSION_ENDED = "rokkha:session-ended";
 
 /** One call to the backend, with the login token when there is one. Throws AuthError. */
-export async function call<T>(path: string, init: RequestInit = {}, withToken = true): Promise<T> {
+export function call<T>(path: string, init: RequestInit = {}, withToken = true): Promise<T> {
+  return send<T>(path, init, withToken, false) as Promise<T>;
+}
+
+/** Like `call`, for polling with a version: a 304 (nothing changed) gives "unchanged" instead of a body. */
+export function callAllowNotModified<T>(path: string, init: RequestInit = {}, withToken = true): Promise<T | "unchanged"> {
+  return send<T>(path, init, withToken, true);
+}
+
+async function send<T>(path: string, init: RequestInit, withToken: boolean, allowNotModified: boolean): Promise<T | "unchanged"> {
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   const token = getToken();
   if (withToken && token) headers.Authorization = `Bearer ${token}`;
@@ -117,6 +126,7 @@ export async function call<T>(path: string, init: RequestInit = {}, withToken = 
   }
 
   if (res.status === 204) return undefined as T;
+  if (allowNotModified && res.status === 304) return "unchanged";
 
   let body: any = null;
   try {
