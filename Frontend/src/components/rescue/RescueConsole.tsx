@@ -4,14 +4,15 @@
 // the real requests citizens sent. Without a rescuer login it offers the
 // one-click demo entry instead of a password form.
 
-import React, { useState } from "react";
-import { ListChecks, Map as MapIcon } from "lucide-react";
+import React, { useEffect, useRef, useState } from "react";
+import { LayoutDashboard, ListChecks, Map as MapIcon } from "lucide-react";
 import { AccountUser } from "@/services/auth";
 import { Language } from "@/lib/translations";
 import { RescuePanel } from "../RescuePanel";
 import { QuickEntry } from "../QuickEntry";
 import { RescueMissions } from "./RescueMissions";
 import { OpsStateProvider } from "./useOpsState";
+import { CommandMap, type CommandMapHandle, type Selection } from "./CommandMap";
 
 interface Props {
   user: AccountUser | null;
@@ -23,7 +24,13 @@ interface Props {
 export function RescueConsole({ user, lang, onEntered, onOpenLogin }: Props) {
   const bn = lang === "bn";
   const tr = (en: string, bnText: string) => (bn ? bnText : en);
-  const [view, setView] = useState<"missions" | "board">("missions");
+  const moderator = user?.role === "admin";
+  const [view, setView] = useState<"command" | "missions" | "board">(moderator ? "command" : "missions");
+  const [selected, setSelected] = useState<Selection | null>(null);
+  const mapRef = useRef<CommandMapHandle>(null);
+  useEffect(() => {
+    if (moderator) setView("command");
+  }, [moderator]);
   const allowed = user?.role === "rescuer" || user?.role === "admin";
 
   if (!allowed) {
@@ -46,6 +53,8 @@ export function RescueConsole({ user, lang, onEntered, onOpenLogin }: Props) {
   }
 
   const tabs = [
+    // Temporary home for the command map; Task 12 builds the Command centre around it.
+    ...(moderator ? [{ id: "command" as const, label: tr("Command centre", "কমান্ড সেন্টার"), Icon: LayoutDashboard }] : []),
     { id: "missions" as const, label: tr("Mission map", "মিশন মানচিত্র"), Icon: MapIcon },
     { id: "board" as const, label: tr("Live SOS board", "লাইভ SOS বোর্ড"), Icon: ListChecks },
   ];
@@ -69,12 +78,27 @@ export function RescueConsole({ user, lang, onEntered, onOpenLogin }: Props) {
           ))}
         </div>
         <span className="text-xs text-rk-muted">
-          {view === "missions"
+          {view === "command"
+            ? tr("Live picture of every team and request", "সব দল ও অনুরোধের লাইভ চিত্র")
+            : view === "missions"
             ? tr("Demo requests, real road routes", "ডেমো অনুরোধ, আসল সড়ক পথ")
             : tr("Real requests sent with the SOS button", "SOS বোতামে পাঠানো আসল অনুরোধ")}
         </span>
       </div>
-      {view === "missions" ? (
+      {view === "command" ? (
+        <div className="h-[72vh] min-h-[420px] overflow-hidden rounded-2xl border border-rk-line shadow-sm">
+          <CommandMap
+            ref={mapRef}
+            mode="moderator"
+            selected={selected}
+            onSelect={(s) => {
+              setSelected(s);
+              mapRef.current?.flyTo(s);
+            }}
+            bn={bn}
+          />
+        </div>
+      ) : view === "missions" ? (
         <RescueMissions lang={lang} teamName={user?.team ? `${user.team.name}` : null} />
       ) : (
         <RescuePanel user={user} lang={lang} onOpenLogin={onOpenLogin} />
