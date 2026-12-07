@@ -64,3 +64,45 @@ def area_of(lng: float, lat: float):
     area = _area_at(round(lng, 3), round(lat, 3))
 
     return dict(area) if area else None
+
+
+def _plain(name: str) -> str:
+
+    return "".join(name.split()).lower()
+
+
+@lru_cache(maxsize=1)
+def _centres():
+
+    # A point inside every district and upazila (representative_point: inside even for odd shapes).
+    from app.modules.geospatial.service import _district_shapes, _upazila_shapes
+
+    def point(shape):
+        p = shape.representative_point()
+        return (p.x, p.y)
+
+    districts = {feature.properties["pcode"]: point(shape) for shape, feature in _district_shapes()}
+    upazilas = {(props["parent_pcode"], _plain(props["name"])): point(shape) for shape, props in _upazila_shapes()}
+
+    return districts, upazilas
+
+
+def approximate_point(district_pcode: str | None, upazila_text: str | None):
+
+    # Where to draw a request without GPS: its upazila (name typed by the sender, matched inside
+    # the district, ignoring case and spaces), else the district. (lng, lat, "upazila"|"district") or None.
+    if not district_pcode:
+        return None
+
+    districts, upazilas = _centres()
+    pcode = district_pcode.strip().upper()
+
+    if upazila_text and (pcode, _plain(upazila_text)) in upazilas:
+        lng, lat = upazilas[(pcode, _plain(upazila_text))]
+        return (lng, lat, "upazila")
+
+    if pcode in districts:
+        lng, lat = districts[pcode]
+        return (lng, lat, "district")
+
+    return None

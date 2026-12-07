@@ -119,3 +119,42 @@ class TeamStatusUpdate(BaseModel):
     location: Point | None = None
     # Required when "done" finishes a real SOS (same as the board's "completed").
     outcome: SosOutcome | None = None
+
+
+# ==========================================
+# PUBLIC LIVE VIEW (no personal data: the model is the allow-list)
+# ==========================================
+
+class PublicTeam(BaseModel):
+
+    id: str
+    name: str
+    color: str | None
+    status: str
+    position: Point | None
+    demo: bool
+
+
+class PublicArea(BaseModel):
+
+    pcode: str
+    name: str
+    state: str
+    waiting: int
+    by_need: dict[str, int]
+    demo: bool
+
+
+class PublicCounts(BaseModel):
+
+    teams_active: int
+    under_served: int
+    open_requests: int
+
+
+class PublicState(BaseModel):
+
+    version: str
+    teams: list[PublicTeam]
+    areas: list[PublicArea]
+    counts: PublicCounts

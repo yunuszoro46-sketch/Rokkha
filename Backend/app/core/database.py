@@ -1,5 +1,5 @@
 
-from pymongo import ASCENDING, GEOSPHERE, AsyncMongoClient
+from pymongo import ASCENDING, DESCENDING, GEOSPHERE, AsyncMongoClient
 
 from app.core.config import settings
 
@@ -102,6 +102,8 @@ class Database:
             partialFilterExpression={"reference": {"$type": "string"}},
         )
         await sos.create_index([("team.id", ASCENDING)], name="team_id")
+        # The newest change: part of the shared change version (GET /sos, /ops/state).
+        await sos.create_index([("updated_at", DESCENDING)], name="updated_at")
         await cls.db["rescue_teams"].create_index(
             [("organization", ASCENDING), ("name", ASCENDING)], name="organization_name_unique", unique=True
         )

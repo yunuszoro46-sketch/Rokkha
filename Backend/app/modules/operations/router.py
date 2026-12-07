@@ -1,13 +1,13 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
 from app.modules.accounts import repository as accounts_repository
 from app.modules.accounts.schemas import UserResponse
 from app.modules.admin import audit
 from app.modules.operations import access, repository
-from app.modules.operations import orders, teams
+from app.modules.operations import orders, snapshot, teams
 from app.modules.accounts.router import current_user
 from app.modules.operations.schemas import (
-    ApproveRequest, DemoWorldToggle, OrderRequest, PendingAccountsResponse, TeamPatch, TeamStatusUpdate,
+    ApproveRequest, DemoWorldToggle, OrderRequest, PendingAccountsResponse, PublicState, TeamPatch, TeamStatusUpdate,
 )
 from app.modules.rescue import repository as rescue_repository
 from app.modules.rescue import service as rescue_service
@@ -17,6 +17,29 @@ router = APIRouter(
     prefix="/ops",
     tags=["Command centre"]
 )
+
+
+# ==========================================
+# THE SHARED PICTURE
+# ==========================================
+
+SINCE = Query(default=None, max_length=100, description="The version from the last answer: 304 when nothing changed.")
+
+
+@router.get("/state")
+async def ops_state(since: str | None = SINCE, user: dict = Depends(access.member_or_moderator)):
+
+    picture = await snapshot.state(user, since)
+
+    return Response(status_code=304) if picture is None else picture
+
+
+@router.get("/public", response_model=PublicState, responses={304: {"description": "Nothing changed since `since`."}})
+async def ops_public(since: str | None = SINCE):
+
+    picture = await snapshot.public(since)
+
+    return Response(status_code=304) if picture is None else picture
 
 
 # ==========================================

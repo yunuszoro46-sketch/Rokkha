@@ -439,6 +439,8 @@ confident (section 13).
 | POST | `/ops/teams/{id}/recall` | Moderator calls a team back to base; an SOS it had not reached yet goes back on the board ("unable to reach", "recalled by moderator") |
 | POST | `/ops/teams/me/status` | A team member reports `on_site` (SOS → arrived), `done` (SOS → completed, with outcome; team returns), `returning` or `available`, optionally with the phone's location |
 | PUT | `/ops/demo-world` | Real admin only: `{"enabled": bool}` switches the simulated demo people and demo teams on or off |
+| GET | `/ops/state?since=` | Team members and moderators: the one shared picture (teams with live positions, real SOS + demo people with details per viewer rights, area coverage, suggestions, counts). `since` = last `version` → 304 when nothing changed. An SOS without GPS is drawn at its upazila (else district) centre, marked approximate |
+| GET | `/ops/public?since=` | Anyone: teams, area coverage and counts only (no people, no personal data) for the public live map |
 | POST | `/auth/logout` | End this login |
 | GET | `/auth/me` | The logged-in user |
 | DELETE | `/auth/me` | Delete the account, its saved location and all its logins |

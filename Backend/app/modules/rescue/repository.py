@@ -127,7 +127,8 @@ def _team_to_api(document: dict, members: int = 0) -> dict:
 
 async def insert_team(name: str, organization: str) -> dict | None:
 
-    document = {"_id": str(uuid4()), "name": name, "organization": organization, "created_at": now()}
+    moment = now()
+    document = {"_id": str(uuid4()), "name": name, "organization": organization, "created_at": moment, "updated_at": moment}
 
     try:
         await get_db()[TEAMS].insert_one(document)

@@ -232,7 +232,9 @@ async def _demo_team_id() -> str:
 
     # Mark it (also on teams made before the flag existed): real accounts must never join it.
     from app.core.database import get_db
-    await get_db()["rescue_teams"].update_one({"_id": team["id"]}, {"$set": {"demo": True}})
+    await get_db()["rescue_teams"].update_one(
+        {"_id": team["id"], "demo": {"$ne": True}}, {"$set": {"demo": True, "updated_at": rescue_repository.now()}}
+    )
 
     return team["id"]
 

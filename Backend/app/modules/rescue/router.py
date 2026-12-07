@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 
 from app.modules.accounts.router import current_user, optional_user, require_role
+from app.modules.operations import snapshot
 from app.modules.rescue import service
 from app.modules.admin import audit
 from app.modules.accounts import repository as accounts_repository
@@ -173,7 +174,10 @@ async def board(
     rescuer: dict = Depends(rescuers),
 ):
 
-    return await service.board(rescuer, sos_status, district_pcode, mine, limit)
+    # Read the version first: a change made while the list is read then shows up on the next poll.
+    version = await snapshot.version()
+
+    return {**await service.board(rescuer, sos_status, district_pcode, mine, limit), "version": version}
 
 
 @router.post("/{request_id}/accept", response_model=SosResponse)
