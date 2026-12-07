@@ -19,7 +19,6 @@ import {
   Activity,
   AlertTriangle,
   ArrowLeft,
-  Building2,
   Calendar as CalendarIcon,
   CheckCircle2,
   ChevronDown,
@@ -52,6 +51,7 @@ import historyJson from "@/data/district_flood_history.json";
 import modelMetaJson from "@/data/flood_model_meta.json";
 import districtListJson from "@/data/district_list.json";
 import sitesJson from "@/data/sites.json";
+import riversJson from "@/data/bangladesh_rivers.json";
 import { Hydrograph } from "./Hydrograph";
 import { CalendarDatePicker } from "../ui/CalendarDatePicker";
 import { STATION_STATUS, Station, distanceKm, type FlowPoint, type FlowStatus } from "./riverStations";
@@ -109,7 +109,7 @@ interface Props {
 }
 
 type Selection = { division?: Place; district?: Place; upazila?: Place };
-type PointSource = "map" | "gps" | "coords";
+type PointSource = "map" | "gps" | "coords" | "demo";
 type PointState = { lng: number; lat: number; source: PointSource; accuracy?: number | null };
 /** Where a checked point is, found locally from the boundary files (no reverse-geocoding request). */
 type DemoPlace = { district: { pcode: string; name: string; division: string }; upazila?: string; upazila_pcode?: string };
@@ -486,6 +486,289 @@ async function demoPlaceAt(lng: number, lat: number): Promise<DemoPlace | null> 
   return place;
 }
 
+// ======================================================================================================
+// DEMO SHELTERS AND ROUTES — simulated, no network. Six curated demo spots, authored to read clearly at zoom
+// 13–14 (each checked offline: inside its district, > 150 m from mapped river lines, 6 shelters in 4+
+// directions, one Full, and one "nearest by air but long detour" case so the shortest ROUTE goes elsewhere).
+// Anywhere else, shelters come from a seeded ~5 km grid so the same shelters reappear on nearby clicks.
+// ======================================================================================================
+
+type ShelterType = "cyclone" | "primary" | "high" | "college" | "madrasa" | "killa";
+type ShelterStatus = "open" | "filling" | "almost" | "full";
+/** One authored shelter: bearing (deg) and straight-line km from the spot's anchor, authored route km, and
+ *  route waypoints as [fraction along the straight line, sideways offset in km] (smoothed on screen). */
+interface DemoShelterSpec { b: number; km: number; route: number; en: string; bn: string; type: ShelterType; cap: number; status: ShelterStatus; wp: [number, number][] }
+interface DemoSpot { id: string; en: string; bn: string; anchor: [number, number]; shelters: DemoShelterSpec[] }
+
+const DEMO_SPOTS: DemoSpot[] = [
+  {
+    id: "sylhet", en: "Sylhet", bn: "সিলেট", anchor: [91.869, 24.895],
+    shelters: [
+      { b: 40, km: 1.1, route: 1.4, en: "Uttar Para Multipurpose Cyclone Shelter", bn: "উত্তর পাড়া বহুমুখী আশ্রয়কেন্দ্র", type: "cyclone", cap: 1200, status: "open", wp: [[0.35, 0.12], [0.7, -0.08]] },
+      { b: 240, km: 0.9, route: 2.3, en: "Dakshin Para Govt. Primary School", bn: "দক্ষিণ পাড়া সরকারি প্রাথমিক বিদ্যালয়", type: "primary", cap: 350, status: "open", wp: [[0.3, -0.45], [0.6, -0.7], [0.85, -0.35]] },
+      { b: 110, km: 2.0, route: 2.6, en: "Madhya Para High School", bn: "মধ্য পাড়া উচ্চ বিদ্যালয়", type: "high", cap: 600, status: "filling", wp: [[0.3, 0.2], [0.65, 0.28], [0.85, 0.1]] },
+      { b: 290, km: 3.1, route: 4.0, en: "Purba Para Madrasa", bn: "পূর্ব পাড়া মাদ্রাসা", type: "madrasa", cap: 450, status: "open", wp: [[0.25, -0.3], [0.55, 0.25], [0.8, -0.2]] },
+      { b: 340, km: 4.4, route: 5.9, en: "Bazar Raised Ground (killa)", bn: "বাজার মাটির কিল্লা", type: "killa", cap: 900, status: "almost", wp: [[0.3, 0.5], [0.6, 0.2], [0.8, 0.6]] },
+      { b: 160, km: 6.2, route: 7.8, en: "Paschim Para College Shelter", bn: "পশ্চিম পাড়া কলেজ আশ্রয়কেন্দ্র", type: "college", cap: 1800, status: "full", wp: [[0.3, -0.6], [0.6, -0.3], [0.85, -0.7]] },
+    ],
+  },
+  {
+    id: "sunamganj", en: "Sunamganj", bn: "সুনামগঞ্জ", anchor: [91.395, 25.066],
+    shelters: [
+      { b: 220, km: 1.2, route: 1.6, en: "Haor Para Multipurpose Cyclone Shelter", bn: "হাওর পাড়া বহুমুখী আশ্রয়কেন্দ্র", type: "cyclone", cap: 1500, status: "open", wp: [[0.3, -0.14], [0.65, 0.1], [0.85, -0.05]] },
+      { b: 70, km: 0.9, route: 2.4, en: "Ghat Para Govt. Primary School", bn: "ঘাট পাড়া সরকারি প্রাথমিক বিদ্যালয়", type: "primary", cap: 300, status: "open", wp: [[0.3, 0.5], [0.6, 0.75], [0.85, 0.4]] },
+      { b: 160, km: 2.1, route: 2.8, en: "Notun Haat High School", bn: "নতুন হাট উচ্চ বিদ্যালয়", type: "high", cap: 700, status: "open", wp: [[0.3, -0.25], [0.6, 0.2], [0.85, -0.1]] },
+      { b: 270, km: 3.0, route: 3.9, en: "Beel Dhar Madrasa", bn: "বিল ধার মাদ্রাসা", type: "madrasa", cap: 400, status: "filling", wp: [[0.3, 0.3], [0.6, -0.25], [0.8, 0.2]] },
+      { b: 345, km: 4.5, route: 6.0, en: "Kandi Para Raised Ground (killa)", bn: "কান্দি পাড়া মাটির কিল্লা", type: "killa", cap: 1100, status: "almost", wp: [[0.3, -0.5], [0.6, -0.2], [0.8, -0.55]] },
+      { b: 130, km: 6.1, route: 7.7, en: "Purano Bazar College Shelter", bn: "পুরাতন বাজার কলেজ আশ্রয়কেন্দ্র", type: "college", cap: 2000, status: "full", wp: [[0.3, 0.6], [0.6, 0.3], [0.85, 0.65]] },
+    ],
+  },
+  {
+    id: "kurigram", en: "Kurigram", bn: "কুড়িগ্রাম", anchor: [89.636, 25.805],
+    shelters: [
+      { b: 20, km: 1.0, route: 1.3, en: "Char Para Multipurpose Cyclone Shelter", bn: "চর পাড়া বহুমুখী আশ্রয়কেন্দ্র", type: "cyclone", cap: 1000, status: "open", wp: [[0.35, -0.12], [0.7, 0.1]] },
+      { b: 190, km: 0.85, route: 2.2, en: "Mia Bari Govt. Primary School", bn: "মিয়া বাড়ি সরকারি প্রাথমিক বিদ্যালয়", type: "primary", cap: 250, status: "open", wp: [[0.3, 0.45], [0.6, 0.7], [0.85, 0.35]] },
+      { b: 100, km: 2.0, route: 2.7, en: "Station Road High School", bn: "স্টেশন রোড উচ্চ বিদ্যালয়", type: "high", cap: 650, status: "open", wp: [[0.3, 0.22], [0.6, -0.2], [0.85, 0.15]] },
+      { b: 280, km: 3.2, route: 4.1, en: "Paschim Para Madrasa", bn: "পশ্চিম পাড়া মাদ্রাসা", type: "madrasa", cap: 500, status: "filling", wp: [[0.25, -0.3], [0.55, 0.3], [0.8, -0.25]] },
+      { b: 330, km: 4.3, route: 5.8, en: "Dhar Para Raised Ground (killa)", bn: "ধার পাড়া মাটির কিল্লা", type: "killa", cap: 800, status: "almost", wp: [[0.3, 0.5], [0.6, 0.2], [0.8, 0.55]] },
+      { b: 150, km: 6.2, route: 7.9, en: "Uttar Bazar College Shelter", bn: "উত্তর বাজার কলেজ আশ্রয়কেন্দ্র", type: "college", cap: 1600, status: "full", wp: [[0.3, -0.6], [0.6, -0.3], [0.85, -0.65]] },
+    ],
+  },
+  {
+    id: "sirajganj", en: "Sirajganj", bn: "সিরাজগঞ্জ", anchor: [89.7, 24.453],
+    shelters: [
+      { b: 330, km: 1.1, route: 1.5, en: "Bandh Para Multipurpose Cyclone Shelter", bn: "বাঁধ পাড়া বহুমুখী আশ্রয়কেন্দ্র", type: "cyclone", cap: 1400, status: "open", wp: [[0.3, 0.13], [0.6, -0.1], [0.85, 0.06]] },
+      { b: 150, km: 0.95, route: 2.4, en: "Kalibari Govt. Primary School", bn: "কালীবাড়ি সরকারি প্রাথমিক বিদ্যালয়", type: "primary", cap: 320, status: "open", wp: [[0.3, -0.45], [0.6, -0.7], [0.85, -0.35]] },
+      { b: 60, km: 2.0, route: 2.6, en: "Madhya Para High School", bn: "মধ্য পাড়া উচ্চ বিদ্যালয়", type: "high", cap: 550, status: "filling", wp: [[0.3, 0.2], [0.6, -0.18], [0.85, 0.12]] },
+      { b: 200, km: 3.0, route: 3.9, en: "Dakshin Para Madrasa", bn: "দক্ষিণ পাড়া মাদ্রাসা", type: "madrasa", cap: 420, status: "open", wp: [[0.25, 0.3], [0.55, -0.25], [0.8, 0.2]] },
+      { b: 20, km: 4.4, route: 5.9, en: "Ghat Para Raised Ground (killa)", bn: "ঘাট পাড়া মাটির কিল্লা", type: "killa", cap: 950, status: "almost", wp: [[0.3, -0.5], [0.6, -0.2], [0.8, -0.55]] },
+      { b: 270, km: 6.2, route: 7.8, en: "Purba Para College Shelter", bn: "পূর্ব পাড়া কলেজ আশ্রয়কেন্দ্র", type: "college", cap: 2200, status: "full", wp: [[0.3, 0.6], [0.6, 0.3], [0.85, 0.65]] },
+    ],
+  },
+  {
+    id: "dhaka", en: "Dhaka", bn: "ঢাকা", anchor: [90.412, 23.81],
+    shelters: [
+      { b: 120, km: 1.1, route: 1.5, en: "Notun Para Multipurpose Shelter", bn: "নতুন পাড়া বহুমুখী আশ্রয়কেন্দ্র", type: "cyclone", cap: 2500, status: "open", wp: [[0.3, 0.12], [0.6, -0.1], [0.85, 0.08]] },
+      { b: 300, km: 0.9, route: 2.3, en: "Lake Para Govt. Primary School", bn: "লেক পাড়া সরকারি প্রাথমিক বিদ্যালয়", type: "primary", cap: 400, status: "open", wp: [[0.3, 0.45], [0.6, 0.7], [0.85, 0.35]] },
+      { b: 30, km: 2.0, route: 2.6, en: "Uttar Para High School", bn: "উত্তর পাড়া উচ্চ বিদ্যালয়", type: "high", cap: 800, status: "filling", wp: [[0.3, -0.2], [0.6, 0.18], [0.85, -0.12]] },
+      { b: 210, km: 3.1, route: 4.0, en: "Dakshin Para Madrasa", bn: "দক্ষিণ পাড়া মাদ্রাসা", type: "madrasa", cap: 500, status: "open", wp: [[0.25, 0.3], [0.55, -0.25], [0.8, 0.2]] },
+      { b: 350, km: 4.4, route: 5.8, en: "Bazar Para College Shelter", bn: "বাজার পাড়া কলেজ আশ্রয়কেন্দ্র", type: "college", cap: 1500, status: "almost", wp: [[0.3, 0.5], [0.6, 0.2], [0.8, 0.55]] },
+      { b: 160, km: 6.2, route: 7.8, en: "Purba Para High School", bn: "পূর্ব পাড়া উচ্চ বিদ্যালয়", type: "high", cap: 900, status: "full", wp: [[0.3, -0.6], [0.6, -0.3], [0.85, -0.65]] },
+    ],
+  },
+  {
+    id: "barishal", en: "Barishal", bn: "বরিশাল", anchor: [90.354, 22.701],
+    shelters: [
+      { b: 60, km: 1.2, route: 1.6, en: "Khal Para Multipurpose Cyclone Shelter", bn: "খাল পাড়া বহুমুখী আশ্রয়কেন্দ্র", type: "cyclone", cap: 1300, status: "open", wp: [[0.3, -0.14], [0.6, 0.12], [0.85, -0.06]] },
+      { b: 240, km: 0.9, route: 2.3, en: "Ghat Para Govt. Primary School", bn: "ঘাট পাড়া সরকারি প্রাথমিক বিদ্যালয়", type: "primary", cap: 280, status: "open", wp: [[0.3, -0.45], [0.6, -0.7], [0.85, -0.35]] },
+      { b: 150, km: 2.0, route: 2.7, en: "Madhya Para High School", bn: "মধ্য পাড়া উচ্চ বিদ্যালয়", type: "high", cap: 600, status: "open", wp: [[0.3, 0.2], [0.6, -0.2], [0.85, 0.12]] },
+      { b: 330, km: 3.1, route: 4.0, en: "Uttar Para Madrasa", bn: "উত্তর পাড়া মাদ্রাসা", type: "madrasa", cap: 450, status: "filling", wp: [[0.25, -0.3], [0.55, 0.25], [0.8, -0.2]] },
+      { b: 100, km: 4.4, route: 5.9, en: "Char Para Raised Ground (killa)", bn: "চর পাড়া মাটির কিল্লা", type: "killa", cap: 1000, status: "almost", wp: [[0.3, 0.5], [0.6, 0.2], [0.8, 0.55]] },
+      { b: 210, km: 6.2, route: 7.8, en: "Dakshin Para College Shelter", bn: "দক্ষিণ পাড়া কলেজ আশ্রয়কেন্দ্র", type: "college", cap: 1800, status: "full", wp: [[0.3, 0.6], [0.6, 0.3], [0.85, 0.65]] },
+    ],
+  },
+];
+
+const SHELTER_TYPE: Record<ShelterType, { en: string; bn: string }> = {
+  cyclone: { en: "Multipurpose cyclone shelter", bn: "বহুমুখী ঘূর্ণিঝড় আশ্রয়কেন্দ্র" },
+  primary: { en: "Primary school", bn: "প্রাথমিক বিদ্যালয়" },
+  high: { en: "High school", bn: "উচ্চ বিদ্যালয়" },
+  college: { en: "College", bn: "কলেজ" },
+  madrasa: { en: "Madrasa", bn: "মাদ্রাসা" },
+  killa: { en: "Raised ground (killa)", bn: "মাটির কিল্লা" },
+};
+const SHELTER_STATUS: Record<ShelterStatus, { en: string; bn: string; color: string }> = {
+  open: { en: "Open", bn: "খোলা", color: "#247A5B" },
+  filling: { en: "Filling up", bn: "ভরছে", color: "#C98A0B" },
+  almost: { en: "Almost full", bn: "প্রায় পূর্ণ", color: "#D4561F" },
+  full: { en: "Full", bn: "পূর্ণ", color: "#A8A398" },
+};
+const WALK_KMH = 4.5;
+const walkMinutes = (km: number) => Math.max(1, Math.round((km / WALK_KMH) * 60));
+
+interface Shelter {
+  id: string;
+  en: string;
+  bn: string;
+  type: ShelterType;
+  cap: number;
+  status: ShelterStatus;
+  lng: number;
+  lat: number;
+  /** Straight-line km from the checked point. */
+  air: number;
+  /** Route km from the checked point (what the ranking uses). */
+  routeKm: number;
+  /** Smoothed route line [lng, lat][] from the point to the shelter. */
+  route: [number, number][];
+  /** 1 = shortest route; Full shelters are ranked after all others. */
+  rank: number;
+}
+interface ShelterSet {
+  /** The point this set was computed for (the set is shown only while this point is the active one). */
+  point: PointState;
+  shelters: Shelter[];
+  spot: DemoSpot | null;
+  /** Shortest route among shelters that are not Full. */
+  bestId: string | null;
+  /** Nearest by straight line among shelters that are not Full. */
+  airId: string | null;
+}
+
+/** Point `km` away from (lng, lat) on compass bearing `brg` (great circle). */
+function destPoint(lng: number, lat: number, brg: number, km: number): [number, number] {
+  const r = Math.PI / 180;
+  const d = km / 6371;
+  const t = brg * r;
+  const p1 = lat * r;
+  const p2 = Math.asin(Math.sin(p1) * Math.cos(d) + Math.cos(p1) * Math.sin(d) * Math.cos(t));
+  const l2 = lng * r + Math.atan2(Math.sin(t) * Math.sin(d) * Math.cos(p1), Math.cos(d) - Math.sin(p1) * Math.sin(p2));
+  return [Math.round((l2 / r) * 1e5) / 1e5, Math.round((p2 / r) * 1e5) / 1e5];
+}
+
+/** Curated shelter positions, computed once from bearing + distance. */
+const SPOT_POSITIONS: Map<string, [number, number][]> = new Map(DEMO_SPOTS.map((s) => [s.id, s.shelters.map((h) => destPoint(s.anchor[0], s.anchor[1], h.b, h.km))]));
+
+/** Route from a to b through waypoints [fraction along a→b, sideways km], smoothed (Chaikin, 3 passes). */
+function buildRoute(a: [number, number], b: [number, number], wp: [number, number][]): [number, number][] {
+  const kx = 111.32 * Math.cos((a[1] * Math.PI) / 180);
+  const ky = 110.57;
+  const dx = (b[0] - a[0]) * kx;
+  const dy = (b[1] - a[1]) * ky;
+  const len = Math.hypot(dx, dy) || 1;
+  const nx = dy / len; // unit normal (to the right of travel)
+  const ny = -dx / len;
+  let pts: [number, number][] = [a, ...wp.map(([f, off]) => [a[0] + (dx * f + nx * off) / kx, a[1] + (dy * f + ny * off) / ky] as [number, number]), b];
+  for (let k = 0; k < 3; k++) {
+    const next: [number, number][] = [pts[0]];
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [p, q] = [pts[i], pts[i + 1]];
+      next.push([0.75 * p[0] + 0.25 * q[0], 0.75 * p[1] + 0.25 * q[1]], [0.25 * p[0] + 0.75 * q[0], 0.25 * p[1] + 0.75 * q[1]]);
+    }
+    next.push(pts[pts.length - 1]);
+    pts = next;
+  }
+  return pts;
+}
+
+/** Flat list of river segments from the local river file (major rivers only: a best-effort check). */
+let RIVER_SEGMENTS: [number, number, number, number][] | null = null;
+function riverDistanceKm(lng: number, lat: number): number {
+  if (!RIVER_SEGMENTS) {
+    RIVER_SEGMENTS = [];
+    for (const f of (riversJson as { features: any[] }).features) {
+      const g = f.geometry;
+      const lines: number[][][] = g?.type === "LineString" ? [g.coordinates] : g?.type === "MultiLineString" ? g.coordinates : [];
+      for (const l of lines) for (let i = 1; i < l.length; i++) RIVER_SEGMENTS.push([l[i - 1][0], l[i - 1][1], l[i][0], l[i][1]]);
+    }
+  }
+  const kx = 111.32 * Math.cos((lat * Math.PI) / 180);
+  let best = Infinity;
+  for (const [x1, y1, x2, y2] of RIVER_SEGMENTS) {
+    const ax = (x1 - lng) * kx, ay = (y1 - lat) * 110.57, bx = (x2 - lng) * kx, by = (y2 - lat) * 110.57;
+    const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+    const t = l2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / l2)) : 0;
+    best = Math.min(best, Math.hypot(ax + t * dx, ay + t * dy));
+  }
+  return best;
+}
+
+const PLACE_PARTS: [string, string][] = [
+  ["Uttar Para", "উত্তর পাড়া"], ["Dakshin Para", "দক্ষিণ পাড়া"], ["Purba Para", "পূর্ব পাড়া"], ["Paschim Para", "পশ্চিম পাড়া"], ["Madhya Para", "মধ্য পাড়া"],
+  ["Notun Haat", "নতুন হাট"], ["Char Para", "চর পাড়া"], ["Beel Dhar", "বিল ধার"], ["Ghat Para", "ঘাট পাড়া"], ["Kandi Para", "কান্দি পাড়া"],
+  ["Bazar Para", "বাজার পাড়া"], ["Mia Bari", "মিয়া বাড়ি"], ["Khal Para", "খাল পাড়া"], ["Bandh Para", "বাঁধ পাড়া"], ["Purano Haat", "পুরাতন হাট"],
+];
+const TYPE_SUFFIX: Record<ShelterType, [string, string]> = {
+  cyclone: ["Multipurpose Cyclone Shelter", "বহুমুখী আশ্রয়কেন্দ্র"],
+  primary: ["Govt. Primary School", "সরকারি প্রাথমিক বিদ্যালয়"],
+  high: ["High School", "উচ্চ বিদ্যালয়"],
+  college: ["College Shelter", "কলেজ আশ্রয়কেন্দ্র"],
+  madrasa: ["Madrasa", "মাদ্রাসা"],
+  killa: ["Raised Ground (killa)", "মাটির কিল্লা"],
+};
+const TYPE_ORDER: ShelterType[] = ["cyclone", "primary", "primary", "high", "madrasa", "killa", "college", "cyclone"];
+const GRID = 0.05; // degrees, ~5 km
+const FALLBACK_MAX = 8;
+
+/** Rank: shortest route first among shelters that are not Full; Full ones last (still listed). */
+function rankShelters(list: Omit<Shelter, "rank">[]): Shelter[] {
+  const open = list.filter((s) => s.status !== "full").sort((a, b) => a.routeKm - b.routeKm);
+  const full = list.filter((s) => s.status === "full").sort((a, b) => a.routeKm - b.routeKm);
+  return [...open, ...full].map((s, i) => ({ ...s, rank: i + 1 }));
+}
+
+/** Shelters for a checked point: the curated set within 300 m of a demo anchor, else the seeded grid. */
+function buildShelterSet(pt: PointState, districts: GeoJSON.FeatureCollection | null, districtPcode: string | null): ShelterSet {
+  const P: [number, number] = [pt.lng, pt.lat];
+  const spot = DEMO_SPOTS.find((s) => distanceKm(pt.lng, pt.lat, s.anchor[0], s.anchor[1]) <= 0.3) ?? null;
+  let list: Omit<Shelter, "rank">[];
+  if (spot) {
+    const pos = SPOT_POSITIONS.get(spot.id)!;
+    list = spot.shelters.map((h, i) => {
+      const at = pos[i];
+      const air = distanceKm(pt.lng, pt.lat, at[0], at[1]);
+      // Waypoints are authored for the anchor; scale offsets and route length to the actual point.
+      const k = air / h.km;
+      return { id: `${spot.id}-${i + 1}`, en: h.en, bn: h.bn, type: h.type, cap: h.cap, status: h.status, lng: at[0], lat: at[1], air, routeKm: h.route * k, route: buildRoute(P, at, h.wp.map(([f, off]) => [f, off * k] as [number, number])) };
+    });
+  } else {
+    const cands: (Omit<Shelter, "rank"> & { home: string | null })[] = [];
+    const ci0 = Math.floor((pt.lng - 0.11) / GRID), ci1 = Math.floor((pt.lng + 0.11) / GRID);
+    const cj0 = Math.floor((pt.lat - 0.095) / GRID), cj1 = Math.floor((pt.lat + 0.095) / GRID);
+    for (let ci = ci0; ci <= ci1; ci++) {
+      for (let cj = cj0; cj <= cj1; cj++) {
+        const cell = `${ci}:${cj}`;
+        const count = seeded(`cell|${cell}`) < 0.5 ? 2 : 1;
+        for (let k = 0; k < count; k++) {
+          const key = `${cell}|${k}`;
+          const lng = Math.round((ci + 0.1 + 0.8 * seeded(`${key}|x`)) * GRID * 1e5) / 1e5;
+          const lat = Math.round((cj + 0.1 + 0.8 * seeded(`${key}|y`)) * GRID * 1e5) / 1e5;
+          const air = distanceKm(pt.lng, pt.lat, lng, lat);
+          if (air > 10) continue;
+          const home = districts ? (districtAtPoint(districts, lng, lat)?.pcode ?? null) : "?";
+          if (!home) continue; // not on land in Bangladesh
+          if (riverDistanceKm(lng, lat) < 0.15) continue;
+          const type = TYPE_ORDER[Math.floor(seeded(`${key}|t`) * TYPE_ORDER.length)];
+          const part = PLACE_PARTS[Math.floor(seeded(`${key}|n`) * PLACE_PARTS.length)];
+          const r = seeded(`${key}|s`);
+          const status: ShelterStatus = r < 0.62 ? "open" : r < 0.8 ? "filling" : r < 0.92 ? "almost" : "full";
+          const cap = 200 + Math.round((2300 * seeded(`${key}|c`)) / 50) * 50;
+          const factor = 1.15 + 0.3 * seeded(`${key}|f`);
+          const nWp = seeded(`${key}|w`) < 0.5 ? 2 : 3;
+          const wp: [number, number][] = Array.from({ length: nWp }, (_, i) => {
+            const f = (i + 1) / (nWp + 1) + (seeded(`${key}|wf${i}`) - 0.5) * 0.1;
+            const side = (i % 2 === 0 ? 1 : -1) * (seeded(`${key}|side`) < 0.5 ? 1 : -1);
+            return [f, side * air * (0.05 + 0.1 * seeded(`${key}|wo${i}`))];
+          });
+          cands.push({ id: `grid-${key}`, en: `${part[0]} ${TYPE_SUFFIX[type][0]}`, bn: `${part[1]} ${TYPE_SUFFIX[type][1]}`, type, cap, status, lng, lat, air, routeKm: air * factor, route: buildRoute(P, [lng, lat], wp), home });
+        }
+      }
+    }
+    // Prefer shelters inside the point's own district; fall back to any land if that leaves too few.
+    const same = cands.filter((c) => !districtPcode || c.home === districtPcode || c.home === "?");
+    const pool = same.length >= 3 ? same : cands;
+    list = pool.sort((a, b) => a.routeKm - b.routeKm).slice(0, FALLBACK_MAX);
+  }
+  const shelters = rankShelters(list);
+  const usable = shelters.filter((s) => s.status !== "full");
+  const air = [...usable].sort((a, b) => a.air - b.air)[0];
+  return { point: pt, shelters, spot, bestId: usable[0]?.id ?? null, airId: air?.id ?? null };
+}
+
+/** Inline SVG icons for the HTML map markers (no icon font or sprite needed). */
+const SVG_PERSON = '<svg viewBox="0 0 24 24" width="22" height="22" fill="#fff" aria-hidden="true"><circle cx="12" cy="4.6" r="3"/><path d="M8.4 10.1c0-1.3 1-2.3 2.3-2.3h2.6c1.3 0 2.3 1 2.3 2.3v5.2h-1.8V22h-3.6v-6.7H8.4z"/></svg>';
+const SVG_SHELTER = (px: number) =>
+  `<svg viewBox="0 0 24 24" width="${px}" height="${px}" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 11.5 12 3.5l9.5 8"/><path d="M5 9.8V20h14V9.8"/><path d="M9.6 20v-5.2h4.8V20" fill="#fff"/></svg>`;
+const SVG_WALK = '<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><circle cx="13.5" cy="3.8" r="2"/><path d="M9.8 8.9 7 22h2.1l1.8-8 2.1 2v6h2v-7.5l-2.1-2 .6-3c1.3 1.5 3.1 2.5 5 2.5v-2c-1.7 0-3.1-.9-3.8-2.1l-1-1.6c-.4-.6-1-1-1.7-1-.3 0-.5.1-.8.1L6 7.6V12h2V8.9z"/></svg>';
+const ROUTE_BLUE = "#1A73E8";
+const ROUTE_DARK = "#0B47A1";
+
+/** Animated dash steps for the flowing route line (MapLibre "animate a line" technique). */
+const FLOW_DASH: number[][] = [
+  [0, 4, 3], [0.5, 4, 2.5], [1, 4, 2], [1.5, 4, 1.5], [2, 4, 1], [2.5, 4, 0.5], [3, 4, 0],
+  [0, 0.5, 3, 3.5], [0, 1, 3, 3], [0, 1.5, 3, 2.5], [0, 2, 3, 2], [0, 2.5, 3, 1.5], [0, 3, 3, 1], [0, 3.5, 3, 0.5],
+];
+
 const lerpHex = (a: string, b: string, t: number) => {
   const pa = [1, 3, 5].map((i) => parseInt(a.slice(i, i + 2), 16));
   const pb = [1, 3, 5].map((i) => parseInt(b.slice(i, i + 2), 16));
@@ -571,6 +854,12 @@ export const FloodMapExplorer: React.FC<Props> = ({ lang, targetDate, onChangeTa
   const [sel, setSel] = useState<Selection>({});
   const [point, setPoint] = useState<PointState | null>(null);
   const [pointResult, setPointResult] = useState<PointResult | null>(null);
+  // Demo shelters for the checked point; shown only while that point is still the active one.
+  const [shelterSet, setShelterSet] = useState<ShelterSet | null>(null);
+  const [selShelter, setSelShelter] = useState<string | null>(null);
+  const [gpsIssue, setGpsIssue] = useState<string | null>(null);
+  const activeShelters = shelterSet && point && shelterSet.point === point ? shelterSet : null;
+  const routeMode = !!activeShelters?.shelters.length;
   // All simulated per chosen day; history and hazard are the real static record.
   const satellite = useMemo(() => demoSatellite(scenario, day), [scenario, day]);
   const history: Map<string, HistoryRow> = HISTORY;
@@ -888,6 +1177,51 @@ export const FloodMapExplorer: React.FC<Props> = ({ lang, targetDate, onChangeTa
           },
         });
 
+        // Demo shelter routes: the previously chosen route (thin grey dashes), and the chosen one as a bright
+        // line with a white casing and a slowly flowing dash on top. Shelter markers and labels are HTML.
+        map.addSource("shelter-route-prev", { type: "geojson", data: EMPTY_FC });
+        map.addSource("shelter-route", { type: "geojson", data: EMPTY_FC });
+        const round = { "line-cap": "round", "line-join": "round" } as const;
+        map.addLayer({ id: "shelter-route-prev", type: "line", source: "shelter-route-prev", layout: round, paint: { "line-color": "#56645D", "line-width": ["interpolate", ["linear"], ["zoom"], 10, 2, 14, 3.5], "line-dasharray": [1.5, 1.5], "line-opacity": 0, "line-opacity-transition": { duration: 500 } } as any });
+        map.addLayer({ id: "shelter-route-halo", type: "line", source: "shelter-route", layout: round, paint: { "line-color": "#FFFFFF", "line-opacity": 0.9, "line-blur": 1, "line-width": ["interpolate", ["linear"], ["zoom"], 10, 9, 14, 18] } });
+        map.addLayer({ id: "shelter-route-casing", type: "line", source: "shelter-route", layout: round, paint: { "line-color": ROUTE_DARK, "line-width": ["interpolate", ["linear"], ["zoom"], 10, 6, 14, 11.5] } });
+        map.addLayer({ id: "shelter-route-line", type: "line", source: "shelter-route", layout: round, paint: { "line-color": ROUTE_BLUE, "line-width": ["interpolate", ["linear"], ["zoom"], 10, 4, 14, 8] } });
+        map.addLayer({ id: "shelter-route-flow", type: "line", source: "shelter-route", layout: round, paint: { "line-color": "#BFDBFF", "line-opacity": 0.85, "line-width": ["interpolate", ["linear"], ["zoom"], 10, 1.2, 14, 2.4], "line-dasharray": [0, 4, 3] } });
+        // Direction chevrons along the route: an icon-only symbol layer (needs no glyphs), drawn on a canvas here.
+        try {
+          const c = document.createElement("canvas");
+          c.width = c.height = 40;
+          const g = c.getContext("2d");
+          if (g) {
+            g.lineCap = "round";
+            g.lineJoin = "round";
+            g.strokeStyle = "#FFFFFF";
+            g.lineWidth = 6;
+            g.beginPath();
+            g.moveTo(14, 9);
+            g.lineTo(26, 20);
+            g.lineTo(14, 31);
+            g.stroke();
+            map.addImage("rk-route-arrow", g.getImageData(0, 0, 40, 40), { pixelRatio: 2 });
+            map.addLayer({
+              id: "shelter-route-arrows",
+              type: "symbol",
+              source: "shelter-route",
+              layout: {
+                "symbol-placement": "line",
+                "symbol-spacing": ["interpolate", ["linear"], ["zoom"], 11, 50, 15, 90],
+                "icon-image": "rk-route-arrow",
+                "icon-size": ["interpolate", ["linear"], ["zoom"], 10, 0.55, 14, 0.95],
+                "icon-allow-overlap": true,
+                "icon-ignore-placement": true,
+                "icon-rotation-alignment": "map",
+              } as any,
+            });
+          }
+        } catch {
+          // No canvas: the route still reads from the line and the flowing dash.
+        }
+
         // Labels as HTML (Bangla needs the browser's text shaping; map-glyph fonts cannot shape Bengali).
         labelsRef.current = idx
           .filter((p) => p.level === 1 || p.level === 2)
@@ -1085,11 +1419,12 @@ export const FloodMapExplorer: React.FC<Props> = ({ lang, targetDate, onChangeTa
     map.setLayoutProperty("facilities", "visibility", vis(showFacilities));
     map.setLayoutProperty("osm", "visibility", vis(basemap === "streets"));
     // With terrain shown, district colours are lighter so the relief reads through them.
-    const k = showTerrain ? 0.55 : 1;
+    // With a shelter route shown, they are lighter still so the route, you and the shelters read first.
+    const k = (showTerrain ? 0.55 : 1) * (routeMode ? 0.3 : 1);
     const hover = ["boolean", ["feature-state", "hover"], false];
     map.setPaintProperty("district-fill", "fill-opacity", ["case", hover, 0.9 * k, ["boolean", ["feature-state", "dim"], false], 0.28 * k, 0.74 * k] as any);
     updateLabels();
-  }, [ready, showRivers, showStations, showTerrain, showPlaces, showFacilities, basemap, updateLabels]);
+  }, [ready, showRivers, showStations, showTerrain, showPlaces, showFacilities, basemap, updateLabels, routeMode]);
 
   // Unnamed river lines: downloaded once, the first time someone zooms in far enough to see them.
   useEffect(() => {
@@ -1275,10 +1610,21 @@ export const FloodMapExplorer: React.FC<Props> = ({ lang, targetDate, onChangeTa
       setPointResult({ loading: true, check: null, place: null, failed: false });
       if (map) {
         if (!pointMarkerRef.current) {
+          // "You are here": a person in a blue disc (the route's colour), a soft pulse and a name tag.
           const el = document.createElement("div");
-          el.className = "rk-point-marker";
-          el.innerHTML = '<span class="rk-point-ring"></span><span class="rk-point-dot"></span>';
-          pointMarkerRef.current = new maplibregl.Marker({ element: el });
+          el.className = "rk-person-marker";
+          el.style.cssText = "width:40px;height:40px;z-index:6;pointer-events:none;";
+          const pulse = document.createElement("div");
+          pulse.style.cssText = `position:absolute;inset:-12px;border-radius:9999px;background:${ROUTE_BLUE};opacity:.22;`;
+          if (!prefersReducedMotion()) pulse.animate([{ transform: "scale(.55)", opacity: 0.45 }, { transform: "scale(1.35)", opacity: 0 }], { duration: 2000, iterations: Infinity, easing: "ease-out" });
+          const disc = document.createElement("div");
+          disc.style.cssText = `position:absolute;inset:0;border-radius:9999px;background:${ROUTE_BLUE};border:3px solid #fff;box-shadow:0 3px 10px rgba(11,71,161,.55);display:flex;align-items:center;justify-content:center;`;
+          disc.innerHTML = SVG_PERSON;
+          const tag = document.createElement("div");
+          tag.className = "rk-person-tag";
+          tag.style.cssText = `position:absolute;bottom:calc(100% + 6px);left:50%;transform:translateX(-50%);white-space:nowrap;padding:3px 8px;border-radius:9999px;background:${ROUTE_DARK};color:#fff;font:700 11.5px/1.2 var(--font-inter), var(--font-noto-bengali), sans-serif;box-shadow:0 2px 6px rgba(11,71,161,.4);`;
+          el.append(pulse, disc, tag);
+          pointMarkerRef.current = new maplibregl.Marker({ element: el, anchor: "center" });
         }
         pointMarkerRef.current.setLngLat([pt.lng, pt.lat]).addTo(map);
         // On phones the details sheet covers the lower part: keep the point in the visible part above it.
@@ -1302,6 +1648,14 @@ export const FloodMapExplorer: React.FC<Props> = ({ lang, targetDate, onChangeTa
           }
         : null;
       setPointResult({ loading: false, check, place, failed: false });
+      // Demo shelters and routes around the exact point (curated near a demo spot, seeded grid elsewhere).
+      const districtsFc = await loadDistricts().catch(() => null);
+      const set = buildShelterSet(pt, districtsFc, place?.district.pcode ?? null);
+      setShelterSet(set);
+      setSelShelter(set.bestId ?? set.shelters[0]?.id ?? null);
+      // Phones: fold the details sheet down so the route is visible first (the sheet still opens on tap).
+      if (set.shelters.length && window.innerWidth < 1024) setSheetOpen(false);
+      if (pt.source === "gps") setGpsIssue(place ? null : "outside");
       // Keep the breadcrumb in step with where the point really is.
       const idx = live.current.index;
       const district = place?.district ? idx.get(place.district.pcode) : undefined;
@@ -1316,6 +1670,232 @@ export const FloodMapExplorer: React.FC<Props> = ({ lang, targetDate, onChangeTa
   useEffect(() => {
     if (!point) pointMarkerRef.current?.remove();
   }, [point]);
+
+  useEffect(() => {
+    const tag = pointMarkerRef.current?.getElement().querySelector(".rk-person-tag");
+    if (tag) tag.textContent = bn ? "আপনি এখানে" : "You are here";
+  }, [bn, point]);
+
+  // ---------- demo shelters: route line (draw-in + flowing dash), previous route, camera ----------
+  const routeAnimRef = useRef(0);
+  const prevShelterRef = useRef<{ set: ShelterSet | null; id: string | null }>({ set: null, id: null });
+  const fittedRef = useRef("");
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !map) return;
+    const src = map.getSource("shelter-route") as maplibregl.GeoJSONSource;
+    const prevSrc = map.getSource("shelter-route-prev") as maplibregl.GeoJSONSource;
+    cancelAnimationFrame(routeAnimRef.current);
+    const lineFc = (coords: [number, number][]): GeoJSON.FeatureCollection =>
+      coords.length > 1 ? { type: "FeatureCollection", features: [{ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: coords } }] } : EMPTY_FC;
+    const set = activeShelters;
+    const chosen = set?.shelters.find((x) => x.id === selShelter);
+    // The route shown before this one (same point) stays as a thin grey dashed line.
+    const prev = prevShelterRef.current;
+    const prevShelter = set && prev.set === set && prev.id && prev.id !== selShelter ? set.shelters.find((x) => x.id === prev.id) : undefined;
+    prevSrc.setData(prevShelter ? lineFc(prevShelter.route) : EMPTY_FC);
+    map.setPaintProperty("shelter-route-prev", "line-opacity", 0);
+    if (prevShelter) requestAnimationFrame(() => map.getLayer("shelter-route-prev") && map.setPaintProperty("shelter-route-prev", "line-opacity", 0.75));
+    prevShelterRef.current = { set, id: selShelter };
+    if (!set || !chosen) {
+      src.setData(EMPTY_FC);
+      fittedRef.current = "";
+      return;
+    }
+    // Fit the user and the chosen shelter (not the whole 10 km).
+    const key = `${set.point.lng},${set.point.lat}|${chosen.id}`;
+    if (fittedRef.current !== key) {
+      fittedRef.current = key;
+      // The route plus the shelters close around you (incl. the "closer by air, longer by road" one), not all 10 km.
+      const near = set.shelters.filter((x) => x.air <= Math.max(2.3, chosen.air * 1.2)).map((x) => [x.lng, x.lat] as [number, number]);
+      const xs = [...chosen.route, ...near].map((c) => c[0]);
+      const ys = [...chosen.route, ...near].map((c) => c[1]);
+      const mobile = window.innerWidth < 1024;
+      // The point check's first easeTo leaves a persistent padding (phones: 62 % at the bottom); clear it so
+      // only the padding below applies.
+      map.stop();
+      map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 });
+      map.fitBounds([[Math.min(...xs), Math.min(...ys)], [Math.max(...xs), Math.max(...ys)]], {
+        padding: mobile ? { top: 250, bottom: 170, left: 70, right: 80 } : { top: 170, bottom: 160, left: 340, right: 120 },
+        maxZoom: 15,
+        duration: prefersReducedMotion() ? 0 : 1200,
+        essential: true,
+      });
+    }
+    const coords = chosen.route;
+    if (prefersReducedMotion()) {
+      src.setData(lineFc(coords));
+      map.setPaintProperty("shelter-route-flow", "line-dasharray", [2, 2]);
+      return;
+    }
+    // Draw the line in over ~0.8 s, then let a dash flow slowly along it.
+    const cum = [0];
+    for (let i = 1; i < coords.length; i++) cum.push(cum[i - 1] + Math.hypot(coords[i][0] - coords[i - 1][0], coords[i][1] - coords[i - 1][1]));
+    const total = cum[cum.length - 1] || 1;
+    const partial = (t: number): [number, number][] => {
+      const target = total * t;
+      const out: [number, number][] = [coords[0]];
+      for (let i = 1; i < coords.length; i++) {
+        if (cum[i] <= target) {
+          out.push(coords[i]);
+          continue;
+        }
+        const k = (target - cum[i - 1]) / (cum[i] - cum[i - 1] || 1);
+        out.push([coords[i - 1][0] + (coords[i][0] - coords[i - 1][0]) * k, coords[i - 1][1] + (coords[i][1] - coords[i - 1][1]) * k]);
+        break;
+      }
+      return out;
+    };
+    const t0 = performance.now();
+    let drawn = false;
+    let lastStep = -1;
+    const frame = (now: number) => {
+      const el = now - t0;
+      if (el < 800) {
+        const k = el / 800;
+        src.setData(lineFc(partial(1 - (1 - k) ** 3)));
+      } else {
+        if (!drawn) {
+          drawn = true;
+          src.setData(lineFc(coords));
+        }
+        const step = Math.floor((el - 800) / 90) % FLOW_DASH.length;
+        if (step !== lastStep && map.getLayer("shelter-route-flow")) {
+          lastStep = step;
+          map.setPaintProperty("shelter-route-flow", "line-dasharray", FLOW_DASH[step]);
+        }
+      }
+      routeAnimRef.current = requestAnimationFrame(frame);
+    };
+    routeAnimRef.current = requestAnimationFrame(frame);
+    return () => cancelAnimationFrame(routeAnimRef.current);
+  }, [ready, activeShelters, selShelter]);
+
+  // ---------- demo shelters: shelter pins + labels (HTML, like the other map labels) ----------
+  const shelterMarkersRef = useRef<maplibregl.Marker[]>([]);
+  useEffect(() => {
+    const map = mapRef.current;
+    shelterMarkersRef.current.forEach((m) => m.remove());
+    shelterMarkersRef.current = [];
+    if (!ready || !map || !activeShelters) return;
+    const B = bn;
+    const num = (v: string | number) => (B ? toBnNum(String(v)) : String(v));
+    const kmTxt = (km: number) => `${num(km.toFixed(1))} ${B ? "কিমি" : "km"}`;
+    const minTxt = (km: number) => `${num(walkMinutes(km))} ${B ? "মিনিট" : "min"}`;
+    const font = "var(--font-inter), var(--font-noto-bengali), sans-serif";
+    const chosenId = selShelter;
+    // Chosen shelter last, so it is drawn on top.
+    const ordered = [...activeShelters.shelters].sort((a, b) => (a.id === chosenId ? 1 : 0) - (b.id === chosenId ? 1 : 0) || b.rank - a.rank);
+    for (const sh of ordered) {
+      const chosen = sh.id === chosenId;
+      const full = sh.status === "full";
+      const best = sh.id === activeShelters.bestId;
+      const color = SHELTER_STATUS[sh.status].color;
+      const size = chosen ? 46 : full ? 30 : 36;
+      const name = B ? sh.bn : sh.en;
+      const status = B ? SHELTER_STATUS[sh.status].bn : SHELTER_STATUS[sh.status].en;
+
+      // A map pin (tip on the shelter) with a shelter-house icon, coloured by status, and a rank badge.
+      const el = document.createElement("div");
+      el.className = "rk-shelter-marker";
+      el.setAttribute("role", "button");
+      el.tabIndex = 0;
+      el.setAttribute("aria-label", `${num(sh.rank)}. ${name}, ${kmTxt(sh.routeKm)}, ${status}`);
+      el.title = `${name} · ${status}`;
+      el.style.cssText = `width:${size}px;height:${Math.round(size * 1.21)}px;cursor:pointer;z-index:${chosen ? 5 : full ? 1 : 3};${full ? "opacity:.7;filter:grayscale(.4);" : ""}`;
+      const pin = document.createElement("div");
+      pin.style.cssText = `position:absolute;left:0;top:0;width:${size}px;height:${size}px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:${color};border:${chosen ? 3.5 : 2.5}px solid #fff;box-shadow:${chosen ? `0 0 0 5px ${color}40, ` : ""}0 3px 8px rgba(23,61,50,.45);box-sizing:border-box;`;
+      const icon = document.createElement("div");
+      icon.style.cssText = `position:absolute;left:0;top:0;width:${size}px;height:${size}px;display:flex;align-items:center;justify-content:center;`;
+      icon.innerHTML = SVG_SHELTER(Math.round(size * 0.5));
+      const badge = document.createElement("div");
+      badge.textContent = num(sh.rank);
+      badge.style.cssText = `position:absolute;top:${chosen ? -7 : -6}px;right:${chosen ? -9 : -8}px;min-width:${chosen ? 22 : 19}px;height:${chosen ? 22 : 19}px;padding:0 4px;box-sizing:border-box;border-radius:9999px;background:${best ? ROUTE_DARK : "#173D32"};color:#fff;border:2px solid #fff;display:flex;align-items:center;justify-content:center;font:800 ${chosen ? 12 : 11}px/1 ${font};`;
+      el.append(pin, icon, badge);
+
+      // Label: the chosen shelter gets a card (name, distance, time); the others a small distance tag.
+      const tag = document.createElement("div");
+      tag.className = "rk-shelter-tag";
+      tag.style.cssText = `position:absolute;left:calc(100% + 8px);top:${Math.round(size / 2)}px;transform:translateY(-50%);pointer-events:none;font-family:${font};`;
+      const narrow = map.getContainer().clientWidth < 640;
+      if (chosen && narrow) {
+        // Phones: the route card at the top already names the shelter, so a small blue side tag is enough.
+        tag.textContent = `${best ? (B ? "নিকটতম" : "Nearest") : (B ? "বেছে নেওয়া" : "Chosen")} · ${kmTxt(sh.routeKm)}`;
+        tag.style.cssText += `white-space:nowrap;padding:3px 9px;border-radius:9999px;background:${ROUTE_BLUE};border:2px solid #fff;box-shadow:0 2px 8px rgba(11,71,161,.4);color:#fff;font-weight:800;font-size:12px;line-height:1.25;`;
+      } else if (chosen) {
+        // Above the pin (centred), compact: the route label and the map card carry distance and time too.
+        tag.className = "rk-shelter-tag-top";
+        tag.style.cssText = `position:absolute;left:50%;bottom:calc(100% + 8px);transform:translateX(-50%);pointer-events:none;font-family:${font};`;
+        tag.innerHTML = `<div style="max-width:190px;width:max-content;padding:5px 9px;border-radius:10px;background:#fff;border:2px solid ${ROUTE_BLUE};box-shadow:0 4px 12px rgba(11,71,161,.28);text-align:center;">
+          <div style="font:800 9.5px/1.2 ${font};letter-spacing:.06em;text-transform:uppercase;color:${ROUTE_BLUE};">${best ? (B ? "নিকটতম আশ্রয়কেন্দ্র" : "Nearest shelter") : (B ? "বেছে নেওয়া আশ্রয়কেন্দ্র" : "Chosen shelter")}</div>
+          <div style="margin-top:1px;font:700 12.5px/1.25 ${font};color:#173D32;">${esc(name)}</div>
+        </div>`;
+      } else {
+        tag.textContent = full ? `${B ? "পূর্ণ" : "Full"} · ${kmTxt(sh.routeKm)}` : kmTxt(sh.routeKm);
+        tag.style.cssText += `white-space:nowrap;padding:2px 7px;border-radius:9999px;background:rgba(255,255,255,.96);border:1px solid ${full ? "#C9C5BA" : color};box-shadow:0 1px 4px rgba(23,61,50,.2);color:${full ? "#7A766C" : "#173D32"};font-weight:700;font-size:11px;line-height:1.3;`;
+      }
+      el.appendChild(tag);
+
+      const choose = (ev: Event) => {
+        ev.stopPropagation();
+        setSelShelter(sh.id);
+      };
+      el.addEventListener("click", choose);
+      el.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter" || ev.key === " ") choose(ev);
+      });
+      const marker = new maplibregl.Marker({ element: el, anchor: "bottom" }).setLngLat([sh.lng, sh.lat]).addTo(map);
+      el.setAttribute("aria-label", `${num(sh.rank)}. ${name}, ${kmTxt(sh.routeKm)}, ${status}`); // MapLibre sets a generic label
+      shelterMarkersRef.current.push(marker);
+    }
+    // Labels go on the side of the pin facing the middle of the map, so they are never cut off at an edge.
+    const placeTags = () => {
+      const w = map.getContainer().clientWidth;
+      for (const m of shelterMarkersRef.current) {
+        const x = map.project(m.getLngLat()).x;
+        const top = m.getElement().querySelector<HTMLElement>(".rk-shelter-tag-top");
+        if (top) {
+          // Centred above the pin, but slid inwards near the left or right edge.
+          const shift = x < 110 ? "-18%" : x > w - 110 ? "-82%" : "-50%";
+          top.style.transform = `translateX(${shift})`;
+        }
+        const tag = m.getElement().querySelector<HTMLElement>(".rk-shelter-tag");
+        if (!tag) continue;
+        const right = x > w * 0.62;
+        tag.style.left = right ? "auto" : "calc(100% + 8px)";
+        tag.style.right = right ? "calc(100% + 8px)" : "auto";
+      }
+    };
+    // Walking time on the middle of the chosen route (hidden when it would sit on top of a pin).
+    const chosen = activeShelters.shelters.find((x) => x.id === chosenId);
+    let midMarker: maplibregl.Marker | null = null;
+    const placeMid = () => {
+      if (!midMarker || !chosen) return;
+      const m = map.project(midMarker.getLngLat());
+      const ends = [map.project([chosen.lng, chosen.lat]), map.project([activeShelters.point.lng, activeShelters.point.lat])];
+      const crowded = ends.some((e) => Math.abs(e.x - m.x) < 85 && Math.abs(e.y - m.y) < 48);
+      midMarker.getElement().style.visibility = crowded ? "hidden" : "visible";
+    };
+    if (chosen && chosen.route.length > 1) {
+      const mid = chosen.route[Math.floor(chosen.route.length / 2)];
+      const el = document.createElement("div");
+      el.setAttribute("aria-hidden", "true");
+      el.innerHTML = `${SVG_WALK}<span>${kmTxt(chosen.routeKm)} · ~${minTxt(chosen.routeKm)}</span>`;
+      el.style.cssText = `pointer-events:none;display:flex;align-items:center;gap:4px;white-space:nowrap;padding:4px 10px 4px 8px;border-radius:9999px;background:${ROUTE_BLUE};color:#fff;font:700 12.5px/1.2 ${font};box-shadow:0 2px 8px rgba(11,71,161,.45);border:2px solid #fff;z-index:4;`;
+      midMarker = new maplibregl.Marker({ element: el, anchor: "center" }).setLngLat(mid).addTo(map);
+      shelterMarkersRef.current.push(midMarker);
+    }
+    placeTags();
+    placeMid();
+    map.on("moveend", placeTags);
+    map.on("zoom", placeMid);
+    return () => {
+      map.off("moveend", placeTags);
+      map.off("zoom", placeMid);
+      shelterMarkersRef.current.forEach((m) => m.remove());
+      shelterMarkersRef.current = [];
+    };
+  }, [ready, activeShelters, selShelter, bn]);
 
   // ---------- pointer interaction (registered once) ----------
   useEffect(() => {
@@ -1344,6 +1924,11 @@ export const FloodMapExplorer: React.FC<Props> = ({ lang, targetDate, onChangeTa
       if (frame) return;
       frame = requestAnimationFrame(() => {
         frame = 0;
+        if ((e.originalEvent?.target as Element | null)?.closest?.(".rk-shelter-marker")) {
+          setHover(null);
+          popupRef.current?.remove();
+          return;
+        }
         const f = pick(e);
         if (!f) {
           setHover(null);
@@ -1388,6 +1973,8 @@ export const FloodMapExplorer: React.FC<Props> = ({ lang, targetDate, onChangeTa
       popupRef.current?.remove();
     };
     const onClick = (e: maplibregl.MapMouseEvent) => {
+      // Shelter markers handle their own clicks (select that shelter); never treat them as a map click.
+      if ((e.originalEvent?.target as Element | null)?.closest?.(".rk-shelter-marker")) return;
       const f = pick(e);
       const { sel: s, index: I, bn: B } = live.current;
       if (pickingRef.current && f) {
@@ -1479,9 +2066,18 @@ export const FloodMapExplorer: React.FC<Props> = ({ lang, targetDate, onChangeTa
       checkPoint({ lng, lat, source: "gps" }, true);
     } catch (e) {
       setNotice((e as Error).message);
+      setGpsIssue((e as Error).message || "unavailable");
     } finally {
       setLocating(false);
     }
+  };
+
+  /** A demo chip: check the curated spot's anchor, which runs the whole Point Check + shelter flow. */
+  const tryDemoSpot = (spot: DemoSpot) => {
+    setPicking(false);
+    setGpsIssue(null);
+    setNotice(null);
+    checkPoint({ lng: spot.anchor[0], lat: spot.anchor[1], source: "demo" }, true);
   };
 
   const submitCoords = (e: React.FormEvent) => {
@@ -1958,6 +2554,214 @@ const StationPanel = () => {
   );
 };
 
+// "Try a demo location": six curated spots with authored shelters and routes (works without GPS).
+const DemoChips = ({ onMap = false }: { onMap?: boolean }) => (
+  <div className={onMap ? "flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] whitespace-nowrap rounded-xl border border-rk-line bg-rk-surface/95 px-2 py-1.5 shadow-[var(--rk-shadow-float)] backdrop-blur" : ""}>
+    <span className={`shrink-0 text-[12px] font-semibold text-rk-muted ${onMap ? "" : "block mb-1.5"}`}>{tr("Try a demo location", "ডেমো স্থান দেখুন")}</span>
+    <span className={onMap ? "contents" : "flex flex-wrap gap-1.5"}>
+      {DEMO_SPOTS.map((spot) => {
+        const active = activeShelters?.spot?.id === spot.id;
+        return (
+          <button
+            key={spot.id}
+            type="button"
+            onClick={() => tryDemoSpot(spot)}
+            aria-pressed={active}
+            className={`shrink-0 h-8 px-3 rounded-full border text-[13px] font-semibold transition-colors ${active ? "border-[#1565D8] bg-[#1565D8] text-white" : "border-rk-line bg-rk-surface text-rk-forest hover:border-[#1565D8] hover:bg-[#EEF4FF]"}`}
+          >
+            {bn ? spot.bn : spot.en}
+          </button>
+        );
+      })}
+    </span>
+  </div>
+);
+
+// What the symbols on the shelter map mean (shown instead of the flood legend while a route is up).
+const ShelterKey = () => (
+  <div>
+    <p className="text-[13px] font-bold text-rk-forest">{tr("Shelter map key", "আশ্রয়কেন্দ্র মানচিত্রের চিহ্ন")}</p>
+    <ul className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 text-[12px] text-rk-ink">
+      <li className="flex items-center gap-2">
+        <span aria-hidden="true" className="h-5 w-5 shrink-0 rounded-full border-2 border-white shadow inline-flex items-center justify-center" style={{ background: ROUTE_BLUE }} dangerouslySetInnerHTML={{ __html: SVG_PERSON.replace('width="22" height="22"', 'width="12" height="12"') }} />
+        {tr("You", "আপনি")}
+      </li>
+      <li className="flex items-center gap-2">
+        <span aria-hidden="true" className="relative h-2.5 w-7 shrink-0 rounded-full" style={{ background: ROUTE_BLUE, boxShadow: `0 0 0 2px ${ROUTE_DARK}` }} />
+        {tr("Shortest route", "সবচেয়ে ছোট পথ")}
+      </li>
+      <li className="col-span-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+        <span className="font-semibold text-rk-muted">{tr("Shelters:", "আশ্রয়কেন্দ্র:")}</span>
+        {(["open", "filling", "almost", "full"] as ShelterStatus[]).map((st) => (
+          <span key={st} className="inline-flex items-center gap-1.5">
+            <span aria-hidden="true" className="h-4 w-4 shrink-0 border-2 border-white shadow inline-flex items-center justify-center" style={{ background: SHELTER_STATUS[st].color, borderRadius: "50% 50% 50% 0", transform: "rotate(-45deg)" }}>
+              <span style={{ transform: "rotate(45deg)", display: "inline-flex" }} dangerouslySetInnerHTML={{ __html: SVG_SHELTER(8) }} />
+            </span>
+            {bn ? SHELTER_STATUS[st].bn : SHELTER_STATUS[st].en}
+          </span>
+        ))}
+      </li>
+      <li className="col-span-2 flex items-center gap-2 text-rk-muted">
+        <span aria-hidden="true" className="h-0 w-7 shrink-0 border-t-[3px] border-dashed border-[#56645D]" />
+        {tr("Route you looked at before", "আগে দেখা পথ")}
+      </li>
+    </ul>
+  </div>
+);
+
+// First-glance card on the map: where to go, how far, how long.
+const RouteCard = () => {
+  const set = activeShelters;
+  const sh = set?.shelters.find((x) => x.id === (selShelter ?? set.bestId));
+  if (!set || !sh) return null;
+  const isBest = sh.id === set.bestId;
+  const lev = point && pointResult?.place ? levels.get(pointResult.place.district.pcode) : undefined;
+  return (
+    <div className="rounded-2xl border-2 bg-rk-surface/97 shadow-[var(--rk-shadow-float)] backdrop-blur px-2.5 py-2 sm:px-3 sm:py-2.5" style={{ borderColor: ROUTE_BLUE }} role="status" aria-live="polite">
+      <div className="flex items-center gap-2.5">
+        <span aria-hidden="true" className="h-10 w-10 shrink-0 rounded-xl inline-flex items-center justify-center shadow" style={{ background: SHELTER_STATUS[sh.status].color }} dangerouslySetInnerHTML={{ __html: SVG_SHELTER(22) }} />
+        <div className="min-w-0 flex-1">
+          <p className="text-[10.5px] font-extrabold uppercase tracking-wider" style={{ color: ROUTE_BLUE }}>
+            {isBest ? tr("Go to the nearest shelter", "নিকটতম আশ্রয়কেন্দ্রে যান") : tr(`Route to shelter #${sh.rank}`, `আশ্রয়কেন্দ্র #${n(sh.rank)}-এর পথ`)}
+          </p>
+          <p className="truncate text-[14px] font-extrabold text-rk-forest leading-tight">{bn ? sh.bn : sh.en}</p>
+          <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[12.5px] sm:text-[13px] font-bold whitespace-nowrap" style={{ color: ROUTE_DARK }}>
+            <span aria-hidden="true" className="inline-flex" dangerouslySetInnerHTML={{ __html: SVG_WALK }} />
+            {n(sh.routeKm.toFixed(1))} {tr("km", "কিমি")} · ~{n(walkMinutes(sh.routeKm))} {tr("min walk", "মিনিট হাঁটা")}
+            <span className="hidden sm:inline ml-1 rounded-full px-1.5 py-0.5 text-[10.5px] font-bold" style={{ background: `${SHELTER_STATUS[sh.status].color}22`, color: sh.status === "full" ? "#6F6B62" : SHELTER_STATUS[sh.status].color }}>
+              {bn ? SHELTER_STATUS[sh.status].bn : SHELTER_STATUS[sh.status].en}
+            </span>
+          </p>
+        </div>
+      </div>
+      <p className={`mt-1.5 text-[11.5px] text-rk-muted leading-snug ${lev != null && lev >= 2 ? "" : "hidden sm:block"}`}>
+        <span className="hidden sm:inline">{tr("Follow the blue line from you to the shelter.", "আপনার অবস্থান থেকে নীল রেখা ধরে আশ্রয়কেন্দ্রে যান।")}</span>
+        {lev != null && lev >= 2 && <strong className="ml-1" style={{ color: LEVELS[lev].ink }}>{tr("Roads may be flooded. Move early.", "রাস্তা প্লাবিত হতে পারে। আগেভাগে রওনা দিন।")}</strong>}
+      </p>
+    </div>
+  );
+};
+
+const gpsIssueBox = () =>
+  gpsIssue ? (
+    <p className="mt-2 rounded-lg bg-rk-warning-soft px-3 py-2 text-[13px] text-rk-ink" role="status">
+      {gpsIssue === "outside"
+        ? tr("Your location seems to be outside Bangladesh, so there are no shelters to show.", "আপনার অবস্থান বাংলাদেশের বাইরে মনে হচ্ছে, তাই আশ্রয়কেন্দ্র দেখানো যাচ্ছে না।")
+        : tr("Your location is not available right now.", "এখন আপনার অবস্থান পাওয়া যাচ্ছে না।")}{" "}
+      {tr("Try one of the demo locations below instead.", "এর বদলে নিচের একটি ডেমো স্থান চেষ্টা করুন।")}
+    </p>
+  ) : null;
+
+// Shelters for the checked point: the nearest by route on top, then the others by route length.
+/** The map's shelter pin in the panel: status colour, shelter icon, rank badge. */
+const shelterPin = (sh: Shelter, size: number, best: boolean) => (
+  <span aria-hidden="true" className="relative shrink-0 inline-block" style={{ width: size, height: size }}>
+    <span className="absolute inset-0 border-2 border-white shadow" style={{ background: SHELTER_STATUS[sh.status].color, borderRadius: "50% 50% 50% 0", transform: "rotate(-45deg)" }} />
+    <span className="absolute inset-0 inline-flex items-center justify-center" dangerouslySetInnerHTML={{ __html: SVG_SHELTER(Math.round(size * 0.5)) }} />
+    <span className="absolute -top-1.5 -right-2 min-w-[18px] h-[18px] px-1 rounded-full border-2 border-white inline-flex items-center justify-center text-[10px] font-extrabold text-white" style={{ background: best ? ROUTE_DARK : "#173D32" }}>{n(sh.rank)}</span>
+  </span>
+);
+
+const ShelterSection = (districtCode: string | undefined) => {
+  const set = activeShelters;
+  if (!set) return null;
+  const kmTxt = (km: number) => `${n(km.toFixed(1))} ${tr("km", "কিমি")}`;
+  const minTxt = (km: number) => `~${n(walkMinutes(km))} ${tr("min on foot", "মিনিট হেঁটে")}`;
+  const statusPill = (st: ShelterStatus) => (
+    <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold" style={{ background: `${SHELTER_STATUS[st].color}22`, color: st === "full" ? "#6F6B62" : SHELTER_STATUS[st].color }}>
+      <span aria-hidden="true" className="h-2 w-2 rounded-full" style={{ background: SHELTER_STATUS[st].color }} />
+      {bn ? SHELTER_STATUS[st].bn : SHELTER_STATUS[st].en}
+    </span>
+  );
+  const note = (
+    <p className="mt-2 text-[11px] text-rk-muted leading-snug">
+      {tr("Demo: shelter locations and routes are simulated, not real.", "ডেমো: আশ্রয়কেন্দ্রের অবস্থান ও পথ সিমুলেটেড, আসল নয়।")}{" "}
+      <a href="tel:999" className="font-semibold text-rk-danger underline underline-offset-2">{tr("In an emergency call 999.", "জরুরি প্রয়োজনে ৯৯৯-এ ফোন করুন।")}</a>
+    </p>
+  );
+  const best = set.shelters.find((x) => x.id === set.bestId);
+  if (!best) {
+    return (
+      <div className="mt-3 rounded-xl border border-rk-line bg-rk-surface p-3">
+        <p className="text-[13px] text-rk-ink">{tr("No demo shelters were found within 10 km of this spot.", "এই জায়গার ১০ কিমির মধ্যে কোনো ডেমো আশ্রয়কেন্দ্র পাওয়া যায়নি।")}</p>
+        {note}
+      </div>
+    );
+  }
+  const air = set.shelters.find((x) => x.id === set.airId);
+  const lev = districtCode ? levels.get(districtCode) : undefined;
+  const others = set.shelters.filter((x) => x.id !== best.id);
+  const chosenId = selShelter ?? best.id;
+  return (
+    <div className="mt-3 space-y-2">
+      <button
+        type="button"
+        onClick={() => setSelShelter(best.id)}
+        aria-pressed={chosenId === best.id}
+        className={`w-full text-left rounded-xl border-2 p-3 transition-colors ${chosenId === best.id ? "border-[#1565D8] bg-[#EEF4FF]" : "border-rk-line bg-rk-surface hover:border-[#1565D8]"}`}
+      >
+        <span className="flex items-start gap-2.5">
+          <span className="mt-1">{shelterPin(best, 36, true)}</span>
+          <span className="flex-1 min-w-0">
+            <span className="block font-mono text-[11px] uppercase tracking-wider text-[#1565D8]">{tr("Nearest shelter", "নিকটতম আশ্রয়কেন্দ্র")}</span>
+            <span className="block text-[15px] font-extrabold text-rk-forest leading-snug">{bn ? best.bn : best.en}</span>
+            <span className="mt-0.5 flex items-center gap-1.5 text-[14px] font-bold" style={{ color: ROUTE_DARK }}>
+              <span aria-hidden="true" className="inline-flex" dangerouslySetInnerHTML={{ __html: SVG_WALK }} />
+              {kmTxt(best.routeKm)} {tr("by road", "পথে")} · {minTxt(best.routeKm)}
+            </span>
+            <span className="mt-1 flex flex-wrap items-center gap-1.5 text-[12px] text-rk-muted">
+              {bn ? SHELTER_TYPE[best.type].bn : SHELTER_TYPE[best.type].en} · {tr(`room for ${best.cap.toLocaleString("en-GB")}`, `ধারণক্ষমতা ${n(best.cap)}`)} {statusPill(best.status)}
+            </span>
+          </span>
+        </span>
+        {air && air.id !== best.id && (
+          <span className="mt-2 block rounded-lg bg-white/80 px-2.5 py-1.5 text-[12px] text-rk-ink">
+            {tr(`Closest on the map is #${air.rank}, but the road is ${air.routeKm.toFixed(1)} km.`, `মানচিত্রে সবচেয়ে কাছে #${n(air.rank)}, কিন্তু পথে ${n(air.routeKm.toFixed(1))} কিমি।`)}
+          </span>
+        )}
+        {lev != null && lev >= 2 && (
+          <span className="mt-2 flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[12px] font-semibold" style={{ background: LEVELS[lev].soft, color: LEVELS[lev].ink }}>
+            <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" /> {tr("Roads may be flooded. Move early.", "রাস্তা প্লাবিত হতে পারে। আগেভাগে রওনা দিন।")}
+          </span>
+        )}
+      </button>
+      {others.length > 0 && (
+        <ol className="divide-y divide-rk-line rounded-xl border border-rk-line bg-rk-surface overflow-hidden" aria-label={tr("Other shelters, by route length", "অন্যান্য আশ্রয়কেন্দ্র, পথের দূরত্ব অনুযায়ী")}>
+          {others.map((sh) => {
+            const full = sh.status === "full";
+            return (
+              <li key={sh.id}>
+                <button
+                  type="button"
+                  onClick={() => setSelShelter(sh.id)}
+                  aria-pressed={chosenId === sh.id}
+                  className={`w-full min-h-11 px-2.5 py-2 flex items-center gap-2.5 text-left hover:bg-rk-secondary ${chosenId === sh.id ? "bg-[#EEF4FF]" : ""} ${full ? "opacity-60" : ""}`}
+                >
+                  {shelterPin(sh, 26, false)}
+                  <span className="flex-1 min-w-0">
+                    <span className="block truncate text-[13px] font-semibold text-rk-forest">{bn ? sh.bn : sh.en}</span>
+                    <span className="block truncate text-[11px] text-rk-muted">{bn ? SHELTER_TYPE[sh.type].bn : SHELTER_TYPE[sh.type].en}</span>
+                  </span>
+                  <span className="shrink-0 text-right">
+                    <span className="block font-mono text-[12px] font-bold text-rk-ink">{kmTxt(sh.routeKm)}</span>
+                    <span className="block text-[11px] text-rk-muted">~{n(walkMinutes(sh.routeKm))} {tr("min", "মিনিট")}</span>
+                  </span>
+                  <span className="shrink-0 w-[74px] text-right">{statusPill(sh.status)}</span>
+                </button>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+      {note}
+      <details className="lg:hidden rounded-xl border border-rk-line bg-rk-surface px-3 py-2">
+        <summary className="cursor-pointer text-[12px] font-semibold text-rk-forest">{tr("What the map symbols mean", "মানচিত্রের চিহ্নের অর্থ")}</summary>
+        <div className="mt-2">{ShelterKey()}</div>
+      </details>
+    </div>
+  );
+};
+
 const PointPanel = () => {
   if (!point || !pointResult) return null;
   const c = pointResult.check;
@@ -1994,7 +2798,6 @@ const PointPanel = () => {
     : null;
   const elevation = districtCode && terrainStats?.[districtCode] ? terrainStats[districtCode].median_m : null;
   const lev = districtCode ? levels.get(districtCode) : undefined;
-  const fac = districtCode ? demoFacilities(districtCode, lev ?? null) : null;
 
   return (
     <section aria-labelledby="rk-point-title" className="rounded-2xl border-2 border-rk-brand/40 bg-rk-surface p-4">
@@ -2022,6 +2825,14 @@ const PointPanel = () => {
           <X className="w-4 h-4" aria-hidden="true" />
         </button>
       </div>
+
+      {!pointResult.loading && ShelterSection(districtCode)}
+      {!pointResult.loading && !districtCode && (
+        <div className="mt-3">
+          {gpsIssueBox()}
+          <div className="mt-2">{DemoChips({})}</div>
+        </div>
+      )}
 
       {pointResult.loading && (
         <div className="mt-3 flex items-center gap-3 rounded-xl border border-rk-line bg-rk-page p-4">
@@ -2166,23 +2977,6 @@ const PointPanel = () => {
                 <span className="text-[10px] font-semibold text-blue-800 mt-0.5 leading-tight">{tr("Flood Centre", "বন্যা পূর্বাভাস")}</span>
               </a>
             </div>
-          </div>
-
-          {/* Nearby Registered Facilities & Shelters */}
-          <div className="rounded-xl border border-rk-line bg-rk-surface p-3">
-            <h3 className="text-[13px] font-bold text-rk-forest flex items-center gap-1.5">
-              <Building2 className="w-4 h-4 text-rk-brand shrink-0" aria-hidden="true" />
-              {tr("Facilities & shelters (demo estimate)", "স্থাপনা ও আশ্রয়কেন্দ্র (ডেমো অনুমান)")}
-            </h3>
-            {fac && (
-              <>
-                <ul className="mt-2 grid grid-cols-2 gap-1.5 text-[13px]">
-                  <li className="rounded-lg bg-rk-secondary/70 px-2.5 py-1.5"><strong className="text-rk-forest">{n(fac.shelters)}</strong> {tr("flood shelters in the district", "জেলায় বন্যা আশ্রয়কেন্দ্র")}</li>
-                  <li className="rounded-lg bg-rk-secondary/70 px-2.5 py-1.5"><strong className="text-rk-forest">{n(fac.atRisk)}</strong> {tr("facilities at simulated risk", "স্থাপনা সিমুলেটেড ঝুঁকিতে")}</li>
-                </ul>
-                <p className="mt-1.5 text-[11px] text-rk-muted leading-snug">{tr("Demo estimate for the district, not a list of real places. In a real emergency call 999 or ask the Union Parishad for the nearest shelter.", "জেলার জন্য ডেমো অনুমান, আসল স্থানের তালিকা নয়। প্রকৃত জরুরি অবস্থায় ৯৯৯-এ ফোন করুন বা কাছের আশ্রয়কেন্দ্রের জন্য ইউনিয়ন পরিষদে যোগাযোগ করুন।")}</p>
-              </>
-            )}
           </div>
 
           {/* Key Environmental Snapshot */}
@@ -2548,6 +3342,8 @@ const PanelBody = () => {
           {locating ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> : <Crosshair className="w-4 h-4" aria-hidden="true" />}
           {tr("Use my location", "আমার অবস্থান ব্যবহার করুন")}
         </button>
+        {gpsIssueBox()}
+        <div className="mt-2.5">{DemoChips({})}</div>
         <details className="mt-2">
           <summary className="cursor-pointer text-[13px] font-semibold text-rk-muted">{tr("Enter coordinates", "স্থানাঙ্ক লিখুন")}</summary>
           <form onSubmit={submitCoords} className="mt-2 flex gap-2">
@@ -2734,6 +3530,15 @@ return (
         )}
       </div>
 
+      {/* Demo locations: run the whole Point Check + shelter flow without GPS */}
+      <div className="absolute left-3 right-12 top-[64px] lg:top-3 lg:left-[364px] lg:right-14 z-10 flex">
+        <div className="min-w-0 max-w-full">{DemoChips({ onMap: true })}</div>
+      </div>
+
+      {routeMode && (
+        <div className="absolute left-3 right-12 top-[112px] sm:right-auto sm:w-[340px] lg:top-[66px] z-10">{RouteCard()}</div>
+      )}
+
       {/* Quick actions under the zoom buttons */}
       <div className="absolute right-[10px] top-[124px] z-10 flex flex-col gap-1.5">
         <button type="button" onClick={resetToBangladesh} title={tr("Show all of Bangladesh", "পুরো বাংলাদেশ")} aria-label={tr("Show all of Bangladesh", "পুরো বাংলাদেশ দেখুন")} className="h-[29px] w-[29px] rounded bg-white shadow-[0_0_0_2px_rgba(0,0,0,0.1)] inline-flex items-center justify-center text-rk-forest hover:bg-rk-secondary">
@@ -2745,7 +3550,7 @@ return (
       </div>
 
       {/* Day strip: the main day navigation of the demo, with a Normal/Watch/Warning/Severe bar per day. */}
-      <div className="absolute left-2 right-2 bottom-[140px] lg:bottom-3 lg:left-3 lg:right-[128px] z-10 rounded-2xl border border-rk-line bg-rk-surface/95 shadow-[var(--rk-shadow-float)] backdrop-blur px-2 pt-1.5 pb-2" role="group" aria-label={tr("Choose a day of the simulated scenario", "সিমুলেটেড দৃশ্যপটের একটি দিন বেছে নিন")}>
+      <div className={`${routeMode ? "hidden lg:block" : ""} absolute left-2 right-2 bottom-[140px] lg:bottom-3 lg:left-3 lg:right-[128px] z-10 rounded-2xl border border-rk-line bg-rk-surface/95 shadow-[var(--rk-shadow-float)] backdrop-blur px-2 pt-1.5 pb-2`} role="group" aria-label={tr("Choose a day of the simulated scenario", "সিমুলেটেড দৃশ্যপটের একটি দিন বেছে নিন")}>
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-1">
           {demoBadge(true)}
           <span className="text-[11px] text-rk-muted">{tr("Not an official warning — see ffwc.gov.bd", "সরকারি সতর্কবার্তা নয় — ffwc.gov.bd দেখুন")}</span>
@@ -2803,10 +3608,10 @@ return (
       </div>
 
       {/* Safety status overlay — bottom-left of the map, above the day strip */}
-      <div className="hidden lg:block absolute left-3 bottom-[124px] z-10 w-[290px] rounded-2xl border border-rk-line bg-rk-surface/95 shadow-[var(--rk-shadow-float)] backdrop-blur overflow-hidden">
+      <div className="hidden lg:block absolute left-3 bottom-[178px] z-10 w-[290px] rounded-2xl border border-rk-line bg-rk-surface/95 shadow-[var(--rk-shadow-float)] backdrop-blur overflow-hidden">
         <LegendSafetyCard />
         <div className="border-t border-rk-line px-3 py-2.5 bg-rk-page/50">
-          {Legend({ compact: true })}
+          {routeMode ? ShelterKey() : Legend({ compact: true })}
         </div>
       </div>
 
