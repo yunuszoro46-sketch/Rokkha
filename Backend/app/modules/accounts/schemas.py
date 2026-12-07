@@ -50,6 +50,12 @@ class RegisterRequest(BaseModel):
         return _clean_email(value) if isinstance(value, str) else value
 
 
+class DemoLoginRequest(BaseModel):
+
+    # Which ready-made demo account to enter as.
+    role: Literal["rescuer", "admin", "user"]
+
+
 class LoginRequest(BaseModel):
 
     email: str = Field(max_length=254)

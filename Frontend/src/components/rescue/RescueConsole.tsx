@@ -1,0 +1,82 @@
+"use client";
+
+// The rescue portal: the mission map (default) and the live SOS board with
+// the real requests citizens sent. Without a rescuer login it offers the
+// one-click demo entry instead of a password form.
+
+import React, { useState } from "react";
+import { ListChecks, Map as MapIcon } from "lucide-react";
+import { AccountUser } from "@/services/auth";
+import { Language } from "@/lib/translations";
+import { RescuePanel } from "../RescuePanel";
+import { QuickEntry } from "../QuickEntry";
+import { RescueMissions } from "./RescueMissions";
+
+interface Props {
+  user: AccountUser | null;
+  lang: Language;
+  onEntered: (user: AccountUser) => void;
+  onOpenLogin: () => void;
+}
+
+export function RescueConsole({ user, lang, onEntered, onOpenLogin }: Props) {
+  const bn = lang === "bn";
+  const tr = (en: string, bnText: string) => (bn ? bnText : en);
+  const [view, setView] = useState<"missions" | "board">("missions");
+  const allowed = user?.role === "rescuer" || user?.role === "admin";
+
+  if (!allowed) {
+    return (
+      <div className="mx-auto max-w-md space-y-4 py-6">
+        <div className="text-center">
+          <h2 className="text-xl font-extrabold text-rk-forest">{tr("Rescue teams only", "শুধু উদ্ধারকারী দলের জন্য")}</h2>
+          <p className="mt-1 text-sm text-rk-muted">
+            {user
+              ? tr("This account is not a rescuer. Enter as the demo rescue team to see the mission map.", "এই অ্যাকাউন্টটি উদ্ধারকারীর নয়। মিশন মানচিত্র দেখতে ডেমো উদ্ধারকারী দল হিসেবে প্রবেশ করুন।")
+              : tr("One click, no password.", "এক ক্লিক, পাসওয়ার্ড লাগবে না।")}
+          </p>
+        </div>
+        <QuickEntry lang={lang} roles={["rescuer"]} onEntered={(u) => u && onEntered(u)} />
+        <button type="button" onClick={onOpenLogin} className="block w-full text-center text-sm font-semibold text-rk-muted underline underline-offset-4 hover:text-rk-forest">
+          {tr("Sign in with your own account", "নিজের অ্যাকাউন্ট দিয়ে লগ ইন করুন")}
+        </button>
+      </div>
+    );
+  }
+
+  const tabs = [
+    { id: "missions" as const, label: tr("Mission map", "মিশন মানচিত্র"), Icon: MapIcon },
+    { id: "board" as const, label: tr("Live SOS board", "লাইভ SOS বোর্ড"), Icon: ListChecks },
+  ];
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="inline-flex rounded-xl border border-rk-line bg-white p-1 shadow-xs" role="tablist">
+          {tabs.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={view === t.id}
+              onClick={() => setView(t.id)}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-bold transition ${view === t.id ? "bg-rk-forest text-white" : "text-rk-muted hover:bg-rk-page"}`}
+            >
+              <t.Icon className="h-4 w-4" />
+              {t.label}
+            </button>
+          ))}
+        </div>
+        <span className="text-xs text-rk-muted">
+          {view === "missions"
+            ? tr("Demo requests, real road routes", "ডেমো অনুরোধ, আসল সড়ক পথ")
+            : tr("Real requests sent with the SOS button", "SOS বোতামে পাঠানো আসল অনুরোধ")}
+        </span>
+      </div>
+      {view === "missions" ? (
+        <RescueMissions lang={lang} teamName={user?.team ? `${user.team.name}` : null} />
+      ) : (
+        <RescuePanel user={user} lang={lang} onOpenLogin={onOpenLogin} />
+      )}
+    </div>
+  );
+}
