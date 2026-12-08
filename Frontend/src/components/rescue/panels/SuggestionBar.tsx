@@ -6,7 +6,7 @@
 
 import React, { useState } from "react";
 import { Loader2, Sparkles } from "lucide-react";
-import type { OpsSuggestion, OpsTeam } from "@/services/operations";
+import type { OpsSuggestion } from "@/services/operations";
 import { BTN_MAIN, BTN_SOFT, LINK, PANEL, makeTr, n, readStore, writeStore } from "./ccShared";
 
 const SKIP_KEY = "rk.cc.skip";
@@ -30,14 +30,13 @@ function skip(s: OpsSuggestion) {
 
 interface Props {
   suggestions: OpsSuggestion[];
-  teams: OpsTeam[];
   bn: boolean;
   canSend: (s: OpsSuggestion) => boolean;
   onSend: (s: OpsSuggestion) => Promise<void>;
   embedded?: boolean;
 }
 
-export function SuggestionBar({ suggestions, teams, bn, canSend, onSend, embedded }: Props) {
+export function SuggestionBar({ suggestions, bn, canSend, onSend, embedded }: Props) {
   const tr = makeTr(bn);
   const [, setTick] = useState(0); // re-read the skip list after a skip
   const [more, setMore] = useState(false);
@@ -60,16 +59,12 @@ export function SuggestionBar({ suggestions, teams, bn, canSend, onSend, embedde
   return (
     <section aria-label={tr("AI suggestions", "এআই পরামর্শ")} className={embedded ? "space-y-2 p-3" : `${PANEL} pointer-events-auto w-full max-w-[640px] space-y-2 px-3 py-2`}>
       {list.map((s) => {
-        const team = teams.find((t) => t.id === s.team_id);
         const key = suggestionKey(s);
         return (
           <div key={key} className="flex flex-wrap items-center gap-2">
             <Sparkles className="h-4 w-4 shrink-0 text-rk-brand" aria-hidden="true" />
             <p className="min-w-0 flex-1 text-sm text-rk-ink">
               <b className="text-rk-forest">{tr("AI:", "এআই:")}</b> {bn ? s.reason_bn : s.reason_en}
-              {team && (
-                <span className="text-rk-muted"> · {tr(`Send ${team.name}?`, `${team.name} পাঠাবেন?`)} </span>
-              )}
               {s.demo && <span className="ml-1 rounded bg-rk-page px-1 text-[10px] font-bold uppercase text-rk-muted">{tr("demo", "ডেমো")}</span>}
             </p>
             <div className={`flex shrink-0 items-center gap-1.5 ${embedded ? "w-full justify-end" : ""}`}>

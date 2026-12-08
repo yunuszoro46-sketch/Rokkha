@@ -7,7 +7,8 @@
 // from the nearest team). No chat, no actions. In "public" mode it reads the
 // public endpoint, which carries no personal data.
 
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
+import { NEED_TEXT, type ShortNeed } from "@/lib/rescueLabels";
 import type { OpsMode } from "./useOpsState";
 import { CommandMap, type CommandMapHandle, type Hover, type MapFocus, type Selection } from "./CommandMap";
 import { useOpsState } from "./useOpsState";
@@ -33,6 +34,14 @@ export function PublicLiveMap({ bn, mode = "public" }: Props) {
   const [selected, setSelected] = useState<Selection | null>(null);
   const [focus, setFocus] = useState<MapFocus | null>(null);
   const [hot, setHot] = useState<Hover | null>(null);
+  // Leaving a district (or focusing another) closes an area card that belongs to it.
+  const lastFocus = useRef<string | null>(null);
+  useEffect(() => {
+    const now = focus?.pcode ?? null;
+    if (now === lastFocus.current) return;
+    lastFocus.current = now;
+    setSelected((s) => (s?.kind === "area" && !(now && s.id.startsWith(now)) ? null : s));
+  }, [focus]);
   const area = selected?.kind === "area" ? pub?.areas.find((a) => a.pcode === selected.id) : null;
   const c = pub?.counts;
   const stat = (v: { real: number; demo: number } | undefined) => (v ? n(v.real + v.demo, bn) : "–");
@@ -50,7 +59,7 @@ export function PublicLiveMap({ bn, mode = "public" }: Props) {
       </div>
       <p className="text-rk-ink">{tr(`${n(area.waiting, bn)} people waiting`, `${n(area.waiting, bn)} জন অপেক্ষায়`)}</p>
       {Object.keys(area.by_need).length > 0 && (
-        <p className="text-xs text-rk-muted">{Object.entries(area.by_need).map(([k, v]) => `${k.replace(/_/g, " ")}: ${n(v as number, bn)}`).join(" · ")}</p>
+        <p className="text-xs text-rk-muted">{Object.entries(area.by_need).map(([k, v]) => `${NEED_TEXT[k as ShortNeed] ? (bn ? NEED_TEXT[k as ShortNeed].bn : NEED_TEXT[k as ShortNeed].en) : tr("Other help", "অন্য সাহায্য")}: ${n(v as number, bn)}`).join(" · ")}</p>
       )}
     </section>
   );

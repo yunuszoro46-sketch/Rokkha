@@ -26,7 +26,7 @@ export function SideStats({ counts, offline, bn, demoOnly }: { counts: OpsCounts
   const tr = makeTr(bn);
   const items = [
     { key: "under_served" as const, label: tr("areas need help", "এলাকায় সাহায্য দরকার"), color: STATE_COLOR.red },
-    { key: "open_requests" as const, label: tr("people waiting", "জন অপেক্ষায়"), color: STATE_COLOR.amber },
+    { key: "people_waiting" as const, label: tr("people waiting", "জন অপেক্ষায়"), color: STATE_COLOR.amber },
     { key: "teams_active" as const, label: tr("teams active", "দল কাজে"), color: STATE_COLOR.green },
   ];
   return (

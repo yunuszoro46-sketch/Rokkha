@@ -206,6 +206,11 @@ export const RescuePanel: React.FC<RescuePanelProps> = ({ user, lang = "en", onO
         <div className="text-sm font-semibold text-rk-ink">
           {myTeam
             ? tr(`Your team: ${myTeam.name} (${myTeam.organization})`, `আপনার দল: ${myTeam.name} (${myTeam.organization})`)
+            : user?.role === "admin"
+            ? tr(
+                "You are a moderator: you see every request here and direct teams from the Moderator panel.",
+                "আপনি মডারেটর: এখানে সব অনুরোধ দেখবেন, আর মডারেটর প্যানেল থেকে দল পাঠাবেন।"
+              )
             : tr(
                 "Your account is not in a team yet, so you can look but not accept requests. Ask an admin to add you to a team.",
                 "আপনার অ্যাকাউন্ট এখনো কোনো দলে নেই, তাই আপনি দেখতে পারবেন কিন্তু অনুরোধ গ্রহণ করতে পারবেন না। একজন অ্যাডমিনকে দলে যুক্ত করতে বলুন।"

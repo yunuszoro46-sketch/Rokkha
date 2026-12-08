@@ -114,3 +114,31 @@ export function getScenarioRivers(): Promise<RiverSeries[]> {
     .catch(async () => (await saved()).rivers);
   return rivers;
 }
+
+export interface ScenarioShelter {
+  id: string;
+  area_id: string;
+  district_pcode: string;
+  name_en: string;
+  name_bn: string;
+  kind: string;
+  capacity: number;
+  status: "open" | "filling" | "almost" | "full";
+  lng: number;
+  lat: number;
+  /** Always true today: only the demo world has shelters; they are labelled "Demo shelter". */
+  demo: boolean;
+}
+
+let shelters: Promise<ScenarioShelter[]> | null = null;
+
+/** Shelters near the rescue areas (demo only; empty in live mode). */
+export function getScenarioShelters(): Promise<ScenarioShelter[]> {
+  shelters ??= getJson<{ shelters: ScenarioShelter[] }>("/scenario/shelters")
+    .then((r) => r.shelters)
+    .catch(() => {
+      shelters = null;
+      return [];
+    });
+  return shelters;
+}

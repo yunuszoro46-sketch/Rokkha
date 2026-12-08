@@ -1,5 +1,6 @@
 "use client";
 
+import { formatDay } from "@/lib/dates";
 import React, { useState, useEffect, useMemo, type ReactNode } from "react";
 import dynamic from "next/dynamic";
 import {
@@ -680,8 +681,9 @@ export function CitizenPortalApp({
       ? DIVISIONS_BN[meta?.division || ""] || meta?.division || "বাংলাদেশ"
       : meta?.division || hist?.division || "Bangladesh";
 
-    const rank = hist?.rank ?? 1;
-    const eventsObserved = hist?.events_observed ?? 6;
+    // Rank among the 64 districts by past floods (2016-2024 satellite record); null when not computed.
+    const rank: number | null = typeof hist?.rank === "number" ? hist.rank : null;
+    const eventsObserved = hist?.events_observed ?? 0;
     const eventsFlooded = hist?.events_flooded ?? 0;
     const maxFloodedShare = hist?.max_flooded_share
       ? (hist.max_flooded_share * 100).toFixed(1) + "%"
@@ -703,17 +705,17 @@ export function CitizenPortalApp({
     const riskBadge =
       pred?.alert_level === "alert"
         ? {
-            text: isBn ? "সতর্কতা" : "ALERT",
-            color: "bg-rk-danger text-white",
+            text: isBn ? "বিপদ" : "Danger",
+            color: "bg-rk-risk-alert text-white",
           }
         : pred?.alert_level === "watch"
           ? {
-              text: isBn ? "নজরদারি" : "WATCH",
-              color: "bg-rk-warning-accent text-white",
+              text: isBn ? "প্রস্তুত থাকুন" : "Get ready",
+              color: "bg-rk-risk-watch text-rk-forest",
             }
           : pred?.alert_level === "none"
             ? {
-                text: isBn ? "কম সম্ভাবনা" : "LOW CHANCE",
+                text: isBn ? "কম ঝুঁকি" : "Low risk",
                 color: "bg-rk-risk-low text-rk-forest",
               }
             : pred?.status === "unsupported"
@@ -1344,13 +1346,19 @@ export function CitizenPortalApp({
                   <div className="text-[10px] sm:text-xs text-rk-muted">
                     {districtReport.division}{" "}
                     {lang === "bn" ? "বিভাগ" : "Division"} •{" "}
-                    {lang === "bn" ? "জাতীয় র‍্যাংক #" : "National Rank #"}
                     {lang === "bn"
-                      ? toBnNum(districtReport.rank)
-                      : districtReport.rank}{" "}
-                    / {lang === "bn" ? "৬৪" : "64"} •{" "}
-                    {lang === "bn" ? "পূর্বাভাস তারিখ:" : "Forecast Date:"}{" "}
-                    {lang === "bn" ? toBnNum(targetDate) : targetDate}
+                      ? `${scenario.week?.simulated ? "সিমুলেটেড " : ""}পূর্বাভাস: ${formatDay(targetDate, "bn")}`
+                      : `${scenario.week?.simulated ? "Simulated forecast" : "Forecast"} for ${formatDay(targetDate, "en")}`}
+                    {districtReport.rank !== null && (
+                      <>
+                        {" "}•{" "}
+                        <span title={lang === "bn" ? "২০১৬–২০২৪ সালের স্যাটেলাইটে দেখা বন্যার রেকর্ড অনুযায়ী ৬৪ জেলার মধ্যে অবস্থান (১ = সবচেয়ে বেশি বন্যা)" : "Where this district stands among all 64 by floods seen from satellite in 2016–2024 (1 = flooded most)"}>
+                          {lang === "bn"
+                            ? `অতীত বন্যার রেকর্ডে ৬৪ জেলার মধ্যে ${toBnNum(districtReport.rank)} নম্বর`
+                            : `Past floods: #${districtReport.rank} of 64 districts (1 = flooded most, 2016–2024)`}
+                        </span>
+                      </>
+                    )}
                   </div>
                 </DialogHeader>
 

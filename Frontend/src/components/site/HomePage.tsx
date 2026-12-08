@@ -1,5 +1,6 @@
 "use client";
 
+import { useScenario } from "@/state/scenario";
 import React from "react";
 import {
   ArrowRight,
@@ -71,6 +72,8 @@ export const HomePage: React.FC<HomePageProps> = ({
       year: "numeric",
     },
   );
+  const scenarioState = useScenario();
+  const isToday = !scenarioState.week || scenarioState.day === scenarioState.week.today;
   const onAlert = predictions.filter((p) => p.alert_level === "alert");
   const onWatch = predictions.filter((p) => p.alert_level === "watch");
 
@@ -137,10 +140,9 @@ export const HomePage: React.FC<HomePageProps> = ({
             <div className="mt-7 rounded-2xl border border-rk-line bg-white/90 p-4 max-w-xl shadow-xs">
               <div className="flex items-center justify-between">
                 <span className="font-mono text-[11px] font-bold uppercase tracking-wider text-rk-muted">
-                  {tr(
-                    "Today's Nationwide Situation",
-                    "আজকের সার্বিক পরিস্থিতি",
-                  )}{" "}
+                  {isToday
+                    ? tr("Across Bangladesh today", "আজ সারা বাংলাদেশে")
+                    : tr("Across Bangladesh on", "সারা বাংলাদেশে, তারিখ")}{" "}
                   · {dateLabel}
                 </span>
                 {issued && (
@@ -167,8 +169,8 @@ export const HomePage: React.FC<HomePageProps> = ({
                 {forecastState === "none" && (
                   <span className="text-rk-muted">
                     {tr(
-                      "Generating morning update…",
-                      "সকালের পূর্বাভাস প্রস্তুত হচ্ছে…",
+                      "No forecast for this day yet. That does not mean there is no risk.",
+                      "এই দিনের পূর্বাভাস এখনো নেই। এর মানে ঝুঁকি নেই, তা নয়।",
                     )}
                   </span>
                 )}

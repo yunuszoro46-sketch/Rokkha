@@ -31,7 +31,7 @@ export function StatsBar({ counts, offline, bn, pending, onOpenPending, unread, 
   // Real need is the main number; demo is a muted "+N demo" (the demo moderator sees only demo, labelled so).
   const items = [
     { key: "under_served" as const, label: tr("areas need help", "এলাকায় সাহায্য দরকার"), short: tr("need help", "সাহায্য দরকার"), color: STATE_COLOR.red },
-    { key: "open_requests" as const, label: tr("people waiting", "জন অপেক্ষায়"), short: tr("waiting", "অপেক্ষায়"), color: STATE_COLOR.amber },
+    { key: "people_waiting" as const, label: tr("people waiting", "জন অপেক্ষায়"), short: tr("waiting", "অপেক্ষায়"), color: STATE_COLOR.amber },
     { key: "teams_active" as const, label: tr("teams active", "দল কাজে"), short: tr("active", "কাজে"), color: STATE_COLOR.green },
   ];
   return (

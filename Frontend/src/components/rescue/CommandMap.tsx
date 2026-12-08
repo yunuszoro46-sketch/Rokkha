@@ -21,6 +21,7 @@ import { distKm, kmText } from "@/lib/geo";
 import { classifyRoute, segmentsAhead, zoneRing, SAFETY_COLOR, SAFETY_TEXT, type RouteSafety } from "@/lib/routeSafety";
 import type { OpsPerson, OpsTeam, PublicState } from "@/services/operations";
 import { roadRoute } from "@/services/routing";
+import { getScenarioShelters, type ScenarioShelter } from "@/services/scenario";
 import { DIVISIONS_BN, toBnNum } from "@/lib/translations";
 import { BANGLADESH_BBOX, loadDistricts, loadDivisions, loadIndex, loadMask, loadUpazilas, placeName, type Place } from "../map/geoData";
 import { POLL_MS, useOpsState, type OpsMode } from "./useOpsState";
@@ -292,6 +293,16 @@ export const CommandMap = forwardRef<CommandMapHandle, Props>(function CommandMa
         },
       });
       // Invisible: keeps the clustered tiles loaded so the HTML pins and bubbles can be read from it.
+      // Demo shelters near the rescue areas (GET /scenario/shelters), drawn under the people pins.
+      map.addSource("shelters", { type: "geojson", data: EMPTY_FC });
+      map.addLayer({ id: "shelters", type: "circle", source: "shelters", minzoom: 7.5, paint: { "circle-color": "#247A5B", "circle-radius": ["interpolate", ["linear"], ["zoom"], 8, 4, 12, 7], "circle-stroke-color": "#fff", "circle-stroke-width": 2 } });
+      getScenarioShelters().then((list) => {
+        if (!map.getStyle()) return;
+        (map.getSource("shelters") as maplibregl.GeoJSONSource).setData({
+          type: "FeatureCollection",
+          features: list.map((s) => ({ type: "Feature", geometry: { type: "Point", coordinates: [s.lng, s.lat] }, properties: { ...s } })),
+        });
+      });
       map.addLayer({ id: "people-anchor", type: "circle", source: "people", paint: { "circle-radius": 1, "circle-opacity": 0, "circle-stroke-opacity": 0 } });
 
       Promise.all([loadDivisions(), loadDistricts(), loadIndex()])
@@ -332,6 +343,12 @@ export const CommandMap = forwardRef<CommandMapHandle, Props>(function CommandMa
         if (areaKey) map.setFeatureState({ source: "areas", id: areaKey }, { hover: true });
         hoveredArea = areaKey;
       }
+      const shelter = map.getLayer("shelters") ? map.queryRenderedFeatures(e.point, { layers: ["shelters"] })[0] : undefined;
+      if (shelter) {
+        map.getCanvas().style.cursor = "";
+        popup.setLngLat(e.lngLat).setDOMContent(shelterTip(shelter.properties as unknown as ScenarioShelter, live.current.bn)).addTo(map);
+        return;
+      }
       const focused = focusRef.current?.info.pcode ?? null;
       // Inside the focused district the district itself needs no highlight.
       const highlight = distKey && distKey !== focused ? distKey : null;
@@ -358,6 +375,22 @@ export const CommandMap = forwardRef<CommandMapHandle, Props>(function CommandMa
       live.current.onHover?.(null);
       popup.remove();
     });
+
+    function shelterTip(sh: ScenarioShelter, b: boolean): HTMLElement {
+      const box = document.createElement("div");
+      box.style.cssText = "font:600 12px/1.4 var(--font-inter),var(--font-noto-bengali),sans-serif;color:#0f172a;min-width:150px";
+      const tag = document.createElement("div");
+      tag.style.cssText = "font-size:11px;font-weight:800;color:#247A5B";
+      tag.textContent = b ? "ডেমো আশ্রয়কেন্দ্র (অনুকরণ)" : "Demo shelter (simulated)";
+      const title = document.createElement("div");
+      title.style.cssText = "font-weight:800;font-size:13.5px";
+      title.textContent = b ? sh.name_bn : sh.name_en;
+      const sub = document.createElement("div");
+      sub.style.cssText = "color:#64748b;font-size:11px";
+      sub.textContent = b ? `ধারণক্ষমতা ${toBnNum(String(sh.capacity))} জন` : `Room for ${sh.capacity} people`;
+      box.append(tag, title, sub);
+      return box;
+    }
 
     function districtTip(p: DistrictFeature["properties"], switching: boolean): HTMLElement {
       const b = live.current.bn;

@@ -91,7 +91,20 @@ export function CommandCentre({ bn }: { bn: boolean }) {
     if (selected || sending || settingsFor) setRightTab("details");
   }, [selected, sending, settingsFor]);
 
-  const say = useCallback((kindOf: "ok" | "error", text: string) => setNotice({ kind: kindOf, text }), []);
+  // Any finished action (save, recall, send, close) ends "pick a place to send this team".
+  const say = useCallback((kindOf: "ok" | "error", text: string) => {
+    setArmed(null);
+    setNotice({ kind: kindOf, text });
+  }, []);
+  // So does opening anything else: settings, another tab, facilities or a dialog; and Esc.
+  useEffect(() => setArmed(null), [settingsFor, rightTab, facilities, approveOpen, closeOpen]);
+  useEffect(() => {
+    if (!armed) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setArmed(null);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [armed]);
+  useEffect(() => () => setArmed(null), []);
   useEffect(() => {
     if (notice?.kind !== "ok") return;
     const t = window.setTimeout(() => setNotice(null), 6000);
@@ -150,6 +163,7 @@ export function CommandCentre({ bn }: { bn: boolean }) {
     : undefined;
 
   const recall = async (team: OpsTeam) => {
+    setArmed(null);
     try {
       await act(() => recallTeam(team.id), (s) => ({ ...s, teams: s.teams.map((t) => (t.id === team.id ? { ...t, status: "returning" } : t)) }) as typeof s);
       say("ok", tr(`${team.name} is coming back to base.`, `${team.name} ঘাঁটিতে ফিরছে।`));
@@ -205,11 +219,11 @@ export function CommandCentre({ bn }: { bn: boolean }) {
       selection={selected}
       state={state}
       bn={bn}
-      onClose={() => setSelected(null)}
+      onClose={() => { setArmed(null); setSelected(null); }}
       onArm={(t) => { setArmed(t.id); if (phone) setSheet(null); }}
       onRecall={recall}
       onChooseTeam={(t, dest) => setSending({ teamId: t.id, dest })}
-      onSettings={(t) => setSettingsFor(t.id)}
+      onSettings={(t) => { setArmed(null); setSettingsFor(t.id); }}
     />
   ) : null;
 
@@ -396,7 +410,7 @@ export function CommandCentre({ bn }: { bn: boolean }) {
                     <div>
                       <h3 className="mb-1.5 px-1 text-[11px] font-bold uppercase tracking-wide text-rk-muted">{tr("AI suggestions", "এআই পরামর্শ")}</h3>
                       <div className={`${PANEL} overflow-hidden`}>
-                        <SuggestionBar suggestions={suggestions} teams={teams} bn={bn} canSend={canSendSuggestion} onSend={sendSuggestion} embedded />
+                        <SuggestionBar suggestions={suggestions} bn={bn} canSend={canSendSuggestion} onSend={sendSuggestion} embedded />
                       </div>
                     </div>
                   </>
@@ -484,7 +498,7 @@ export function CommandCentre({ bn }: { bn: boolean }) {
           {card && !(phone && sheet) && <div className={phone ? "w-full" : "w-[360px] shrink-0"}>{card}</div>}
           {!(phone && (card || sheet)) && (
             <div className="flex min-w-0 flex-1 justify-center">
-              <SuggestionBar suggestions={suggestions} teams={teams} bn={bn} canSend={canSendSuggestion} onSend={sendSuggestion} />
+              <SuggestionBar suggestions={suggestions} bn={bn} canSend={canSendSuggestion} onSend={sendSuggestion} />
             </div>
           )}
         </div>
@@ -509,7 +523,7 @@ export function CommandCentre({ bn }: { bn: boolean }) {
               <div className="h-[42vh] overflow-y-auto">
                 {sheet === "teams" && <div className="pt-2.5">{teamsPanel(true)}</div>}
                 {sheet === "chat" && <ChatPanel channels={channels} bn={bn} embedded />}
-                {sheet === "ai" && <SuggestionBar suggestions={suggestions} teams={teams} bn={bn} canSend={canSendSuggestion} onSend={sendSuggestion} embedded />}
+                {sheet === "ai" && <SuggestionBar suggestions={suggestions} bn={bn} canSend={canSendSuggestion} onSend={sendSuggestion} embedded />}
               </div>
             )}
           </div>

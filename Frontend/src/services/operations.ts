@@ -85,6 +85,11 @@ export interface OpsArea {
   need: number;
   help: number;
   waiting: number;
+  /** People a team is already on the way to or with. */
+  being_helped?: number;
+  /** The district's flood level and chance, the same the flood map shows. */
+  flood_level?: import("@/lib/levels").FloodLevel;
+  flood_chance?: number | null;
   by_need: Record<string, number>;
   state: AreaState;
   teams_on_site: string[];
@@ -111,7 +116,10 @@ export interface RealDemo {
 export interface OpsCounts {
   teams_active: RealDemo;
   under_served: RealDemo;
+  /** Requests still open (one request may be for several people). */
   open_requests: RealDemo;
+  /** People no team is helping yet: what "people waiting" shows. */
+  people_waiting: RealDemo;
 }
 
 export interface OpsState {
