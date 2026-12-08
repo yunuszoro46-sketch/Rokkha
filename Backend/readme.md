@@ -566,6 +566,7 @@ the district report and the rescue panel all read it, so they always agree for a
 | GET | `/scenario` | Mode (`demo` / `live`), the scenario's `today`, and every day of the week (today −2 … +5) with each district's `level` and the day's `counts` |
 | GET | `/scenario/day?day=YYYY-MM-DD` | One day: the same rows and counts, plus `alerts`, and in demo mode `satellite`, `rain` and `facilities` |
 | GET | `/scenario/rivers` | Daily river flow for the followed river sites (demo only; empty in live mode) |
+| GET | `/scenario/shelters` | Demo shelters near each demo rescue area (`demo: true`, name in English and Bangla, capacity, status); empty in live mode |
 
 - **Three levels** (`scenario/levels.py`, mirrored by `Frontend/src/lib/levels.ts`): `low` "Low risk", `get_ready`
   "Get ready", `danger` "Danger", plus `no_data`. They are the model's own `none` / `watch` / `alert` (cut-offs
@@ -581,6 +582,13 @@ the district report and the rescue panel all read it, so they always agree for a
   `flood_level` and `flood_chance`.
 - **Offline copy**: `Frontend/scripts/build_snapshot.py --scenario-only` saves the demo week to
   `Frontend/src/data/scenario_snapshot.json`; the portal uses it only when the backend cannot be reached.
+- **People, not requests**: rescue counts carry `people_waiting` (`{real, demo}`, the sum of `people` on requests no
+  team has taken yet). An area's `waiting` counts only people still waiting; people with a team coming are in
+  `being_helped`.
+- **Suggestions ask one question**: `reason_en` / `reason_bn` read like "Sunamganj Sadar: 18 people, no team. Send
+  Jaago Boat 1 (66.4 km, has food and water)?".
+- **Demo notes match their flags**: a demo person's note ("Family on the roof, need a boat.") sets the needs and
+  "water rising" that decide the priority, so the words and the priority badge agree.
 - Answers over 2 KB are gzip-compressed (the week is ~190 KB of JSON, ~11 KB sent).
 
 ### Rescue Command centre (moderator mode, shared live map)

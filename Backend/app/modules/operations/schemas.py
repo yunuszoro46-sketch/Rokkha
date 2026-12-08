@@ -151,6 +151,8 @@ class PublicArea(BaseModel):
     name: str
     state: str
     waiting: int
+    # People a team is already on the way to or with (not counted as waiting).
+    being_helped: int = 0
     by_need: dict[str, int]
     demo: bool
 
@@ -166,7 +168,10 @@ class PublicCounts(BaseModel):
     # Real and demo apart: made-up need must never look like real totals.
     teams_active: RealDemo
     under_served: RealDemo
+    # Requests still open (a request may be for several people).
     open_requests: RealDemo
+    # People no team is helping yet.
+    people_waiting: RealDemo
 
 
 class PublicState(BaseModel):

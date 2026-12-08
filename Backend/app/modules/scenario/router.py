@@ -29,3 +29,11 @@ async def get_rivers():
     """Daily river flow for the followed river sites (demo only; empty in live mode)."""
 
     return await service.rivers()
+
+
+@router.get("/shelters")
+async def get_shelters():
+
+    """Simulated shelters near every demo area, each marked `demo` (demo only; empty in live mode)."""
+
+    return await service.shelters()

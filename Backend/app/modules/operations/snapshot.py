@@ -146,6 +146,9 @@ async def _build(now: datetime, current: str, demo_on: bool, all_teams: list[dic
             "teams_active": _split(team_views, lambda t: t["status"] in ACTIVE),
             "under_served": _split(areas, lambda a: a["state"] in ("red", "amber")),
             "open_requests": {"real": len(requests), "demo": sum(1 for p in shown if p["demo"])},
+            # People (not requests) that no team is helping yet: what "people waiting" means on screen.
+            "people_waiting": {"real": sum(p.get("people", 1) for p in people if not p["demo"] and p["status"] == "available"),
+                               "demo": sum(p.get("people", 1) for p in people if p["demo"] and p["status"] == "available")},
         },
     }
 

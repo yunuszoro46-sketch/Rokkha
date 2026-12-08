@@ -94,3 +94,37 @@ def test_live_mode_never_shows_simulated_numbers(client):
     assert week["mode"] == "live" and week["simulated"] is False
     assert all(d["predictions"] == [] for d in week["days"])  # nothing stored in the test database
     assert get(client, "/rivers")["stations"] == []
+
+
+def test_demo_notes_flags_and_priority_agree():
+
+    for p in demo_world.people():
+        rank = demo_world.priority_rank(p)
+        if "roof" in p["note"] or "rising" in p["note"]:
+            assert rank < 2, p  # never "standard"
+        if "rising" in p["note"] or "window" in p["note"]:
+            assert p["water_rising"] and "house_danger" in p["needs"], p
+        if "labour" in p["note"]:
+            assert "pregnant" in p["vulnerable"] and "medical" in p["needs"] and rank == 0
+        if "children" in p["note"].lower() or "Child" in p["note"]:
+            assert "children" in p["vulnerable"]
+
+
+def test_every_demo_area_has_demo_shelters_nearby(client):
+
+    from app.modules.operations import geo
+
+    found = get(client, "/shelters")["shelters"]
+    for area in demo_world.OPERATING_AREAS:
+        near = [s for s in found if s["area_id"] == area["id"]]
+        assert len(near) >= 3 and all(s["demo"] for s in near)
+        assert all(geo.haversine_m((area["lng"], area["lat"]), (s["lng"], s["lat"])) < 8000 for s in near)
+
+
+def test_people_waiting_counts_people_not_requests(client):
+
+    admin = account(client, "admin@example.org", "admin")
+    picture = state(client, admin)
+    waiting = sum(p.get("people", 1) for p in picture["people"] if p["demo"] and p["status"] == "available")
+    assert picture["counts"]["people_waiting"]["demo"] == waiting
+    assert sum(a["waiting"] for a in picture["areas"] if a["demo"]) <= waiting

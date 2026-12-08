@@ -30,13 +30,19 @@ PLACES = ["Uttar Para", "Dakshin Para", "Purba Para", "Paschim Para", "Haor Para
           "Bazar Para", "Mia Bari", "Khan Bari", "Bandh Para", "Notun Gram", "Majher Char", "Kandi Para"]
 LANDMARKS = ["near the mosque", "behind the primary school", "by the embankment", "near the bazar",
              "beside the pond", "next to the tube well", "near the bridge"]
+# Each note says what it implies, and the person's flags are raised to match, so the note, the flags
+# and the priority always agree (someone on a roof with water rising is never "standard").
 NOTES = {
-    "injury": ["Man fell from the roof, leg badly hurt.", "Child with high fever and breathing trouble.",
-               "Old woman unconscious since morning."],
-    "pregnant": ["Woman in labour, needs a hospital."],
-    "house": ["House wall cracking, water at window level.", "On the tin roof, water still rising."],
-    "evacuation": ["Family on the roof, need a boat.", "Cannot leave, road under water."],
-    "food": ["No food or clean water for two days.", "Tube well flooded, children drinking flood water."],
+    "injury": [("Man fell from the roof, leg badly hurt.", {"needs": ["medical"]}),
+               ("Child with high fever and breathing trouble.", {"needs": ["medical"], "vulnerable": ["children"]}),
+               ("Old woman unconscious since morning.", {"needs": ["medical"], "vulnerable": ["elderly"]})],
+    "pregnant": [("Woman in labour, needs a hospital.", {"needs": ["medical"], "vulnerable": ["pregnant"]})],
+    "house": [("House wall cracking, water at window level.", {"needs": ["house_danger"], "rising": True}),
+              ("On the tin roof, water still rising.", {"needs": ["house_danger", "evacuation"], "rising": True})],
+    "evacuation": [("Family on the roof, need a boat.", {"needs": ["evacuation"], "rising": True}),
+                   ("Cannot leave, road under water.", {"needs": ["evacuation"]})],
+    "food": [("No food or clean water for two days.", {"needs": ["food_water"]}),
+             ("Tube well flooded, children drinking flood water.", {"needs": ["food_water"], "vulnerable": ["children"]})],
 }
 
 TEAM_NAMES = [
@@ -100,13 +106,17 @@ def _area_people(area: dict, day: date) -> list[dict]:
 
         kind = ("injury" if serious else "pregnant" if "pregnant" in vulnerable else "house" if "house_danger" in needs
                 else "evacuation" if "evacuation" in needs else "food")
+        note, implied = rnd.choice(NOTES[kind])
+        needs += [n for n in implied.get("needs", []) if n not in needs]
+        vulnerable += [v for v in implied.get("vulnerable", []) if v not in vulnerable]
+        rising = rising or implied.get("rising", False)
         place = f"{rnd.choice(PLACES)}, {rnd.choice(LANDMARKS)}"
         waited = 6 + int(rnd.random() ** 1.4 * 260)
 
         if _inside_bangladesh(lng, lat):
             out.append({"id": f"demo:{area['id']}:{i}", "area_id": area["id"], "lng": lng, "lat": lat, "people": people,
                         "needs": needs, "vulnerable": vulnerable, "serious_injury": serious, "water_rising": rising,
-                        "waited_min": waited, "place": place, "note": rnd.choice(NOTES[kind]), "demo": True})
+                        "waited_min": waited, "place": place, "note": note, "demo": True})
 
     return out
 

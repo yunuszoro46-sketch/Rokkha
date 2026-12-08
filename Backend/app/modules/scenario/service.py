@@ -8,7 +8,7 @@ Live mode answers from the real model's stored predictions and never mixes in si
 from datetime import date
 
 from app.modules.prediction.service import stored_predictions
-from app.modules.scenario import clock, data, levels
+from app.modules.scenario import clock, data, derived, levels
 from app.modules.scenario.world import OFFSETS, shift, world
 
 DISCLAIMER = {
@@ -135,3 +135,13 @@ async def probabilities(demo_on: bool, now=None) -> dict[str, float]:
         rows = (stored or {}).get("predictions", [])
 
     return {row["pcode"]: row.get("probability") for row in rows}
+
+
+async def shelters() -> dict:
+
+    """Demo shelters near every demo area (empty in live mode: no real shelter list is connected)."""
+
+    mode = await clock.mode()
+    today = clock.today_for(mode)
+
+    return {**_meta(mode, today), "shelters": list(derived.shelters(today)) if mode == clock.DEMO else []}

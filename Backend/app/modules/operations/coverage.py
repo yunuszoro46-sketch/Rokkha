@@ -92,14 +92,18 @@ def _build(people: list[dict], teams: list[dict], risk_by_district: dict, demo: 
             continue
 
         chance = risk_by_district.get(area["district_pcode"])
-        entry = found.setdefault(area["pcode"], {**area, "need": 0.0, "waiting": 0, "by_need": {}, "_pts": [],
+        entry = found.setdefault(area["pcode"], {**area, "need": 0.0, "waiting": 0, "being_helped": 0, "by_need": {}, "_pts": [],
                                                  # The district's flood level, exactly as the map shows it.
                                                  "flood_chance": chance,
                                                  "flood_level": levels.from_probability(chance, scenario_data.thresholds())})
         risk = chance or 0
         entry["need"] += WEIGHT[priority(person)] * (1.5 if person.get("vulnerable") else 1) * (1 + risk)
         count = person.get("people", 1)
-        entry["waiting"] += count
+        # "Waiting" is people nobody is helping yet; people with a team on the way or there are "being helped".
+        if person.get("status", "available") == "available":
+            entry["waiting"] += count
+        else:
+            entry["being_helped"] += count
         entry["_pts"].append((person["lng"], person["lat"]))
 
         for need in person.get("needs", []):
@@ -150,17 +154,23 @@ def areas(people: list[dict], teams: list[dict], risk_by_district: dict[str, flo
 
 def _reason(area: dict, team: dict, distance_m: float) -> tuple[str, str]:
 
+    """One plain question naming the place, e.g.
+    "Netrakona Sadar: 101 people, no team. Send Brahmaputra Response (1.3 km, has a boat)?" """
+
     caps = [c for c in (team.get("capabilities") or []) if c in CAPABILITY_EN]
     km = f"{distance_m / 1000:.1f}"
     has_team = bool(area["teams_on_site"] or area["teams_coming"])
-    en = f"{area['waiting']} waiting, {'help is short' if has_team else 'no team'}; {team['name']} is {km} km away"
-    bn = f"{area['waiting']} জন অপেক্ষায়, {'সহায়তা কম' if has_team else 'কোনো দল নেই'}; {team['name']} {km} কিমি দূরে"
+    people = area["waiting"]
+    place = area.get("name") or area["pcode"]
+    en_people = "1 person" if people == 1 else f"{people} people"
+    en = f"{place}: {en_people}, {'help is short' if has_team else 'no team'}. Send {team['name']} ({km} km"
+    bn = f"{place}: {people} জন, {'সহায়তা কম' if has_team else 'কোনো দল নেই'}। {team['name']} পাঠাবেন? ({km} কিমি"
 
     if caps:
-        en += " and carries " + " and ".join(CAPABILITY_EN[c] for c in caps)
-        bn += " এবং সাথে আছে " + ", ".join(CAPABILITY_BN[c] for c in caps)
+        en += ", has " + " and ".join(CAPABILITY_EN[c] for c in caps)
+        bn += ", সাথে " + ", ".join(CAPABILITY_BN[c] for c in caps)
 
-    return en, bn.translate(BN_DIGITS)
+    return en + ")?", (bn + ")").translate(BN_DIGITS)
 
 
 def _free(team: dict) -> bool:

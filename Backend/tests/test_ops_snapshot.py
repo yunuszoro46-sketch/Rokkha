@@ -68,7 +68,8 @@ def test_state_contains_real_sos_and_demo_people_with_versions(client):
     assert all(PERSONAL - {"email", "contact_name", "contact_phone"} <= set(p) for p in demo)
     assert any(t["demo"] for t in body["teams"])
     assert body["areas"] and {"state", "center", "demo", "pcode"} <= set(body["areas"][0])
-    assert set(body["counts"]) == {"teams_active", "under_served", "open_requests"}
+    assert set(body["counts"]) == {"teams_active", "under_served", "open_requests", "people_waiting"}
+    assert body["counts"]["people_waiting"]["real"] >= 1  # Rahima waits; demo people never add to it
     counts = body["counts"]
     assert counts["open_requests"] == {"real": 1, "demo": len(demo)}
     assert counts["teams_active"]["real"] == 0 and counts["teams_active"]["demo"] >= 0
@@ -142,7 +143,7 @@ def test_public_view_has_no_personal_fields(client):
     assert not PERSONAL & set(keys_in(rest))
     assert "people" not in body
     assert all(set(t) == {"id", "name", "color", "status", "position", "demo"} for t in body["teams"])
-    assert all(set(a) == {"pcode", "name", "state", "waiting", "by_need", "demo"} for a in body["areas"])
+    assert all(set(a) == {"pcode", "name", "state", "waiting", "being_helped", "by_need", "demo"} for a in body["areas"])
     real = [a for a in body["areas"] if not a["demo"]]
     assert sum(a["waiting"] for a in real) == 5 + 5
     assert body["counts"]["open_requests"]["real"] == 2 and body["counts"]["open_requests"]["demo"] > 0

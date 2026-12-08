@@ -94,11 +94,17 @@ def test_over_served_team_can_be_pulled():
     assert out and out[0]["area_pcode"] == geo.area_of(*SUNAM)["pcode"]
 
 
-def test_suggestion_reason_mentions_waiting_count_and_distance():
-    t = team("jb", name="Jaago Boat 1", caps=("food_water",))
-    (s,) = coverage.suggest(coverage.areas([person(people=18)], [t], {}), [t], NOW)
-    assert "18 waiting, no team" in s["reason_en"] and "Jaago Boat 1" in s["reason_en"] and "km away" in s["reason_en"]
-    assert "food and water" in s["reason_en"] and "১৮" in s["reason_bn"] and s["distance_m"] > 0
+def test_suggestion_reason_names_the_place_and_asks_one_question():
+    t = team("jb", name="Jaago Boat 1", caps=("boat",))
+    (s,) = coverage.suggest(coverage.areas([person(people=18, needs=["evacuation"])], [t], {}), [t], NOW)
+    assert s["reason_en"].startswith("Sunamganj Sadar: 18 people, no team. Send Jaago Boat 1 (")
+    assert s["reason_en"].endswith(" km, has a boat)?")
+    assert "১৮" in s["reason_bn"] and "সুনাম" not in s["reason_en"] and s["distance_m"] > 0
+
+
+def test_people_with_a_team_coming_are_not_counted_as_waiting():
+    a = one([person(id="a", people=4, status="available"), person(id="b", people=6, status="en_route")], [])
+    assert a["waiting"] == 4 and a["being_helped"] == 6
 
 
 def test_demo_team_on_an_automatic_round_can_be_suggested_but_not_one_a_moderator_sent():
