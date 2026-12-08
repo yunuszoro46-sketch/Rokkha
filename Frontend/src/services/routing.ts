@@ -3,7 +3,7 @@
 // map. When OSRM cannot be reached the callers get a straight-line estimate,
 // marked `estimated`, so the map always works.
 
-import { haversineKm } from "@/lib/rescueSim";
+import { distKm } from "@/lib/geo";
 
 const OSRM = "https://router.project-osrm.org";
 const TIMEOUT_MS = 9000;
@@ -27,7 +27,7 @@ export interface RoadRoute {
 
 // Straight line × 1.4 for bends, at 22 km/h (slow, partly flooded rural roads).
 export function estimateTravel(a: LngLat, b: LngLat): Travel {
-  const km = haversineKm(a, b) * 1.4;
+  const km = distKm([a.lng, a.lat], [b.lng, b.lat]) * 1.4;
   return { km, min: (km / 22) * 60, offRoadM: null, estimated: true };
 }
 

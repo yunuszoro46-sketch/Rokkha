@@ -5,7 +5,7 @@
 
 import React, { useState } from "react";
 import { Info, X } from "lucide-react";
-import { PRIORITY_STYLE } from "@/lib/rescueSim";
+import { PRIORITY_STYLE } from "@/lib/rescueLabels";
 import type { Priority } from "@/services/operations";
 import type { OpsMode } from "./useOpsState";
 import { SAFETY_COLOR, SAFETY_TEXT } from "@/lib/routeSafety";

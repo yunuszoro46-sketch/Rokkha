@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 
 from app.core.config import settings
 from app.core.database import Database
@@ -141,6 +142,10 @@ async def security_headers(request: Request, call_next):
     for name, value in SECURITY_HEADERS.items():
         response.headers.setdefault(name, value)
     return response
+
+
+# Compress larger answers (the scenario week is ~190 KB of JSON, ~25 KB gzipped).
+app.add_middleware(GZipMiddleware, minimum_size=2048)
 
 
 # Let the frontend (running on another address) call this API from a browser.

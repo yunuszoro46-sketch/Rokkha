@@ -6,21 +6,23 @@
 // the set of places with people waiting changes.
 
 import { useEffect, useMemo, useState } from "react";
-import { getPredictions } from "@/services/api";
-import { dhakaToday } from "@/lib/dates";
+import { getScenarioWeek } from "@/services/scenario";
 import { hazardZones, type DistrictForecast, type HazardZone, type NeedSpot } from "@/lib/routeSafety";
 import { loadDistricts } from "../map/geoData";
 import { useOpsState } from "./useOpsState";
 
 type Districts = { features: { properties?: { pcode?: string } | null; geometry: { type: string; coordinates: unknown } | null }[] };
 
-let forecastOnce: Promise<Map<string, DistrictForecast>> | null = null;
-function loadForecast(day: string): Promise<Map<string, DistrictForecast>> {
-  if (!forecastOnce) {
-    forecastOnce = getPredictions(day)
-      .then((list) => new Map(list.map((p) => [p.pcode, { pcode: p.pcode, probability: p.status === "predicted" ? p.probability : null, alert_level: p.alert_level }])))
-      .catch(() => new Map());
-  }
+// The rescue panel works on the scenario's today: the same district levels the flood map shows for that day.
+let forecastOnce: Promise<{ day: string; forecast: Map<string, DistrictForecast> }> | null = null;
+function loadForecast() {
+  forecastOnce ??= getScenarioWeek()
+    .then((w) => {
+      const today = w.days.find((d) => d.date === w.today);
+      const list = today?.predictions ?? [];
+      return { day: w.today, forecast: new Map(list.map((p) => [p.pcode, { pcode: p.pcode, probability: p.status === "predicted" ? p.probability : null, alert_level: p.alert_level }])) };
+    })
+    .catch(() => ({ day: "", forecast: new Map<string, DistrictForecast>() }));
   return forecastOnce;
 }
 
@@ -34,18 +36,22 @@ export interface Hazards {
 
 export function useHazards(): Hazards {
   const { state } = useOpsState();
-  const [day] = useState(dhakaToday);
+  const [day, setDay] = useState("");
   const [districts, setDistricts] = useState<Districts | null>(null);
   const [forecast, setForecast] = useState<Map<string, DistrictForecast> | null>(null);
 
   useEffect(() => {
     let alive = true;
     loadDistricts().then((d) => alive && setDistricts(d as unknown as Districts)).catch(() => {});
-    loadForecast(day).then((f) => alive && setForecast(f));
+    loadForecast().then((f) => {
+      if (!alive) return;
+      setDay(f.day);
+      setForecast(f.forecast);
+    });
     return () => {
       alive = false;
     };
-  }, [day]);
+  }, []);
 
   const spots: NeedSpot[] = useMemo(() => {
     const areas = state?.areas ?? [];

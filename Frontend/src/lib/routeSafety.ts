@@ -9,7 +9,8 @@
 // the forecast" wherever these are shown. Pure functions, unit tested in
 // tests/unit/routeSafety.spec.ts. All points are [lng, lat].
 
-import { destPoint, seeded } from "./rescueSim";
+import { destPoint, distM } from "./geo";
+import { seeded } from "./random";
 
 export type Hazard = "blocked" | "risky";
 export type Safety = "safe" | Hazard;
@@ -42,13 +43,8 @@ export interface NeedSpot {
 
 type Feature = { properties?: { pcode?: string } | null; geometry: { type: string; coordinates: unknown } | null };
 
+export { distM };
 const rad = (d: number) => (d * Math.PI) / 180;
-export function distM(a: [number, number], b: [number, number]): number {
-  const dLat = rad(b[1] - a[1]);
-  const dLng = rad(b[0] - a[0]);
-  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a[1])) * Math.cos(rad(b[1])) * Math.sin(dLng / 2) ** 2;
-  return 2 * 6_371_000 * Math.asin(Math.sqrt(h));
-}
 
 /** 0-1 flood risk of a district: the forecast probability, else its alert level, else a low default. */
 export function districtRisk(f: DistrictForecast | undefined, hasNeed: boolean): number {

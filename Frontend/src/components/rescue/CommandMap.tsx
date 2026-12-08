@@ -17,6 +17,7 @@ import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { ChevronRight, Home, Maximize2, Minus, Plus, Ruler, ShieldAlert, X } from "lucide-react";
 import { teamPositionAt } from "@/lib/opsGeo";
+import { distKm, kmText } from "@/lib/geo";
 import { classifyRoute, segmentsAhead, zoneRing, SAFETY_COLOR, SAFETY_TEXT, type RouteSafety } from "@/lib/routeSafety";
 import type { OpsPerson, OpsTeam, PublicState } from "@/services/operations";
 import { roadRoute } from "@/services/routing";
@@ -31,7 +32,7 @@ import {
   personPin, remainingRoute, teamFraction, type AreaLike, type Selection,
 } from "./commandMapLayers";
 import {
-  CLEAN_PAD, canServe, divisionTintExpr, ensureExtraStyles, fmtKmShort, focusMask, insideFeature, km, linkFeatures, nearestLinks, padBox, placeLabel,
+  CLEAN_PAD, canServe, divisionTintExpr, ensureExtraStyles, focusMask, insideFeature, linkFeatures, nearestLinks, padBox, placeLabel,
   zoomBand, type Hover, type MapFocus,
 } from "./commandMapExtras";
 
@@ -713,7 +714,7 @@ export const CommandMap = forwardRef<CommandMapHandle, Props>(function CommandMa
           if (placed.some((q) => Math.abs(q.x - px.x) < 78 && Math.abs(q.y - px.y) < 22)) continue;
           placed.push({ x: px.x, y: px.y });
           keep.add(key);
-          const text = `${initials(l.teamName)} · ${fmtKmShort(l.km, b)}`;
+          const text = `${initials(l.teamName)} · ${kmText(l.km, b)}`;
           const had = linkLabels.current.get(key);
           if (had) {
             had.marker.setLngLat(mid);
@@ -761,7 +762,7 @@ export const CommandMap = forwardRef<CommandMapHandle, Props>(function CommandMa
       if (!isFull(t) || !canServe(t, p)) continue;
       const at = teamPos(t, now);
       if (!at) continue;
-      const d = km(at, [p.lng, p.lat]);
+      const d = distKm(at, [p.lng, p.lat]);
       if (!best || d < best.d) best = { t, at, d };
     }
     if (!best) return clear();
@@ -785,7 +786,7 @@ export const CommandMap = forwardRef<CommandMapHandle, Props>(function CommandMa
         el.style.setProperty("--c", SAFETY_COLOR[safety.worst]);
         const b = live.current.bn;
         el.innerHTML = `<b></b><br/><span></span>`;
-        el.querySelector("b")!.textContent = `${b ? "নিকটতম দল" : "Nearest team"}: ${from.t.name} · ${fmtKmShort(r.km, b)} · ${b ? toBnNum(String(Math.max(1, Math.round(r.min)))) : Math.max(1, Math.round(r.min))} ${b ? "মিনিট" : "min"}${r.estimated ? (b ? " (আনুমানিক)" : " (approx.)") : ""}`;
+        el.querySelector("b")!.textContent = `${b ? "নিকটতম দল" : "Nearest team"}: ${from.t.name} · ${kmText(r.km, b)} · ${b ? toBnNum(String(Math.max(1, Math.round(r.min)))) : Math.max(1, Math.round(r.min))} ${b ? "মিনিট" : "min"}${r.estimated ? (b ? " (আনুমানিক)" : " (approx.)") : ""}`;
         el.querySelector("span")!.textContent = b ? SAFETY_TEXT[safety.worst].bn : SAFETY_TEXT[safety.worst].en;
         routeCard.current?.remove();
         routeCard.current = new maplibregl.Marker({ element: el, anchor: "bottom", offset: [0, -10] }).setLngLat(mid).addTo(map);

@@ -5,7 +5,7 @@
 
 import type { OpsPerson, OpsTeam } from "@/services/operations";
 import { featureContains } from "@/lib/routeSafety";
-import { toBnNum } from "@/lib/translations";
+import { distKm } from "@/lib/geo";
 
 /** One soft colour per division, so the country reads at a glance before zooming in. */
 export const DIVISION_TINT: Record<string, string> = {
@@ -52,13 +52,6 @@ export function padBox(b: [number, number, number, number], share: number): [[nu
   return [[b[0] - dx, b[1] - dy], [b[2] + dx, b[3] + dy]];
 }
 
-const rad = (d: number) => (d * Math.PI) / 180;
-export function km(a: [number, number], b: [number, number]): number {
-  const dLat = rad(b[1] - a[1]);
-  const dLng = rad(b[0] - a[0]);
-  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a[1])) * Math.cos(rad(b[1])) * Math.sin(dLng / 2) ** 2;
-  return 2 * 6371 * Math.asin(Math.sqrt(h));
-}
 
 /** May this team be sent to this person? Demo teams never serve real SOS (spec 6.7); a team already heading elsewhere is busy. */
 export function canServe(t: Pick<OpsTeam, "demo" | "status" | "order">, p: Pick<OpsPerson, "kind" | "id">): boolean {
@@ -93,7 +86,7 @@ export function nearestLinks(
     let best: Link | null = null;
     for (const { team, at } of teams) {
       if (!canServe(team, p)) continue;
-      const d = km(at, [p.lng, p.lat]);
+      const d = distKm(at, [p.lng, p.lat]);
       if (!best || d < best.km) best = { personId: p.id, teamId: team.id, teamName: team.name, from: at, to: [p.lng, p.lat], km: d };
     }
     if (best) out.push(best);
@@ -108,10 +101,6 @@ export function linkFeatures(links: Link[]): GeoJSON.FeatureCollection {
   };
 }
 
-export const fmtKmShort = (v: number, bn: boolean) => {
-  const s = v < 10 ? v.toFixed(1) : String(Math.round(v));
-  return bn ? `${toBnNum(s)} কিমি` : `${s} km`;
-};
 
 export function insideFeature(f: { geometry: GeoJSON.Geometry | null } | null): ((lng: number, lat: number) => boolean) | null {
   if (!f?.geometry) return null;

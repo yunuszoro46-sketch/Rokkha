@@ -9,7 +9,9 @@ import React, { useEffect, useMemo, useState } from "react";
 import { Search, WifiOff } from "lucide-react";
 import type { OpsCounts, OpsTeam } from "@/services/operations";
 import type { DistrictForecast } from "@/lib/routeSafety";
-import { districtRisk, SAFETY_COLOR } from "@/lib/routeSafety";
+import { districtRisk } from "@/lib/routeSafety";
+import { levelFromChance } from "@/lib/levels";
+import { LevelBadge } from "../rk/LevelBadge";
 import { DIVISIONS_BN } from "@/lib/translations";
 import { loadDistricts, placeName } from "../map/geoData";
 import { STATE_COLOR, districtOf, type AreaLike } from "./commandMapLayers";
@@ -87,16 +89,17 @@ function DistrictList({ areas, forecast, bn, focus, hot, onHover, onPick }: {
     return districts
       .map((d) => {
         const s = by.get(d.pcode) ?? { waiting: 0, red: 0, help: 0 };
-        // The chip shows the forecast only; people waiting count for the sort, not for "flood %".
+        // The chip shows the district's flood level, the same word the flood map uses for this day.
         const risk = districtRisk(forecast.get(d.pcode), false);
-        return { d, ...s, risk, name: placeName({ level: 2, pcode: d.pcode, name: d.name }, bn) };
+        const level = levelFromChance(forecast.get(d.pcode)?.probability);
+        return { d, ...s, risk, level, name: placeName({ level: 2, pcode: d.pcode, name: d.name }, bn) };
       })
       .sort((a, b) => b.waiting - a.waiting || b.risk - a.risk || a.name.localeCompare(b.name));
   }, [districts, areas, forecast, bn]);
 
   const term = q.trim().toLowerCase();
   const shown = rows.filter((r) =>
-    term ? r.name.toLowerCase().includes(term) || r.d.name.toLowerCase().includes(term) : all || r.waiting > 0 || r.risk >= 0.45 || focus?.pcode === r.d.pcode
+    term ? r.name.toLowerCase().includes(term) || r.d.name.toLowerCase().includes(term) : all || r.waiting > 0 || r.level === "danger" || focus?.pcode === r.d.pcode
   );
   const hidden = rows.length - shown.length;
 
@@ -142,15 +145,7 @@ function DistrictList({ areas, forecast, bn, focus, hot, onHover, onPick }: {
                     {r.red > 0 ? ` · ${tr(`${r.red} ${r.red === 1 ? "area needs" : "areas need"} help`, `${n(r.red, bn)}টি এলাকায় সাহায্য দরকার`)}` : ""}
                   </span>
                 </span>
-                {r.risk >= 0.45 && (
-                  <span
-                    className="shrink-0 rounded-full px-1.5 py-0.5 text-[10.5px] font-bold text-white"
-                    style={{ background: r.risk >= 0.7 ? SAFETY_COLOR.blocked : SAFETY_COLOR.risky }}
-                    title={tr("Flood forecast", "বন্যার পূর্বাভাস")}
-                  >
-                    {tr("flood", "বন্যা")} {n(Math.round(r.risk * 100), bn)}%
-                  </span>
-                )}
+                {(r.level === "danger" || r.level === "get_ready") && <LevelBadge level={r.level} bn={bn} className="!text-[12px] !px-1.5" />}
                 {r.waiting > 0 && <b className={`w-9 shrink-0 text-right text-base font-extrabold ${isFocus ? "text-white" : "text-rk-forest"}`}>{n(r.waiting, bn)}</b>}
               </button>
             </li>

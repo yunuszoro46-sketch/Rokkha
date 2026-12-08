@@ -48,7 +48,7 @@ import { NavAction, SiteHeader } from "@/components/site/SiteNavigation";
 import type { Need } from "@/services/rescue";
 import { HomePage, ForecastState } from "@/components/site/HomePage";
 import { ContactDirectory } from "@/components/site/ContactDirectory";
-import { useSampleParts } from "@/services/dataSource";
+import { useScenario } from "@/state/scenario";
 import { AlertsFeed } from "@/components/AlertsFeed";
 import { AlertsContext } from "@/components/AlertsContext";
 import { AnnouncementsList } from "@/components/AnnouncementsList";
@@ -80,8 +80,6 @@ import {
 } from "@/types/api";
 import {
   checkBackendHealth,
-  getPredictions,
-  getAlerts,
   checkPointFlood,
   getModelStatus,
   getNearestAssets,
@@ -557,22 +555,14 @@ export function CitizenPortalApp({
   const [isPageLoading, setIsPageLoading] = useState(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isBackendConnected, setIsBackendConnected] = useState(false);
-  // Today in Bangladesh, set after the page loads (a value fixed at build time
-  // would be an old day). The 2022 Sylhet flood stays one date-pick away.
-  const [targetDate, setTargetDate] = useState("");
-  useEffect(() => {
-    setTargetDate(
-      new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Dhaka" }).format(
-        new Date(),
-      ),
-    );
-  }, []);
-  const [predictions, setPredictions] = useState<DistrictPrediction[]>([]);
-  const [alerts, setAlerts] = useState<AlertItem[]>([]);
-  // The date whose forecast has finished loading (null while the first one loads).
-  const [forecastLoadedFor, setForecastLoadedFor] = useState<string | null>(
-    null,
-  );
+  // The shared scenario: one day and one set of district levels for every screen (state/scenario.tsx).
+  // Demo mode = a fixed simulated monsoon day; live mode = the real model's stored forecast for today.
+  const scenario = useScenario();
+  const targetDate = scenario.day;
+  const setTargetDate = scenario.setDay;
+  const predictions: DistrictPrediction[] = useMemo(() => scenario.dayData?.predictions ?? [], [scenario.dayData]);
+  const alerts: AlertItem[] = useMemo(() => scenario.view?.alerts ?? [], [scenario.view]);
+  const forecastLoadedFor = scenario.dayData ? scenario.day : null;
   // Places registered in the backend near the selected district (never invented).
   const [reportAssets, setReportAssets] = useState<AssetNearResult[]>([]);
   // The logged-in account (null = guest). Set only from the backend's answers.
@@ -781,23 +771,7 @@ export function CitizenPortalApp({
     return () => window.clearTimeout(timer);
   }, []);
 
-  // Fetch Predictions & Alerts when target date changes
-  useEffect(() => {
-    if (!targetDate) return;
-    let mounted = true;
-    getPredictions(targetDate).then((data) => {
-      if (!mounted) return;
-      setPredictions(data);
-      setForecastLoadedFor(targetDate);
-    });
-    getAlerts(targetDate).then((data) => {
-      if (mounted) setAlerts(data);
-    });
 
-    return () => {
-      mounted = false;
-    };
-  }, [targetDate]);
 
   // Registered places near the selected district's centre, from the backend only.
   useEffect(() => {
@@ -870,8 +844,6 @@ export function CitizenPortalApp({
     logOut().finally(() => setAccountUser(null));
   };
 
-  // The backend makes one forecast per UTC day (daily update, about 09:30 in Bangladesh).
-  const todayUtc = new Date().toISOString().slice(0, 10);
 
   const isForecastLoading = forecastLoadedFor !== targetDate;
   const hasForecast = predictions.length > 0;
@@ -915,11 +887,10 @@ export function CitizenPortalApp({
     if (window.innerWidth < 768) setIsSidebarCollapsed(true);
   }, []);
 
-  const sampleParts = useSampleParts();
   const homeForecastState: ForecastState =
     !targetDate || isForecastLoading
       ? "loading"
-      : sampleParts.includes("predictions")
+      : scenario.failed
         ? "unavailable"
         : predictions.length === 0
           ? "none"
@@ -970,7 +941,8 @@ export function CitizenPortalApp({
       if (window.innerWidth < 768) setIsSidebarCollapsed(true);
       const targetPath = view === "overview" ? "/" : `/${view}`;
       if (window.location.pathname !== targetPath) {
-        window.history.pushState({ view }, "", targetPath);
+        // Keep the shared day and district (?day=&district=) when moving between pages.
+        window.history.pushState({ view }, "", targetPath + window.location.search);
       }
       window.scrollTo({ top: 0, behavior: "smooth" });
     }
@@ -1192,11 +1164,7 @@ export function CitizenPortalApp({
                     {activeView === "map" && (
                       <FloodMapExplorer
                         lang={lang}
-                        targetDate={targetDate}
-                        onChangeTargetDate={setTargetDate}
                         checkRequest={mapCheckRequest}
-                        predictions={predictions}
-                        isForecastLoading={isForecastLoading}
                         onOpenDistrictReport={(pcode, name) => {
                           handleSelectDistrict(pcode, name);
                           setIsDistrictReportOpen(true);
@@ -1213,7 +1181,7 @@ export function CitizenPortalApp({
                           targetDate={targetDate}
                           isLoading={isForecastLoading}
                           hasForecast={hasForecast}
-                          unreachable={sampleParts.includes("predictions")}
+                          unreachable={scenario.failed}
                           lang={lang}
                           selectedDistrictPcode={selectedPcode}
                           onSelectDistrict={(pcode, name) => {
@@ -1225,7 +1193,7 @@ export function CitizenPortalApp({
                           lang={lang}
                           predictions={predictions}
                           isLoading={isForecastLoading}
-                          sample={sampleParts.includes("predictions")}
+                          sample={Boolean(scenario.week?.saved)}
                           onNavigate={(view) => navigateToPage(view)}
                         />
                       </div>

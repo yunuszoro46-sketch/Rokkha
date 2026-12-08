@@ -1,5 +1,7 @@
 "use client";
 
+import { LevelBadge } from "./rk/LevelBadge";
+import { useScenario } from "@/state/scenario";
 import React, { useState } from "react";
 import { AlertItem } from "../types/api";
 import { Card, CardHeader, CardContent } from "./ui/card";
@@ -52,7 +54,10 @@ export const AlertsFeed: React.FC<AlertsFeedProps> = ({
   const t = UI_TEXT[lang] || UI_TEXT.en;
   const isBn = lang === "bn";
   const displayDate = formatDay(targetDate, isBn ? "bn" : "en");
-  const today = dhakaToday();
+  // "Today" is the scenario's today (a fixed simulated day in demo mode), like on every other screen.
+  const scenarioWeek = useScenario().week;
+  const today = scenarioWeek?.today ?? dhakaToday();
+  const simulated = Boolean(scenarioWeek?.simulated);
   const [selectedDistrictFilter, setSelectedDistrictFilter] = useState<string>("");
 
   // Filter alerts by selected district from dropdown; if none selected, all show
@@ -78,9 +83,13 @@ export const AlertsFeed: React.FC<AlertsFeedProps> = ({
             {lang === "bn" ? "জেলার বন্যা সতর্কবার্তা" : "District flood warnings"}
           </h1>
           <p className="mt-1 text-sm text-rk-muted">
-            {lang === "bn"
-              ? "রক্ষা মডেলের এক দিনের পূর্বাভাস · সরকারি সতর্কবার্তা নয় (ffwc.gov.bd)"
-              : "Rokkha model, one-day forecast · not an official warning (ffwc.gov.bd)"}
+            {simulated
+              ? lang === "bn"
+                ? "সিমুলেটেড ডেমো পূর্বাভাস, আসল নয় · সরকারি সতর্কবার্তা নয় (ffwc.gov.bd)"
+                : "Simulated demo forecast, not a real one · not an official warning (ffwc.gov.bd)"
+              : lang === "bn"
+                ? "রক্ষা মডেলের এক দিনের পূর্বাভাস · সরকারি সতর্কবার্তা নয় (ffwc.gov.bd)"
+                : "Rokkha model, one-day forecast · not an official warning (ffwc.gov.bd)"}
           </p>
         </div>
 
@@ -186,15 +195,7 @@ export const AlertsFeed: React.FC<AlertsFeedProps> = ({
                     <span className="font-extrabold text-base sm:text-lg text-rk-forest truncate">
                       {dName}
                     </span>
-                    {isAlert ? (
-                      <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-rk-danger-soft text-rk-danger border border-rk-danger-accent/40 uppercase tracking-wider shrink-0">
-                        {lang === "bn" ? "সতর্কতা" : "ALERT"}
-                      </span>
-                    ) : (
-                      <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-rk-warning-soft text-rk-warning border border-rk-warning-accent/60 uppercase tracking-wider shrink-0">
-                        {lang === "bn" ? "নজরদারি" : "WATCH"}
-                      </span>
-                    )}
+                    <LevelBadge alert={alert.level} bn={isBn} />
                   </div>
 
                   {/* Probability bar + percentage */}

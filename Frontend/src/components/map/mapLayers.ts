@@ -33,6 +33,8 @@ export interface DistrictValue {
   cls: string;
   /** Short readable value for tooltips and lists, e.g. "Watch · 23 %" */
   text: Words;
+  /** A blended fill that overrides the class colour (the forecast blends smoothly by chance). */
+  color?: string;
 }
 
 export interface SatelliteLatest {

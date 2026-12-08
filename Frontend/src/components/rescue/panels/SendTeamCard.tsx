@@ -10,9 +10,10 @@ import { Loader2, Navigation, ShieldAlert, ShieldCheck, X } from "lucide-react";
 import { sendTeam, type OpsTeam } from "@/services/operations";
 import { estimateTravel, roadRoute, type RoadRoute } from "@/services/routing";
 import { classifyRoute, SAFETY_COLOR, SAFETY_TEXT } from "@/lib/routeSafety";
+import { kmNumber, minText } from "@/lib/geo";
 import { useOpsState } from "../useOpsState";
 import { useHazards } from "../useHazards";
-import { BTN_MAIN, BTN_SOFT, PANEL, conflictOwner, errorText, fmtKm, fmtMin, makeTr, teamPoint, type Destination } from "./ccShared";
+import { BTN_MAIN, BTN_SOFT, PANEL, conflictOwner, errorText, makeTr, teamPoint, type Destination } from "./ccShared";
 
 interface Props {
   team: OpsTeam;
@@ -92,9 +93,9 @@ export function SendTeamCard({ team, dest, bn, onSent, onCancel, onRoute }: Prop
         </p>
       ) : shown && (
         <p className="flex flex-wrap items-center gap-2 text-sm text-rk-muted">
-          <b className="text-base font-extrabold text-rk-forest">{tr(`${fmtKm(shown.km, bn)} km`, `${fmtKm(shown.km, bn)} কিমি`)}</b>
+          <b className="text-base font-extrabold text-rk-forest">{tr(`${kmNumber(shown.km, bn)} km`, `${kmNumber(shown.km, bn)} কিমি`)}</b>
           <span>·</span>
-          <b className="text-base font-extrabold text-rk-forest">{fmtMin(shown.min, tr, bn)}</b>
+          <b className="text-base font-extrabold text-rk-forest">{minText(shown.min, bn)}</b>
           {!route ? (
             <span className="inline-flex items-center gap-1 text-xs"><Loader2 className="h-3 w-3 animate-spin" /> {tr("checking roads…", "রাস্তা দেখা হচ্ছে…")}</span>
           ) : route.estimated ? (
@@ -114,8 +115,8 @@ export function SendTeamCard({ team, dest, bn, onSent, onCancel, onRoute }: Prop
             <p className="font-bold">{tr(SAFETY_TEXT[safety.worst].en, SAFETY_TEXT[safety.worst].bn)}</p>
             {safety.worst !== "safe" && (
               <p className="text-xs font-semibold text-rk-ink">
-                {safety.blockedM > 0 && tr(`${fmtKm(safety.blockedM / 1000, bn)} km under water. `, `${fmtKm(safety.blockedM / 1000, bn)} কিমি পানির নিচে। `)}
-                {safety.riskyM > 0 && tr(`${fmtKm(safety.riskyM / 1000, bn)} km with water likely. `, `${fmtKm(safety.riskyM / 1000, bn)} কিমিতে পানি থাকতে পারে। `)}
+                {safety.blockedM > 0 && tr(`${kmNumber(safety.blockedM / 1000, bn)} km under water. `, `${kmNumber(safety.blockedM / 1000, bn)} কিমি পানির নিচে। `)}
+                {safety.riskyM > 0 && tr(`${kmNumber(safety.riskyM / 1000, bn)} km with water likely. `, `${kmNumber(safety.riskyM / 1000, bn)} কিমিতে পানি থাকতে পারে। `)}
                 {safety.worst === "blocked"
                   ? hasBoat
                     ? tr("This team has a boat: it can cross by water.", "এই দলের নৌকা আছে: পানিপথে পার হতে পারবে।")

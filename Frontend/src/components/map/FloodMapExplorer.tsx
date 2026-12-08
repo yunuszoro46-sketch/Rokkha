@@ -46,15 +46,17 @@ import type { DistrictPrediction, PointFloodCheck } from "../../types/api";
 import { Language, depthLabel, toBnNum } from "../../lib/translations";
 import { formatDay } from "../../lib/dates";
 import { districtAtPoint } from "@/lib/districts";
+import { distKm } from "@/lib/geo";
+import { LEVELS as LEVEL_STYLE, LEVEL_ORDER, chanceColor } from "@/lib/levels";
+import { useScenario } from "@/state/scenario";
+import { getScenarioRivers, type RiverSeries, type ScenarioDay, type ScenarioWeek } from "@/services/scenario";
 import { readGpsPosition } from "../../services/auth";
 import historyJson from "@/data/district_flood_history.json";
-import modelMetaJson from "@/data/flood_model_meta.json";
 import districtListJson from "@/data/district_list.json";
-import sitesJson from "@/data/sites.json";
 import riversJson from "@/data/bangladesh_rivers.json";
 import { Hydrograph } from "./Hydrograph";
 import { CalendarDatePicker } from "../ui/CalendarDatePicker";
-import { STATION_STATUS, Station, distanceKm, type FlowPoint, type FlowStatus } from "./riverStations";
+import { STATION_STATUS, Station, type FlowPoint, type FlowStatus } from "./riverStations";
 import {
   BANGLADESH_BBOX,
   GEO_ATTRIBUTION,
@@ -85,13 +87,11 @@ import {
   KIND_LABEL,
   LAYERS,
   LayerGroup,
-  RainForecastRow,
   LayerData,
   LayerDef,
   LayerId,
   UNAVAILABLE_LAYERS,
   HistoryRow,
-  SatelliteLatest,
   classColor,
   isNodata,
   layerById,
@@ -99,10 +99,6 @@ import {
 
 interface Props {
   lang: Language;
-  targetDate: string;
-  onChangeTargetDate: (date: string) => void;
-  predictions: DistrictPrediction[];
-  isForecastLoading: boolean;
   onOpenDistrictReport: (pcode: string, name: string) => void;
   /** Changes when the visitor chose "Check a place": start pick-a-place mode. */
   checkRequest?: number;
@@ -118,7 +114,6 @@ type PointResult = { loading: boolean; check: PointFloodCheck | null; place: Dem
 const EMPTY_FC: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
 const MAX_BOUNDS: [[number, number], [number, number]] = [[85.8, 19.4], [95.0, 27.8]];
 const prefersReducedMotion = () => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-const dhakaToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Dhaka" }).format(new Date());
 const addDays = (iso: string, n: number) => {
   const d = new Date(`${iso}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + n);
@@ -133,62 +128,18 @@ const eventName = (id: string) => {
 };
 
 // ======================================================================================================
-// DEMO SCENARIO — simulated, deterministic, no network.
-// Heavy rain builds over the north-east haors (Sylhet, Sunamganj, Netrokona, Kishoreganj); the flood wave then
-// travels down the Jamuna, Padma and Meghna with a 1–2 day lag, peaks around day +4, and eases in the
-// north-east by day +5 while the south-central districts stay high.
+// THE SHARED SCENARIO — the week comes from GET /scenario (Backend/app/modules/scenario), the same picture
+// every screen shows. In demo mode it is a fixed simulated monsoon week (labelled as such everywhere).
 // ======================================================================================================
 
-/** 0 Normal · 1 Watch · 2 Warning · 3 Severe Warning. */
-type Level = 0 | 1 | 2 | 3;
-const LEVELS: { id: "normal" | "watch" | "warning" | "severe"; color: string; soft: string; ink: string; on: string; en: string; bn: string; band: [number, number] }[] = [
-  { id: "normal", color: "#9DB89F", soft: "#EEF3EE", ink: "#2F5B3A", on: "#173D32", en: "Normal", bn: "স্বাভাবিক", band: [0.03, 0.17] },
-  { id: "watch", color: "#E8B13A", soft: "#FDF3DC", ink: "#7A5306", on: "#3D2A02", en: "Watch", bn: "নজরদারি", band: [0.19, 0.36] },
-  { id: "warning", color: "#E0602D", soft: "#FCE7DE", ink: "#9A3412", on: "#FFFFFF", en: "Warning", bn: "সতর্কতা", band: [0.38, 0.64] },
-  { id: "severe", color: "#8B1A2E", soft: "#F7E1E5", ink: "#7A1426", on: "#FFFFFF", en: "Severe Warning", bn: "চরম সতর্কতা", band: [0.66, 0.95] },
-];
-const NOT_COVERED_COLOR = "#C9C5BA";
+/** 0 Low risk · 1 Get ready · 2 Danger: the three levels of lib/levels.ts (the model's none / watch / alert). */
+type Level = 0 | 1 | 2;
+const LEVELS = LEVEL_ORDER.map((id) => ({ id, ...LEVEL_STYLE[id] }));
+const NOT_COVERED_COLOR = LEVEL_STYLE.no_data.color;
 const levelOfCls = (cls: string): Level | null => {
   const i = LEVELS.findIndex((l) => l.id === cls);
   return i < 0 ? null : (i as Level);
 };
-
-/** Day offsets of the demo window: two past days, today, five forecast days. */
-const DEMO_OFFSETS = [-2, -1, 0, 1, 2, 3, 4, 5];
-/** District counts per day [Normal, Watch, Warning, Severe] over the 56 covered districts (-3 is a hidden lead-in day). */
-const DEMO_QUOTAS: Record<number, [number, number, number, number]> = {
-  [-3]: [50, 5, 1, 0],
-  [-2]: [48, 6, 2, 0],
-  [-1]: [43, 9, 4, 0],
-  0: [38, 11, 6, 1],
-  1: [32, 13, 8, 3],
-  2: [27, 13, 10, 6],
-  3: [22, 13, 12, 9],
-  4: [20, 12, 13, 11],
-  5: [28, 14, 9, 5],
-};
-const NORTH_EAST = new Set(["BD6090", "BD6091", "BD4572", "BD3048", "BD6036", "BD6058"]);
-/** Per covered district: [day the wave peaks there, strength 0–1, how slowly it drains (days)]. */
-const DEMO_WAVE: Record<string, [number, number, number]> = {
-  // North-east haors: rain first, peak early, drain by day +5.
-  BD6090: [1.5, 1.0, 2.9], BD6091: [1.0, 0.95, 2.9], BD4572: [2.0, 0.96, 2.8], BD3048: [2.5, 0.93, 2.8], BD6036: [2.0, 0.86, 2.7], BD6058: [1.5, 0.8, 2.7],
-  // Meghna down to the estuary.
-  BD2012: [3.5, 0.86, 2.6], BD3068: [3.5, 0.76, 2.6], BD3067: [4.5, 0.6, 3], BD3059: [4.5, 0.78, 3.5], BD2013: [4.5, 0.9, 4], BD2051: [5, 0.76, 4], BD1009: [5, 0.82, 4],
-  BD2075: [5, 0.56, 4], BD2019: [4, 0.62, 3], BD2030: [4, 0.46, 3], BD3026: [4.5, 0.55, 3], BD3086: [4.5, 0.86, 4], BD1006: [5, 0.72, 4], BD1078: [5.5, 0.58, 4],
-  BD1004: [5.5, 0.46, 4], BD1042: [5.5, 0.5, 4], BD1079: [5.5, 0.46, 4], BD3054: [5, 0.72, 4], BD3035: [5, 0.56, 4],
-  // Jamuna (Brahmaputra) and its north-western tributaries.
-  BD5549: [2.5, 0.86, 2.4], BD5532: [3, 0.86, 2.6], BD4539: [2.5, 0.9, 2.6], BD4589: [2, 0.8, 2.2], BD4561: [2.5, 0.7, 2.4], BD5088: [3.5, 0.9, 3], BD5010: [3.5, 0.64, 2.6],
-  BD3093: [4, 0.76, 3], BD3056: [4, 0.8, 3.2], BD5552: [3, 0.55, 2.4], BD5585: [3.5, 0.4, 2.4], BD5573: [3, 0.35, 2.4],
-  // Padma.
-  BD3082: [4.5, 0.76, 3.5], BD3029: [4.5, 0.8, 3.5], BD5076: [4, 0.55, 3], BD4050: [4, 0.4, 3], BD5069: [4.5, 0.3, 3], BD5081: [4.5, 0.25, 3], BD5070: [4.5, 0.25, 3],
-  // Away from the big rivers: little change.
-  BD5527: [3, 0.25, 2], BD5577: [3, 0.2, 2], BD5594: [3, 0.2, 2], BD5038: [3.5, 0.25, 2.4], BD5064: [4, 0.3, 2.4], BD4018: [4, 0.15, 2], BD4041: [4.5, 0.2, 2],
-  BD4044: [4, 0.15, 2], BD4055: [4.5, 0.25, 2.4], BD4057: [4, 0.1, 2], BD4065: [5, 0.3, 3], BD4087: [5, 0.25, 3],
-};
-const UNCOVERED_WAVE: [number, number, number] = [3, 0.15, 2];
-/** Hill districts the radar cannot map (layover / forest). */
-const RADAR_BLIND = new Set(["BD2003", "BD2046", "BD2084"]);
-const SUPPORTED = new Set<string>((modelMetaJson as { supported_pcodes: string[] }).supported_pcodes);
 const DISTRICTS = (districtListJson as { districts: { pcode: string; name: string; division: string }[] }).districts;
 const HISTORY: Map<string, HistoryRow & { rank?: number }> = new Map(
   (historyJson as { districts: any[] }).districts.map((r) => [
@@ -217,213 +168,67 @@ function seeded(key: string): number {
   t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 }
-const dayDiff = (from: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86400000);
 const shiftDay = (iso: string, n: number) => {
   const d = new Date(`${iso}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + n);
   return d.toISOString().slice(0, 10);
 };
-const waveOf = (pcode: string) => DEMO_WAVE[pcode] ?? UNCOVERED_WAVE;
-/** Asymmetric bump: rises over ~2.4 days, drains over `fall` days. */
-const bump = (x: number, fall: number) => Math.exp(-((x / (x < 0 ? 2.4 : fall)) ** 2));
-const waveScore = (pcode: string, offset: number) => {
-  const [peak, strength, fall] = waveOf(pcode);
-  return strength * bump(offset - peak, fall) + 0.03 * seeded(`${pcode}|tie`);
-};
 
+/** One day of the shared scenario, in the shapes this map draws from. */
 interface DemoDay {
   date: string;
   offset: number;
   levels: Map<string, Level>;
   prob: Map<string, number>;
   predictions: DistrictPrediction[];
-  counts: [number, number, number, number];
+  /** [Low risk, Get ready, Danger] */
+  counts: [number, number, number];
 }
 interface DemoScenario {
   today: string;
   start: string;
   end: string;
-  issuedAt: string;
+  issuedAt: string | null;
+  simulated: boolean;
   days: DemoDay[];
   byDate: Map<string, DemoDay>;
-  /** Hidden lead-in day before the window (for "change since yesterday" on the first day). */
+  /** The day before the window (for "change since yesterday" on the first day). */
   before: DemoDay;
-  rain: (pcode: string, date: string) => number;
-  riverRatio: (pcode: string, date: string) => number;
+  /** Districts the model covers. */
+  covered: number;
 }
 
-const round1 = (v: number) => Math.round(v * 10) / 10;
-
-function buildScenario(today: string): DemoScenario {
-  const covered = DISTRICTS.filter((d) => SUPPORTED.has(d.pcode)).map((d) => d.pcode);
-  const scale = covered.length / 56;
-  // Daily rain: leads each district's flood peak by ~1.5 days; far heavier over the north-east.
-  const rain = (pcode: string, date: string) => {
-    const o = dayDiff(today, date);
-    const [peak, strength] = waveOf(pcode);
-    const amp = strength * (NORTH_EAST.has(pcode) ? 150 : 55);
-    const base = 1 + 6 * seeded(`${pcode}|rainbase`);
-    return round1((base + amp * Math.exp(-(((o - (peak - 1.5)) / 1.6) ** 2))) * (0.75 + 0.5 * seeded(`${pcode}|${date}|rain`)));
-  };
-  // River flow vs its usual: rises with the wave, slightly ahead of the flooding it causes.
-  const riverRatio = (pcode: string, date: string) => {
-    const o = dayDiff(today, date);
-    const [peak, strength, fall] = waveOf(pcode);
-    return Math.round((0.95 + 0.1 * seeded(`${pcode}|${date}|river`) + 1.9 * strength * bump(o - (peak - 0.5), fall)) * 100) / 100;
-  };
-
-  // Levels: day by day, quotas filled by wave score, and a district moves at most one level a day
-  // whenever the quotas allow it (they always do for this scenario).
-  const levelsByOffset = new Map<number, Map<string, Level>>();
-  for (let o = -3; o <= 5; o++) {
-    const q = DEMO_QUOTAS[o].map((n) => Math.round(n * scale));
-    q[0] = covered.length - q[1] - q[2] - q[3];
-    const prev = levelsByOffset.get(o - 1);
-    const L = new Map<string, Level>();
-    const byScore = (a: string, b: string) => waveScore(b, o) - waveScore(a, o);
-    if (!prev) {
-      [...covered].sort(byScore).forEach((p, i) => L.set(p, (i < q[3] ? 3 : i < q[3] + q[2] ? 2 : i < q[3] + q[2] + q[1] ? 1 : 0) as Level));
-    } else {
-      const left = new Set(covered);
-      for (const lev of [3, 2, 1] as Level[]) {
-        const cand = Array.from(left).sort((a, b) => {
-          const pa = prev.get(a) ?? 0;
-          const pb = prev.get(b) ?? 0;
-          const forced = (pb - 1 >= lev ? 1 : 0) - (pa - 1 >= lev ? 1 : 0); // would otherwise drop two levels
-          const allowed = (pb >= lev - 1 ? 1 : 0) - (pa >= lev - 1 ? 1 : 0); // would otherwise jump two levels
-          return forced || allowed || byScore(a, b);
-        });
-        cand.slice(0, q[lev]).forEach((p) => {
-          L.set(p, lev);
-          left.delete(p);
-        });
-      }
-      left.forEach((p) => L.set(p, 0));
-    }
-    levelsByOffset.set(o, L);
+function adaptDay(d: ScenarioDay): DemoDay {
+  const levels = new Map<string, Level>();
+  const prob = new Map<string, number>();
+  for (const p of d.predictions) {
+    if (p.level === "no_data" || p.probability == null) continue;
+    levels.set(p.pcode, LEVEL_ORDER.indexOf(p.level) as Level);
+    prob.set(p.pcode, p.probability);
   }
+  return { date: d.date, offset: d.offset, levels, prob, predictions: d.predictions, counts: [d.counts.low, d.counts.get_ready, d.counts.danger] };
+}
 
-  const issuedAt = `${today}T06:00:00+06:00`;
-  const makeDay = (o: number): DemoDay => {
-    const date = shiftDay(today, o);
-    const levels = levelsByOffset.get(o)!;
-    // Chance inside the level's band: higher wave score, higher in the band; a little seeded jitter.
-    const prob = new Map<string, number>();
-    for (const lev of [0, 1, 2, 3] as Level[]) {
-      const members = covered.filter((p) => levels.get(p) === lev).sort((a, b) => waveScore(b, o) - waveScore(a, o));
-      const [lo, hi] = LEVELS[lev].band;
-      members.forEach((p, i) => {
-        const frac = members.length > 1 ? 1 - i / (members.length - 1) : 0.5;
-        const v = lo + (hi - lo) * (0.12 + 0.76 * frac) + (seeded(`${p}|${date}|p`) - 0.5) * 0.04;
-        prob.set(p, Math.round(Math.min(hi, Math.max(lo, v)) * 1000) / 1000);
-      });
-    }
-    const counts: [number, number, number, number] = [0, 0, 0, 0];
-    levels.forEach((l) => counts[l]++);
-    const issued = o > 0 ? issuedAt : `${date}T06:00:00+06:00`;
-    const dataThrough = shiftDay(o > 0 ? today : date, -1);
-    const predictions: DistrictPrediction[] = DISTRICTS.map((d) => {
-      if (!SUPPORTED.has(d.pcode)) {
-        return { pcode: d.pcode, name: d.name, division: d.division, target_date: date, status: "unsupported", probability: null, alert_level: null, reason: "not covered by the model", issued_at: issued };
-      }
-      const lev = levels.get(d.pcode)!;
-      const r1 = rain(d.pcode, shiftDay(date, -1));
-      const r3 = r1 + rain(d.pcode, shiftDay(date, -2)) + rain(d.pcode, shiftDay(date, -3));
-      let r7 = r3;
-      for (let k = 4; k <= 7; k++) r7 += rain(d.pcode, shiftDay(date, -k));
-      return {
-        pcode: d.pcode,
-        name: d.name,
-        division: d.division,
-        target_date: date,
-        status: "predicted",
-        probability: prob.get(d.pcode)!,
-        alert_level: lev === 0 ? "none" : lev === 1 ? "watch" : "alert",
-        reason: null,
-        features: { rain_1d: round1(r1), rain_3d: round1(r3), rain_7d: round1(r7), river_vs_30d_mean: riverRatio(d.pcode, shiftDay(date, -1)) },
-        data_through: dataThrough,
-        issued_at: issued,
-      };
-    });
-    return { date, offset: o, levels, prob, predictions, counts };
-  };
-  const days = DEMO_OFFSETS.map(makeDay);
+function adaptWeek(w: ScenarioWeek): DemoScenario {
+  const days = w.days.map(adaptDay);
+  const first = w.days[0];
   return {
-    today,
-    start: days[0].date,
-    end: days[days.length - 1].date,
-    issuedAt,
+    today: w.today,
+    start: w.start,
+    end: w.end,
+    issuedAt: w.issued_at,
+    simulated: w.simulated,
     days,
     byDate: new Map(days.map((d) => [d.date, d])),
-    before: makeDay(-3),
-    rain,
-    riverRatio,
+    before: adaptDay(w.before),
+    covered: first ? first.predictions.length - first.counts.no_data : 0,
   };
 }
 
-/** Simulated radar passes: every other day per district, only up to today (no pass exists for a future day). */
-function demoSatellite(s: DemoScenario, date: string): Map<string, SatelliteLatest> {
-  const out = new Map<string, SatelliteLatest>();
-  const future = date > s.today;
-  for (const d of DISTRICTS) {
-    if (RADAR_BLIND.has(d.pcode)) {
-      out.set(d.pcode, { pcode: d.pcode, observable: false, observation: null, days_ago: null });
-      continue;
-    }
-    if (future) {
-      out.set(d.pcode, { pcode: d.pcode, observable: true, observation: null, days_ago: null });
-      continue;
-    }
-    const phase = Math.floor(seeded(`${d.pcode}|pass`) * 2);
-    const epoch = Math.round(Date.parse(`${date}T00:00:00Z`) / 86400000);
-    const ago = (epoch + phase) % 2;
-    const passDay = shiftDay(date, -ago);
-    const dayData = s.byDate.get(passDay) ?? (passDay === s.before.date ? s.before : undefined);
-    const lev = dayData?.levels.get(d.pcode) ?? 0;
-    const r = seeded(`${d.pcode}|${passDay}|sat`);
-    const flooded_share = SUPPORTED.has(d.pcode) ? [0.004 + 0.012 * r, 0.03 + 0.05 * r, 0.11 + 0.12 * r, 0.27 + 0.25 * r][lev] : 0.003 + 0.01 * r;
-    out.set(d.pcode, {
-      pcode: d.pcode,
-      observable: true,
-      observation: { date: passDay, observed_share: 0.62 + 0.35 * seeded(`${d.pcode}|${passDay}|obs`), flooded_share, flooded: flooded_share >= 0.1 },
-      days_ago: ago,
-    });
-  }
-  return out;
-}
-
-/** Simulated rain over the 72 hours from 06:00 of the chosen day. */
-function demoRainForecast(s: DemoScenario, date: string): Map<string, RainForecastRow> {
-  const start = `${date}T06:00:00+06:00`;
-  const end = `${shiftDay(date, 3)}T06:00:00+06:00`;
-  return new Map(
-    DISTRICTS.map((d) => [
-      d.pcode,
-      { district_pcode: d.pcode, fetched_at: s.issuedAt, total_mm: round1(s.rain(d.pcode, date) + s.rain(d.pcode, shiftDay(date, 1)) + s.rain(d.pcode, shiftDay(date, 2))), hours_covered: 72, window_start: start, window_end: end },
-    ])
-  );
-}
-
-type RiverSite = { site_id: string; name: string; river: string; district_pcode: string; location: { coordinates: [number, number] }; verification?: { mean_discharge_m3s?: number } };
-const RIVER_SITES = (sitesJson as { sites: any[] }).sites.filter((x) => x.kind === "river") as RiverSite[];
-
-/** 120 days of simulated daily flow up to the window end for each followed river site (positions are real). */
-function demoStationSeries(s: DemoScenario): { site: RiverSite; series: FlowPoint[] }[] {
-  return RIVER_SITES.map((site) => {
-    const base = (site.verification?.mean_discharge_m3s ?? 1000) * 0.55;
-    const series: FlowPoint[] = [];
-    for (let k = -120; k <= 5; k++) {
-      const date = shiftDay(s.today, k);
-      const ratio = k < -8 ? 0.92 + 0.16 * seeded(`${site.site_id}|${date}|q`) : s.riverRatio(site.district_pcode, date);
-      series.push({ date, value: Math.round(base * ratio), forecast: date > s.today });
-    }
-    return { site, series };
-  });
-}
-
-/** Station as seen on the chosen day: "latest" is that day's value; the outlook is the days after today. */
-function demoStationsAt(all: { site: RiverSite; series: FlowPoint[] }[], date: string, issuedAt: string): Station[] {
-  return all.map(({ site, series }) => {
+/** A river site as seen on the chosen day: "latest" is that day's value; the outlook is the days after today. */
+function stationsAt(all: RiverSeries[], date: string, issuedAt: string | null, simulated: boolean): Station[] {
+  return all.map((site) => {
+    const series: FlowPoint[] = site.series;
     const latest = series.find((p) => p.date === date) ?? null;
     const window = series.filter((p) => p.date < date && p.date >= shiftDay(date, -30));
     const usual = window.length >= 20 ? window.reduce((a, p) => a + (p.value as number), 0) / window.length : null;
@@ -439,8 +244,8 @@ function demoStationsAt(all: { site: RiverSite; series: FlowPoint[] }[], date: s
       name: site.name,
       river: site.river ?? null,
       district_pcode: site.district_pcode ?? null,
-      lng: site.location.coordinates[0],
-      lat: site.location.coordinates[1],
+      lng: site.lng,
+      lat: site.lat,
       series,
       latest,
       usual,
@@ -450,21 +255,11 @@ function demoStationsAt(all: { site: RiverSite; series: FlowPoint[] }[], date: s
       change3d,
       forecast,
       forecastPeak,
-      fetchedAt: issuedAt,
-      source: "Simulated demo series (site positions from Rokkha's river-site list)",
+      fetchedAt: issuedAt ?? "",
+      source: simulated ? "Simulated demo series (site positions from Rokkha's river-site list)" : "Rokkha backend",
       sample: false,
     };
   });
-}
-
-/** Demo-only facility counts for a district, scaled by its simulated level. Clearly labelled as an estimate. */
-function demoFacilities(pcode: string, lev: Level | null) {
-  const total = 60 + Math.round(160 * seeded(`${pcode}|fac`));
-  const hazard = HISTORY.get(pcode)?.hazard_share_100yr ?? 0.2;
-  const inZone = Math.round(total * Math.min(0.95, hazard));
-  const atRisk = lev == null ? 0 : Math.round(total * [0.02, 0.08, 0.2, 0.38][lev] * (0.8 + 0.4 * seeded(`${pcode}|facr`)));
-  const shelters = 3 + Math.round(12 * seeded(`${pcode}|shel`));
-  return { total, inZone, atRisk, shelters };
 }
 
 /** Find the district (and upazila) under a point from the static boundary files already used by the map. */
@@ -700,13 +495,13 @@ function rankShelters(list: Omit<Shelter, "rank">[]): Shelter[] {
 /** Shelters for a checked point: the curated set within 300 m of a demo anchor, else the seeded grid. */
 function buildShelterSet(pt: PointState, districts: GeoJSON.FeatureCollection | null, districtPcode: string | null): ShelterSet {
   const P: [number, number] = [pt.lng, pt.lat];
-  const spot = DEMO_SPOTS.find((s) => distanceKm(pt.lng, pt.lat, s.anchor[0], s.anchor[1]) <= 0.3) ?? null;
+  const spot = DEMO_SPOTS.find((s) => distKm([pt.lng, pt.lat], [s.anchor[0], s.anchor[1]]) <= 0.3) ?? null;
   let list: Omit<Shelter, "rank">[];
   if (spot) {
     const pos = SPOT_POSITIONS.get(spot.id)!;
     list = spot.shelters.map((h, i) => {
       const at = pos[i];
-      const air = distanceKm(pt.lng, pt.lat, at[0], at[1]);
+      const air = distKm([pt.lng, pt.lat], [at[0], at[1]]);
       // Waypoints are authored for the anchor; scale offsets and route length to the actual point.
       const k = air / h.km;
       return { id: `${spot.id}-${i + 1}`, en: h.en, bn: h.bn, type: h.type, cap: h.cap, status: h.status, lng: at[0], lat: at[1], air, routeKm: h.route * k, route: buildRoute(P, at, h.wp.map(([f, off]) => [f, off * k] as [number, number])) };
@@ -723,7 +518,7 @@ function buildShelterSet(pt: PointState, districts: GeoJSON.FeatureCollection | 
           const key = `${cell}|${k}`;
           const lng = Math.round((ci + 0.1 + 0.8 * seeded(`${key}|x`)) * GRID * 1e5) / 1e5;
           const lat = Math.round((cj + 0.1 + 0.8 * seeded(`${key}|y`)) * GRID * 1e5) / 1e5;
-          const air = distanceKm(pt.lng, pt.lat, lng, lat);
+          const air = distKm([pt.lng, pt.lat], [lng, lat]);
           if (air > 10) continue;
           const home = districts ? (districtAtPoint(districts, lng, lat)?.pcode ?? null) : "?";
           if (!home) continue; // not on land in Bangladesh
@@ -812,31 +607,42 @@ function assessPlaceSafety(input: {
   return { level: "safe", source: "history" };
 }
 
-export const FloodMapExplorer: React.FC<Props> = ({ lang, targetDate, onChangeTargetDate, predictions, isForecastLoading, onOpenDistrictReport, checkRequest = 0 }) => {
+/** Waits for the shared scenario week, then draws the map. */
+export const FloodMapExplorer: React.FC<Props> = (props) => {
+  const { week, failed } = useScenario();
+  const bn = props.lang === "bn";
+  if (!week) {
+    return (
+      <div className="flex h-[60vh] items-center justify-center rounded-2xl border border-rk-line bg-rk-surface text-[14px] text-rk-muted" role="status">
+        {failed
+          ? bn ? "বন্যার তথ্য লোড করা যায়নি। পরে আবার চেষ্টা করুন।" : "The flood picture could not be loaded. Please try again later."
+          : bn ? "বন্যার তথ্য লোড হচ্ছে…" : "Loading the flood picture…"}
+      </div>
+    );
+  }
+  return <FloodMapView {...props} week={week} />;
+};
+
+const FloodMapView: React.FC<Props & { week: ScenarioWeek }> = ({ lang, week, onOpenDistrictReport, checkRequest = 0 }) => {
   const bn = lang === "bn";
   const tr = (en: string, b: string) => (bn ? b : en);
   const n = (v: string | number) => (bn ? toBnNum(String(v)) : String(v));
-  // Demo build: the parent's backend forecast and date setter are not used (changing the parent's date
-  // makes it refetch from the backend). The chosen day lives here.
-  void predictions;
-  void isForecastLoading;
-  void onChangeTargetDate;
-  const today = useMemo(() => dhakaToday(), []);
-  const scenario = useMemo(() => buildScenario(today), [today]);
-  const clampDay = useCallback((d: string) => (d < scenario.start ? scenario.start : d > scenario.end ? scenario.end : d), [scenario]);
-  const [day, setDayRaw] = useState(() => (targetDate >= scenario.start && targetDate <= scenario.end ? targetDate : today));
-  const setDay = useCallback((d: string) => setDayRaw(clampDay(d)), [clampDay]);
-  useEffect(() => {
-    if (targetDate >= scenario.start && targetDate <= scenario.end) setDayRaw(targetDate);
-  }, [targetDate, scenario]);
+  // The day is shared with every screen (state/scenario.tsx) and kept in the address (?day=).
+  const shared = useScenario();
+  const scenario = useMemo(() => adaptWeek(week), [week]);
+  const today = scenario.today;
+  const day = shared.day || today;
+  const setDay = shared.setDay;
+  const dayRef = useRef(day);
+  dayRef.current = day;
   const [playing, setPlaying] = useState(false);
   useEffect(() => {
     if (!playing) return;
-    const id = window.setInterval(() => setDayRaw((d) => (d >= scenario.end ? scenario.start : shiftDay(d, 1))), 1500);
+    const id = window.setInterval(() => setDay(dayRef.current >= scenario.end ? scenario.start : shiftDay(dayRef.current, 1)), 1500);
     return () => window.clearInterval(id);
-  }, [playing, scenario]);
+  }, [playing, scenario, setDay]);
   const dayData = scenario.byDate.get(day) ?? scenario.byDate.get(today)!;
-  const prevDayData = dayData.offset === DEMO_OFFSETS[0] ? scenario.before : scenario.byDate.get(shiftDay(day, -1))!;
+  const prevDayData = dayData.date === scenario.start ? scenario.before : scenario.byDate.get(shiftDay(day, -1)) ?? scenario.before;
   const levels = dayData.levels;
 
   const containerRef = useRef<HTMLDivElement>(null);
@@ -860,10 +666,11 @@ export const FloodMapExplorer: React.FC<Props> = ({ lang, targetDate, onChangeTa
   const [gpsIssue, setGpsIssue] = useState<string | null>(null);
   const activeShelters = shelterSet && point && shelterSet.point === point ? shelterSet : null;
   const routeMode = !!activeShelters?.shelters.length;
-  // All simulated per chosen day; history and hazard are the real static record.
-  const satellite = useMemo(() => demoSatellite(scenario, day), [scenario, day]);
+  // Satellite and rain of the chosen day come with the shared day view; history is the real static record.
+  const dayView = shared.view;
+  const satellite = useMemo(() => (dayView?.satellite ? new Map(dayView.satellite.map((r) => [r.pcode, r])) : null), [dayView]);
   const history: Map<string, HistoryRow> = HISTORY;
-  const rainForecast = useMemo(() => demoRainForecast(scenario, day), [scenario, day]);
+  const rainForecast = useMemo(() => (dayView?.rain ? new Map(dayView.rain.map((r) => [r.district_pcode, r])) : null), [dayView]);
   const [query, setQuery] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   const [activeResult, setActiveResult] = useState(0);
@@ -893,8 +700,14 @@ export const FloodMapExplorer: React.FC<Props> = ({ lang, targetDate, onChangeTa
   const [showFill, setShowFill] = useState(true);
   const [showRivers, setShowRivers] = useState(true);
   const [showStations, setShowStations] = useState(true);
-  const stationSeries = useMemo(() => demoStationSeries(scenario), [scenario]);
-  const stations: Station[] | null = useMemo(() => demoStationsAt(stationSeries, day, scenario.issuedAt), [stationSeries, day, scenario]);
+  const [stationSeries, setStationSeries] = useState<RiverSeries[] | null>(null);
+  useEffect(() => {
+    getScenarioRivers().then(setStationSeries).catch(() => setStationSeries([]));
+  }, []);
+  const stations: Station[] | null = useMemo(
+    () => (stationSeries ? stationsAt(stationSeries, day, scenario.issuedAt, scenario.simulated) : null),
+    [stationSeries, day, scenario]
+  );
   const stationError = false;
   const [selStation, setSelStation] = useState<string | null>(null);
   const stationLabelsRef = useRef<{ st: Station; marker: maplibregl.Marker; el: HTMLDivElement }[]>([]);
@@ -933,7 +746,7 @@ export const FloodMapExplorer: React.FC<Props> = ({ lang, targetDate, onChangeTa
       ),
       source: W2("Demo data: simulated scenario · not an official warning (ffwc.gov.bd)", "ডেমো তথ্য: সিমুলেটেড দৃশ্যপট · সরকারি সতর্কবার্তা নয় (ffwc.gov.bd)"),
       classes: [
-        ...[3, 2, 1, 0].map((i) => ({ id: LEVELS[i].id, color: LEVELS[i].color, label: W2(LEVELS[i].en, LEVELS[i].bn) })),
+        ...[2, 1, 0].map((i) => ({ id: LEVELS[i].id, color: LEVELS[i].color, label: W2(LEVELS[i].en, LEVELS[i].bn) })),
         { id: "unsupported", color: NOT_COVERED_COLOR, label: W2("Not covered", "আওতার বাইরে"), nodata: true },
       ],
       value: (pcode, d, b) => {
@@ -941,7 +754,8 @@ export const FloodMapExplorer: React.FC<Props> = ({ lang, targetDate, onChangeTa
         if (!p || p.status === "unsupported" || p.probability == null) return { cls: "unsupported", text: W2("Not covered", "আওতার বাইরে") };
         const lev = levels.get(pcode) ?? 0;
         const pctTxt = p.probability > 0.95 ? (b ? ">৯৫%" : ">95 %") : b ? `${toBnNum(String(Math.round(p.probability * 100)))}%` : `${Math.round(p.probability * 100)} %`;
-        return { cls: LEVELS[lev].id, text: W2(`${LEVELS[lev].en} · ${pctTxt}`, `${LEVELS[lev].bn} · ${pctTxt}`) };
+        // The fill blends with the chance (water "flows" from district to district); the word stays one of three levels.
+        return { cls: LEVELS[lev].id, color: chanceColor(p.probability), text: W2(`${LEVELS[lev].en} · ${pctTxt}`, `${LEVELS[lev].bn} · ${pctTxt}`) };
       },
     };
   }, [levels]);
@@ -1260,7 +1074,7 @@ export const FloodMapExplorer: React.FC<Props> = ({ lang, targetDate, onChangeTa
       if (p.level !== 2) continue;
       const v = layer.value(p.pcode, data, bn);
       const dim = focus ? p.pcode !== focus : focusDivision ? p.division_pcode !== focusDivision : false;
-      const to = showFill ? classColor(layer, v.cls) : "#F4F0E6";
+      const to = showFill ? v.color ?? classColor(layer, v.cls) : "#F4F0E6";
       map.setFeatureState({ source: "districts", id: p.pcode }, { nodata: showFill ? isNodata(layer, v.cls) : false, dim });
       moves.push({ id: p.pcode, from: shownColors.current.get(p.pcode) ?? to, to });
     }
@@ -2214,12 +2028,11 @@ export const FloodMapExplorer: React.FC<Props> = ({ lang, targetDate, onChangeTa
         );
       }
       const L = LEVELS[lev];
-      const title = [tr("No flood signal", "বন্যার সংকেত নেই"), tr("Flood watch", "বন্যা নজরদারি"), tr("Flood warning", "বন্যা সতর্কতা"), tr("Severe flood warning", "চরম বন্যা সতর্কতা")][lev];
+      const title = [tr("Low risk", "কম ঝুঁকি"), tr("Get ready", "প্রস্তুত থাকুন"), tr("Danger", "বিপদ")][lev];
       const advice = [
-        tr("No high flood risk signal in the simulation for this day.", "এই দিনের সিমুলেশনে উচ্চ বন্যার ঝুঁকির সংকেত নেই।"),
-        tr("Get prepared and keep watching the water.", "প্রস্তুতি নিন ও পানির দিকে নজর রাখুন।"),
-        tr("Be ready to move. Follow local official advice.", "সরে যাওয়ার প্রস্তুতি নিন। স্থানীয় সরকারি নির্দেশনা মানুন।"),
-        tr("Move to safety if told to. Follow local official advice.", "নির্দেশ পেলে নিরাপদ স্থানে যান। স্থানীয় সরকারি নির্দেশনা মানুন।"),
+        tr("Low chance of flooding on this day. Low risk is not no risk: keep an eye on the water.", "এই দিনে বন্যার সম্ভাবনা কম। কম ঝুঁকি মানে ঝুঁকি নেই, তা নয়: পানির দিকে নজর রাখুন।"),
+        tr("Get prepared: pack essentials, keep your phone charged and watch the water.", "প্রস্তুতি নিন: দরকারি জিনিস গুছিয়ে রাখুন, ফোনে চার্জ রাখুন, পানির দিকে নজর রাখুন।"),
+        tr("Be ready to move to a shelter. Follow local official advice. In danger call 999.", "আশ্রয়কেন্দ্রে যাওয়ার জন্য প্রস্তুত থাকুন। স্থানীয় সরকারি নির্দেশনা মানুন। বিপদে ৯৯৯ নম্বরে কল করুন।"),
       ][lev];
       const Icon = lev >= 2 ? AlertTriangle : lev === 1 ? ShieldAlert : CheckCircle2;
       return (
@@ -2426,7 +2239,9 @@ const terrainBlock = (code: string | undefined, label: string) => {
   );
 };
 const exposureBlock = (pcode: string) => {
-  const f = demoFacilities(pcode, levels.get(pcode) ?? null);
+  const raw = dayView?.facilities?.[pcode];
+  if (!raw) return null;
+  const f = { total: raw.total, inZone: raw.in_zone, atRisk: raw.at_risk, shelters: raw.shelters };
   return (
     <>
       <p>
@@ -2794,7 +2609,7 @@ const PointPanel = () => {
   const pred = districtCode ? predictionMap.get(districtCode) : undefined;
   const f = pred?.features;
   const nearest = stations
-    ? stations.map((st) => ({ st, km: distanceKm(point.lng, point.lat, st.lng, st.lat) })).sort((a, b) => a.km - b.km)[0]
+    ? stations.map((st) => ({ st, km: distKm([point.lng, point.lat], [st.lng, st.lat]) })).sort((a, b) => a.km - b.km)[0]
     : null;
   const elevation = districtCode && terrainStats?.[districtCode] ? terrainStats[districtCode].median_m : null;
   const lev = districtCode ? levels.get(districtCode) : undefined;
@@ -3238,15 +3053,15 @@ const DaySummary = () => {
           {dayData.offset > 0 ? tr("Simulated forecast", "সিমুলেটেড পূর্বাভাস") : dayData.offset === 0 ? tr("Simulated today", "সিমুলেটেড আজ") : tr("Simulated past day", "সিমুলেটেড অতীত দিন")}
         </span>
       </div>
-      <ul className="mt-2 grid grid-cols-4 gap-1.5">
-        {([0, 1, 2, 3] as Level[]).map((l) => (
+      <ul className="mt-2 grid grid-cols-3 gap-1.5">
+        {([0, 1, 2] as Level[]).map((l) => (
           <li key={l} className="rounded-lg px-1.5 py-1.5 text-center transition-colors duration-500 motion-reduce:transition-none" style={{ background: LEVELS[l].soft, boxShadow: `inset 0 -3px 0 ${LEVELS[l].color}` }}>
             <span className="block text-[18px] font-extrabold leading-none" style={{ color: LEVELS[l].ink }}>{n(dayData.counts[l])}</span>
             <span className="mt-1 block text-[11px] font-semibold leading-tight" style={{ color: LEVELS[l].ink }}>{levelName(l)}</span>
           </li>
         ))}
       </ul>
-      <p className="mt-1.5 text-[11px] text-rk-muted">{tr(`${SUPPORTED.size} covered districts; ${DISTRICTS.length - SUPPORTED.size} not covered.`, `${n(SUPPORTED.size)}টি জেলা আওতায়; ${n(DISTRICTS.length - SUPPORTED.size)}টি আওতার বাইরে।`)}</p>
+      <p className="mt-1.5 text-[11px] text-rk-muted">{tr(`${scenario.covered} covered districts; ${DISTRICTS.length - scenario.covered} not covered.`, `${n(scenario.covered)}টি জেলা আওতায়; ${n(DISTRICTS.length - scenario.covered)}টি আওতার বাইরে।`)}</p>
 
       <div className="mt-3">
         <h3 className="flex items-center gap-1.5 text-[12px] font-bold text-rk-forest">
@@ -3555,7 +3370,7 @@ return (
           {demoBadge(true)}
           <span className="text-[11px] text-rk-muted">{tr("Not an official warning — see ffwc.gov.bd", "সরকারি সতর্কবার্তা নয় — ffwc.gov.bd দেখুন")}</span>
           <span className="ml-auto hidden sm:flex items-center gap-2 text-[11px] text-rk-ink">
-            {([0, 1, 2, 3] as Level[]).map((l) => (
+            {([0, 1, 2] as Level[]).map((l) => (
               <span key={l} className="inline-flex items-center gap-1"><span aria-hidden="true" className="h-2.5 w-2.5 rounded-sm" style={{ background: LEVELS[l].color }} />{levelName(l)}</span>
             ))}
           </span>
@@ -3584,7 +3399,7 @@ return (
                     type="button"
                     onClick={() => setDay(d.date)}
                     aria-current={isSel ? "date" : undefined}
-                    aria-label={`${offsetLabel(d.offset)}, ${shortDay(d.date)}: ${([0, 1, 2, 3] as Level[]).map((l) => `${n(d.counts[l])} ${levelName(l)}`).join(", ")}`}
+                    aria-label={`${offsetLabel(d.offset)}, ${shortDay(d.date)}: ${([0, 1, 2] as Level[]).map((l) => `${n(d.counts[l])} ${levelName(l)}`).join(", ")}`}
                     className={`w-full rounded-xl border px-1.5 pt-1 pb-1.5 text-left transition-colors ${isSel ? "border-rk-forest bg-rk-brand-soft ring-1 ring-rk-forest" : "border-rk-line bg-rk-surface hover:bg-rk-secondary"}`}
                   >
                     <span className="flex items-baseline justify-between gap-1">
@@ -3592,12 +3407,12 @@ return (
                       <span className="text-[10px] text-rk-muted whitespace-nowrap">{shortDay(d.date)}</span>
                     </span>
                     <span aria-hidden="true" className="mt-1 flex h-2 w-full overflow-hidden rounded-full bg-rk-line">
-                      {([0, 1, 2, 3] as Level[]).map((l) => (
+                      {([0, 1, 2] as Level[]).map((l) => (
                         <span key={l} style={{ width: `${(100 * d.counts[l]) / total}%`, background: LEVELS[l].color }} />
                       ))}
                     </span>
                     <span aria-hidden="true" className="mt-0.5 block text-[10px] font-semibold text-rk-muted whitespace-nowrap">
-                      {d.counts[3] > 0 ? <span style={{ color: LEVELS[3].color }}>{n(d.counts[3])} {tr("severe", "চরম")}</span> : <span>{n(d.counts[2])} {tr("warning", "সতর্কতা")}</span>}
+                      <span style={d.counts[2] > 0 ? { color: LEVEL_STYLE.danger.ink } : undefined}>{n(d.counts[2])} {tr("danger", "বিপদ")}</span>
                     </span>
                   </button>
                 </li>

@@ -121,14 +121,6 @@ export function conflictOwner(error: unknown): string | null {
   return null;
 }
 
-export const fmtKm = (km: number, bn: boolean) => n(km < 10 ? km.toFixed(1) : Math.round(km), bn);
-export function fmtMin(min: number, tr: Tr, bn: boolean): string {
-  const m = Math.max(1, Math.round(min));
-  if (m < 60) return tr(`${m} min`, `${n(m, bn)} মিনিট`);
-  const h = Math.floor(m / 60);
-  const r = m % 60;
-  return tr(`${h} h ${r} min`, `${n(h, bn)} ঘণ্টা ${n(r, bn)} মিনিট`);
-}
 
 export const PANEL = "rounded-2xl border border-rk-line bg-white/95 shadow-md backdrop-blur-sm";
 export const BTN_MAIN = "inline-flex items-center justify-center gap-1.5 rounded-xl bg-rk-forest px-4 py-2 text-sm font-bold text-white shadow-xs transition hover:bg-rk-brand-strong disabled:cursor-wait disabled:opacity-60";

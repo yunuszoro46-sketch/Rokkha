@@ -11,10 +11,11 @@ import { Building2, ChevronDown, ChevronUp, MapPin, UserPlus, Users } from "luci
 import type { OpsTeam } from "@/services/operations";
 import { featureContains } from "@/lib/routeSafety";
 import { TEAM_FALLBACK_COLOR, initials } from "../commandMapLayers";
-import { km, type MapFocus } from "../commandMapExtras";
+import type { MapFocus } from "../commandMapExtras";
+import { distKm, kmNumber } from "@/lib/geo";
 import { loadDistricts, placeName } from "../../map/geoData";
 import { CAPABILITY_TEXT } from "./SelectionCard";
-import { PANEL, STATUS_ORDER, fmtKm, makeTr, n, readStore, statusColor, statusText, teamPoint, writeStore } from "./ccShared";
+import { PANEL, STATUS_ORDER, makeTr, n, readStore, statusColor, statusText, teamPoint, writeStore } from "./ccShared";
 
 type Filter = "all" | "real" | "demo";
 type Grouping = "status" | "org";
@@ -88,7 +89,7 @@ export function TeamsPanel({ teams, bn, open, onToggle, selectedId, onPick, pend
     .map((t) => {
       const p = teamPoint(t, now);
       const district = p ? districtAt(p.lng, p.lat) : null;
-      const away = p && focus ? (district?.pcode === focus.pcode ? 0 : km([p.lng, p.lat], [(focus.bbox[0] + focus.bbox[2]) / 2, (focus.bbox[1] + focus.bbox[3]) / 2])) : null;
+      const away = p && focus ? (district?.pcode === focus.pcode ? 0 : distKm([p.lng, p.lat], [(focus.bbox[0] + focus.bbox[2]) / 2, (focus.bbox[1] + focus.bbox[3]) / 2])) : null;
       return { t, district, away };
     });
   const order = (a: (typeof rows)[number], b: (typeof rows)[number]) =>
@@ -216,7 +217,7 @@ export function TeamsPanel({ teams, bn, open, onToggle, selectedId, onPick, pend
                         : t.position || t.base ? tr("Location shown on map", "মানচিত্রে অবস্থান") : tr("No location yet", "এখনো অবস্থান নেই")}
                       {away !== null && (
                         <span className={`ml-auto shrink-0 rounded-full px-1.5 ${away === 0 ? "bg-rk-success-soft text-rk-success" : "bg-rk-page text-rk-muted"}`}>
-                          {away === 0 ? tr("here", "এখানে") : tr(`${fmtKm(away, bn)} km away`, `${fmtKm(away, bn)} কিমি দূরে`)}
+                          {away === 0 ? tr("here", "এখানে") : tr(`${kmNumber(away, bn)} km away`, `${kmNumber(away, bn)} কিমি দূরে`)}
                         </span>
                       )}
                     </span>

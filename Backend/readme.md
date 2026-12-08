@@ -555,6 +555,34 @@ How it is built:
 Not covered: requests are kept until someone deletes them (no retention period is set), there is no SMS or
 push notification to teams (they must look at the board), and nothing verifies that a request is genuine.
 
+### One scenario for every screen (demo / live)
+
+`Backend/app/modules/scenario/` gives every screen the same picture: the day, each district's flood level and
+chance, alerts, and (demo) satellite passes, rain, river flow and facility estimates. Home, the flood map, Warnings,
+the district report and the rescue panel all read it, so they always agree for a given day and district.
+
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| GET | `/scenario` | Mode (`demo` / `live`), the scenario's `today`, and every day of the week (today −2 … +5) with each district's `level` and the day's `counts` |
+| GET | `/scenario/day?day=YYYY-MM-DD` | One day: the same rows and counts, plus `alerts`, and in demo mode `satellite`, `rain` and `facilities` |
+| GET | `/scenario/rivers` | Daily river flow for the followed river sites (demo only; empty in live mode) |
+
+- **Three levels** (`scenario/levels.py`, mirrored by `Frontend/src/lib/levels.ts`): `low` "Low risk", `get_ready`
+  "Get ready", `danger` "Danger", plus `no_data`. They are the model's own `none` / `watch` / `alert` (cut-offs
+  0.1818 and 0.375). Low risk is never called "safe".
+- **One switch**: demo mode is on when the demo world is on (`DEMO_WORLD_ENABLED` and the moderator's switch).
+  Demo = a fixed, labelled **simulated monsoon day, 14 July 2026** (`scenario/clock.py`); every answer says
+  `"simulated": true`. Live = today in Bangladesh from the real model's stored predictions; nothing simulated is
+  mixed in. The real `/predictions` and `/alerts` endpoints are unchanged.
+- **Observed satellite never comes from the future**: on a forecast day the latest pass is still the one on or before
+  the scenario's today.
+- **Rescue demo world follows the levels**: simulated people are in the six districts the scenario puts most in
+  danger on its day (more people where the chance is higher); each rescue area carries its district's
+  `flood_level` and `flood_chance`.
+- **Offline copy**: `Frontend/scripts/build_snapshot.py --scenario-only` saves the demo week to
+  `Frontend/src/data/scenario_snapshot.json`; the portal uses it only when the backend cannot be reached.
+- Answers over 2 KB are gzip-compressed (the week is ~190 KB of JSON, ~11 KB sent).
+
 ### Rescue Command centre (moderator mode, shared live map)
 
 One shared picture for NGOs and volunteer teams (design: `docs/superpowers/specs/2026-12-07-rescue-command-centre-design.md`):
@@ -567,7 +595,7 @@ One shared picture for NGOs and volunteer teams (design: `docs/superpowers/specs
 - **Team list**: grouped by status or by organisation, each team with the district it is in now and, while a district is focused, its distance from it (nearest first).
 - **One-click demo Moderator**: directs only demo teams and demo people, sees no personal details of real requests, cannot touch real accounts or teams.
 - **Everything stays in sync**: the SOS board, My team, the Moderator panel and the Live missions map read the same `GET /ops/state` (or `/ops/public`) snapshot, polled every 5 s with a `version` (`304` when nothing changed); after any own action the page refreshes at once.
-- **Demo world** (`DEMO_WORLD_ENABLED`, default on): 8 demo teams and simulated people that move the same way for every viewer, always labelled "demo". Demo teams never count as help for real people.
+- **Demo world** (`DEMO_WORLD_ENABLED`, default on): 8 demo teams and simulated people that move the same way for every viewer, always labelled "demo". People and team bases are in the districts the scenario marks as danger on its simulated day (see "One scenario for every screen"). Demo teams never count as help for real people.
 - **AI-assisted scoring** (not a trained model): area need = people waiting weighted by priority (critical 5, urgent 3, standard 1), ×1.5 for children / elderly / pregnant / disability, raised by the district's flood forecast; help = teams on site (1.0) and on the way (0.6, less when far). Suggestions pick the nearest capable free team by straight-line distance ×1.3 at 15 km/h; the moderator sees the real road distance before pressing Send and always decides.
 
 ## 7. Try the API without writing code

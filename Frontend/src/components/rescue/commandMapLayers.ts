@@ -5,7 +5,8 @@
 
 import type { StyleSpecification } from "maplibre-gl";
 import type { AreaState, OpsPerson, OpsTeam, Priority } from "@/services/operations";
-import { PRIORITY_STYLE } from "@/lib/rescueSim";
+import { PRIORITY_STYLE } from "@/lib/rescueLabels";
+import { distM } from "@/lib/geo";
 import { toBnNum } from "@/lib/translations";
 
 export type SelectionKind = "team" | "person" | "area";
@@ -56,13 +57,6 @@ export function initials(name: string): string {
   return (words[0][0] + words[1][0]).toUpperCase();
 }
 
-const rad = (d: number) => (d * Math.PI) / 180;
-function distM(a: [number, number], b: [number, number]): number {
-  const dLat = rad(b[1] - a[1]);
-  const dLng = rad(b[0] - a[0]);
-  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a[1])) * Math.cos(rad(b[1])) * Math.sin(dLng / 2) ** 2;
-  return 2 * 6_371_000 * Math.asin(Math.sqrt(h));
-}
 
 /** The part of a route still ahead after `fraction` (0-1) of its length: the point reached, then the rest. */
 export function remainingRoute(route: [number, number][], fraction: number): [number, number][] {

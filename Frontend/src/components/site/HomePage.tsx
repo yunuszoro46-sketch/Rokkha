@@ -176,26 +176,26 @@ export const HomePage: React.FC<HomePageProps> = ({
                   <>
                     <span className="inline-flex items-center gap-1.5">
                       <span
-                        className="h-3 w-3 rounded-[3px] bg-[#9C3024]"
+                        className="h-3 w-3 rounded-[3px] bg-rk-risk-alert"
                         aria-hidden="true"
                       />
                       <strong className="text-rk-forest">
                         {num(onAlert.length)}
                       </strong>{" "}
                       <span className="text-rk-ink">
-                        {tr("Districts on Alert", "জেলায় সতর্কতা")}
+                        {tr("districts in Danger", "জেলায় বিপদ")}
                       </span>
                     </span>
                     <span className="inline-flex items-center gap-1.5">
                       <span
-                        className="h-3 w-3 rounded-[3px] bg-[#D68C27]"
+                        className="h-3 w-3 rounded-[3px] bg-rk-risk-watch"
                         aria-hidden="true"
                       />
                       <strong className="text-rk-forest">
                         {num(onWatch.length)}
                       </strong>{" "}
                       <span className="text-rk-ink">
-                        {tr("on Watch", "জেলায় নজরদারি")}
+                        {tr("to Get ready", "জেলায় প্রস্তুত থাকুন")}
                       </span>
                     </span>
                     <button

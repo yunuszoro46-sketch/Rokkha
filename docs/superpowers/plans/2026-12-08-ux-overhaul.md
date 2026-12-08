@@ -2,7 +2,12 @@
 
 Date: 2026-12-08 · Branch: `ux-overhaul` (from `younus` at d51266b) · Feature freeze 20 Dec · Judges 26 Dec 2026
 
-Status: **waiting for answers on the four decisions at the end.** No product code has changed yet.
+Status: decisions answered 2026-12-08 (see section 4). **Phase 1 done** (scenario service, shared store, single
+definitions); Phase 2 next.
+
+Answers: (1) three levels, **but the map fill blends smoothly by chance** ("flow mix"), words stay three levels;
+(2) demo day 14 July 2026; (3) one Rescue panel, and anything no longer used is deleted rather than kept for old
+links; (4) Expert view.
 
 ## 0. Baseline (before any change)
 

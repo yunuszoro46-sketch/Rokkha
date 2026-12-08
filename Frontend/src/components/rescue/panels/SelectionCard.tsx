@@ -7,12 +7,13 @@
 import React, { useState } from "react";
 import { Loader2, Settings2, X } from "lucide-react";
 import type { OpsArea, OpsPerson, OpsState, OpsTeam } from "@/services/operations";
-import { NEED_TEXT, PRIORITY_STYLE, VULNERABLE_TEXT } from "@/lib/rescueSim";
+import { NEED_TEXT, PRIORITY_STYLE, VULNERABLE_TEXT } from "@/lib/rescueLabels";
+import { kmNumber } from "@/lib/geo";
 import { classifyRoute, SAFETY_COLOR, SAFETY_TEXT } from "@/lib/routeSafety";
 import { useHazards } from "../useHazards";
 import { STATE_COLOR, STATE_TEXT, TEAM_FALLBACK_COLOR, initials, type Selection } from "../commandMapLayers";
 import {
-  BTN_MAIN, LINK, PANEL, areaDestination, canDirect, fmtKm, makeTr, n, personDestination, personLabel, placeText,
+  BTN_MAIN, LINK, PANEL, areaDestination, canDirect, makeTr, n, personDestination, personLabel, placeText,
   statusColor, statusText, straightKm, teamFits, teamPoint, type Destination, type Tr,
 } from "./ccShared";
 
@@ -234,7 +235,7 @@ function TeamPicker({ dest, state, bn, tr, label, exclude, onChooseTeam }: {
               {suggested.has(t.id) && <span className="rounded bg-rk-brand-soft px-1.5 text-[10px] font-bold text-rk-forest">{tr("AI pick", "এআই পছন্দ")}</span>}
               <span className="shrink-0 text-xs text-rk-muted">
                 {statusText(t.status, bn)}
-                {km !== null ? ` · ${tr(`${fmtKm(km, bn)} km`, `${fmtKm(km, bn)} কিমি`)}` : ""}
+                {km !== null ? ` · ${tr(`${kmNumber(km, bn)} km`, `${kmNumber(km, bn)} কিমি`)}` : ""}
               </span>
             </button>
           </li>

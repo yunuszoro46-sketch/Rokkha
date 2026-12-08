@@ -4,16 +4,8 @@
 // All points are [lng, lat].
 
 import type { OpsTeam } from "@/services/operations";
+import { distM } from "./geo";
 
-const EARTH_RADIUS_M = 6_371_000;
-const rad = (d: number) => (d * Math.PI) / 180;
-
-function haversineM(a: [number, number], b: [number, number]): number {
-  const dLat = rad(b[1] - a[1]);
-  const dLng = rad(b[0] - a[0]);
-  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a[1])) * Math.cos(rad(b[1])) * Math.sin(dLng / 2) ** 2;
-  return 2 * EARTH_RADIUS_M * Math.asin(Math.sqrt(h));
-}
 
 /** The point a share (0-1, clamped) of the route's length from its start. */
 export function positionAlong(route: [number, number][], fraction: number): [number, number] {
@@ -21,7 +13,7 @@ export function positionAlong(route: [number, number][], fraction: number): [num
   if (route.length === 1) return [route[0][0], route[0][1]];
 
   const share = Math.min(1, Math.max(0, fraction));
-  const legs = route.slice(0, -1).map((p, i) => haversineM(p, route[i + 1]));
+  const legs = route.slice(0, -1).map((p, i) => distM(p, route[i + 1]));
   const total = legs.reduce((s, l) => s + l, 0);
   if (total === 0 || share === 0) return [route[0][0], route[0][1]];
 
