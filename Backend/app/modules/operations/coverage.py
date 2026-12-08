@@ -4,6 +4,8 @@ from datetime import datetime, timezone
 
 from app.modules.operations import geo
 from app.modules.operations.demo_world import DETOUR, SPEED_MS, priority_rank
+from app.modules.scenario import data as scenario_data
+from app.modules.scenario import levels
 
 PRIORITY_BY_RANK = ("critical", "urgent", "standard")
 WEIGHT = {"critical": 5, "urgent": 3, "standard": 1}
@@ -89,8 +91,12 @@ def _build(people: list[dict], teams: list[dict], risk_by_district: dict, demo: 
         if area is None:
             continue
 
-        entry = found.setdefault(area["pcode"], {**area, "need": 0.0, "waiting": 0, "by_need": {}, "_pts": []})
-        risk = risk_by_district.get(area["district_pcode"], 0) or 0
+        chance = risk_by_district.get(area["district_pcode"])
+        entry = found.setdefault(area["pcode"], {**area, "need": 0.0, "waiting": 0, "by_need": {}, "_pts": [],
+                                                 # The district's flood level, exactly as the map shows it.
+                                                 "flood_chance": chance,
+                                                 "flood_level": levels.from_probability(chance, scenario_data.thresholds())})
+        risk = chance or 0
         entry["need"] += WEIGHT[priority(person)] * (1.5 if person.get("vulnerable") else 1) * (1 + risk)
         count = person.get("people", 1)
         entry["waiting"] += count

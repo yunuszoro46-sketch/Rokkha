@@ -12,23 +12,18 @@ from math import asin, atan2, cos, degrees, radians, sin
 from app.core.config import settings
 from app.core.database import get_db
 from app.modules.operations import geo, repository
+from app.modules.scenario import clock as scenario_clock
+from app.modules.scenario.derived import operating_areas
 
 ORGANIZATION = "Rokkha (demo world)"
 ID_PREFIX = "demo-team:"  # only teams with this id are simulated (not the one-click demo team)
 _ensured_for = None  # the database the teams were last created in (once per process)
 DHAKA = timezone(timedelta(hours=6))
 
-# Same six areas as rescueSim.ts (id, English name, base-town centre).
-OPERATING_AREAS = [
-    {"id": "sunamganj", "name": "Sunamganj", "lng": 91.3995, "lat": 25.0682},
-    {"id": "sylhet", "name": "Sylhet", "lng": 91.8687, "lat": 24.8949},
-    {"id": "kurigram", "name": "Kurigram", "lng": 89.6366, "lat": 25.8054},
-    {"id": "sirajganj", "name": "Sirajganj", "lng": 89.7006, "lat": 24.4534},
-    {"id": "jamalpur", "name": "Jamalpur", "lng": 89.937, "lat": 24.9375},
-    {"id": "netrokona", "name": "Netrokona", "lng": 90.727, "lat": 24.8703},
-]
-
-PEOPLE_PER_AREA = 40
+# The scenario's day (fixed, simulated) and the six districts it puts in most danger that day:
+# people in need appear where the flood map shows red. Names follow the boundary file.
+DAY = scenario_clock.DEMO_DAY
+OPERATING_AREAS = [dict(a) for a in operating_areas(DAY)]
 BANGLADESH = (88.0, 20.6, 92.7, 26.7)  # lng_min, lat_min, lng_max, lat_max
 
 PLACES = ["Uttar Para", "Dakshin Para", "Purba Para", "Paschim Para", "Haor Para", "Char Para", "Ghat Para",
@@ -84,7 +79,7 @@ def _area_people(area: dict, day: date) -> list[dict]:
     rnd = random.Random(f"{area['id']}|{day}")
     out = []
 
-    for i in range(PEOPLE_PER_AREA):
+    for i in range(area.get("people", 40)):
         lng, lat = _destination(area["lng"], area["lat"], rnd.random() * 360, 1.2 + rnd.random() ** 0.8 * 9.5)
         roll = rnd.random()
         people = 1 if roll < 0.15 else 2 + int(rnd.random() * 4) if roll < 0.75 else 6 + int(rnd.random() * 6)
@@ -116,7 +111,7 @@ def _area_people(area: dict, day: date) -> list[dict]:
     return out
 
 
-def people(day: date) -> list[dict]:
+def people(day: date = DAY) -> list[dict]:
 
     return [p for area in OPERATING_AREAS for p in _area_people(area, day)]
 
@@ -156,6 +151,8 @@ async def ensure_demo_teams() -> None:
             "color": color, "capabilities": capabilities, "demo": True, "status": "available", "order": None,
             "position": None, "base": {"lng": area["lng"], "lat": area["lat"]},
         })
+        # Bases follow the scenario's areas (teams made before the scenario existed are moved once).
+        await db[repository.TEAMS].update_one({"_id": ID_PREFIX + name}, {"$set": {"base": {"lng": area["lng"], "lat": area["lat"]}}})
 
     _ensured_for = db
 
@@ -273,7 +270,7 @@ async def snapshot(now: datetime) -> dict:
         return {"teams": [], "people": [], "served": set()}
 
     await ensure_demo_teams()
-    persons = people(_aware(now).astimezone(DHAKA).date())
+    persons = people(DAY)
     teams, served = advance(await repository.list_demo_teams(ID_PREFIX), persons, now)
 
     return {"teams": teams, "people": [p for p in persons if p["id"] not in served], "served": served}

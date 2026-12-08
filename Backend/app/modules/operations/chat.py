@@ -136,7 +136,7 @@ def _automatic(now: datetime, teams: list[dict], day_people) -> list[dict]:
     instant = now - AUTO_WINDOW - AUTO_STEP
 
     while instant <= now:
-        persons = day_people(instant.astimezone(demo_world.DHAKA).date())
+        persons = day_people(demo_world.DAY)
         advanced, _ = demo_world.advance(teams, persons, instant)
 
         for team in advanced:

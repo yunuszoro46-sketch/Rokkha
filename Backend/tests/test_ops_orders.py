@@ -123,7 +123,7 @@ def test_demo_moderator_cannot_order_real_teams(client):
     assert client.post(f"{OPS}/teams/{real['id']}/recall", headers=headers).status_code == 403
 
     # Demo teams to demo people (and a real team to a demo person, for practice) are fine.
-    person = demo_world.people(datetime.now(demo_world.DHAKA).date())[0]
+    person = demo_world.people(demo_world.DAY)[0]
     r = order(client, headers, demo["id"], {"kind": "demo_person", "ref": person["id"]})
     assert r.status_code == 200, r.text
     assert r.json()["order"]["target"]["lng"] == pytest.approx(person["lng"])

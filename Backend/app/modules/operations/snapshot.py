@@ -12,7 +12,7 @@ from app.core.config import settings
 from app.core.database import get_db
 from app.modules.operations import access, coverage, demo_world, repository, teams
 from app.modules.operations import people as persons_view
-from app.modules.prediction import service as prediction_service
+from app.modules.scenario import service as scenario_service
 from app.modules.rescue import repository as rescue_repository
 from app.modules.rescue import service as rescue_service
 
@@ -75,11 +75,10 @@ def _simulated(team: dict) -> bool:
     return bool(team.get("demo")) and str(team["id"]).startswith(demo_world.ID_PREFIX)
 
 
-async def _risk(now: datetime) -> dict[str, float]:
+async def _risk(now: datetime, demo_on: bool) -> dict[str, float]:
 
-    stored = await prediction_service.stored_predictions(_aware(now).astimezone(demo_world.DHAKA).date())
-
-    return {row["pcode"]: row.get("probability") or 0 for row in (stored or {}).get("predictions", [])}
+    # The same district chance every other screen shows (the scenario's day in demo, the real model's today in live).
+    return await scenario_service.probabilities(demo_on, now)
 
 
 async def _current(now: datetime) -> tuple[str, bool, list[dict]]:
@@ -108,11 +107,11 @@ async def _build(now: datetime, current: str, demo_on: bool, all_teams: list[dic
     """The picture shared by every viewer (no personal field applied yet). Never mutated after building."""
 
     requests = await rescue_repository.list_requests({"status": {"$in": rescue_service.OPEN}}, MAX_REQUESTS)
-    risk = await _risk(now)
+    risk = await _risk(now, demo_on)
 
     simulated, persons, served = [], [], set()
     if demo_on:
-        persons = demo_world.people(_aware(now).astimezone(demo_world.DHAKA).date())
+        persons = demo_world.people(demo_world.DAY)
         simulated, served = demo_world.advance([t for t in all_teams if _simulated(t) and t.get("base")], persons, now)
 
     team_views = [teams.view(t, now) for t in simulated + [t for t in all_teams if not _simulated(t)]]

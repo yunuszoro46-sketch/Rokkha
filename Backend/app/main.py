@@ -18,6 +18,7 @@ from app.modules.admin.router import router as admin_center_router, public_route
 from app.modules.accounts.router import router as accounts_router, admin_router
 from app.modules.rescue.router import router as rescue_router, teams_router
 from app.modules.operations.router import router as operations_router
+from app.modules.scenario.router import router as scenario_router
 
 
 @asynccontextmanager
@@ -215,5 +216,11 @@ app.include_router(
 
 app.include_router(
     operations_router,
+    prefix=settings.API_V1_PREFIX
+)
+
+# One picture (day, district levels, demo/live) for every screen.
+app.include_router(
+    scenario_router,
     prefix=settings.API_V1_PREFIX
 )

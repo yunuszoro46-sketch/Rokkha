@@ -265,8 +265,7 @@ async def send(team_id: str, target: dict, route: list | None, distance_m: float
         target["label"] = target["label"] or request.get("area_name") or request.get("reference")
 
     elif target["kind"] == "demo_person":
-        day = now.astimezone(demo_world.DHAKA).date()
-        person = next((p for p in demo_world.people(day) if p["id"] == target["ref"]), None)
+        person = next((p for p in demo_world.people(demo_world.DAY) if p["id"] == target["ref"]), None)
 
         if person is None:
             raise OrderError(404, "Demo person not found")
