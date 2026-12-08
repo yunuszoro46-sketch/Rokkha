@@ -237,9 +237,7 @@ export const CommandMap = forwardRef<CommandMapHandle, Props>(function CommandMa
       });
       map.addSource("areas", { type: "geojson", data: EMPTY_FC, promoteId: "pcode" });
       map.addLayer({ id: "area-fill", type: "fill", source: "areas", paint: AREA_FILL_PAINT as never });
-      map.addLayer({ id: "area-line", type: "line", source: "areas", filter: ["!=", ["get", "demo"], true], paint: AREA_LINE_PAINT as never });
-      // Demo coverage is outlined dashed so it never passes for real reports.
-      map.addLayer({ id: "area-line-demo", type: "line", source: "areas", filter: ["==", ["get", "demo"], true], paint: { ...AREA_LINE_PAINT, "line-dasharray": [2, 1.5] } as never });
+      map.addLayer({ id: "area-line", type: "line", source: "areas", paint: AREA_LINE_PAINT as never });
       map.addLayer({ id: "area-sel", type: "line", source: "areas", filter: ["==", ["get", "pcode"], ""], paint: { "line-color": "#0f172a", "line-width": 3.5 } });
       // Simulated flood zones (route safety).
       map.addSource("hazards", { type: "geojson", data: EMPTY_FC });
@@ -381,7 +379,7 @@ export const CommandMap = forwardRef<CommandMapHandle, Props>(function CommandMa
       box.style.cssText = "font:600 12px/1.4 var(--font-inter),var(--font-noto-bengali),sans-serif;color:#0f172a;min-width:150px";
       const tag = document.createElement("div");
       tag.style.cssText = "font-size:11px;font-weight:800;color:#247A5B";
-      tag.textContent = b ? "ডেমো আশ্রয়কেন্দ্র (অনুকরণ)" : "Demo shelter (simulated)";
+      tag.textContent = b ? "আশ্রয়কেন্দ্র" : "Shelter";
       const title = document.createElement("div");
       title.style.cssText = "font-weight:800;font-size:13.5px";
       title.textContent = b ? sh.name_bn : sh.name_en;
@@ -948,7 +946,7 @@ export const CommandMap = forwardRef<CommandMapHandle, Props>(function CommandMa
               <Ruler className="h-4 w-4" />
             </MapButton>
           )}
-          <MapButton label={t2("Route safety: flooded roads (simulated from the forecast)", "পথের নিরাপত্তা: প্লাবিত রাস্তা (পূর্বাভাস থেকে অনুমান)")} pressed={showSafety} onClick={() => setShowSafety((v) => !v)} divider={mode !== "public"}>
+          <MapButton label={t2("Route safety: flooded roads from the forecast", "পথের নিরাপত্তা: পূর্বাভাস অনুযায়ী প্লাবিত রাস্তা")} pressed={showSafety} onClick={() => setShowSafety((v) => !v)} divider={mode !== "public"}>
             <ShieldAlert className="h-4 w-4" />
           </MapButton>
         </div>

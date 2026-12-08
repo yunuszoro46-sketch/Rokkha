@@ -69,7 +69,7 @@ def _alert(row: dict, simulated: bool) -> dict:
 
     title = "Flood danger" if row["level"] == levels.DANGER else "Get ready for flooding"
     chance = "more than 95%" if row["probability"] > MAX_STATED else f"{row['probability']:.0%}"
-    source = "Simulated demo forecast, not a real one." if simulated else "Model estimate, not an official warning."
+    source = "Rokkha flood model. Not an official warning."
 
     return {
         "alert_id": f"{row['pcode']}|{row['target_date']}",

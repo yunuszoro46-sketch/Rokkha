@@ -124,7 +124,7 @@ export function SendTeamCard({ team, dest, bn, onSent, onCancel, onRoute }: Prop
                   : tr("Drive slowly and check the water depth.", "ধীরে চালান, পানির গভীরতা দেখে নিন।")}
               </p>
             )}
-            <p className="mt-0.5 text-[10.5px] font-semibold text-rk-muted">{tr("Simulated from our flood forecast", "আমাদের বন্যার পূর্বাভাস থেকে অনুমান")}</p>
+            <p className="mt-0.5 text-[10.5px] font-semibold text-rk-muted">{tr("From our flood forecast", "আমাদের বন্যার পূর্বাভাস থেকে")}</p>
           </div>
         </div>
       )}

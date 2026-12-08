@@ -15,7 +15,7 @@ from app.modules.operations import geo, repository
 from app.modules.scenario import clock as scenario_clock
 from app.modules.scenario.derived import operating_areas
 
-ORGANIZATION = "Rokkha (demo world)"
+ORGANIZATION = "Rokkha Response Network"
 ID_PREFIX = "demo-team:"  # only teams with this id are simulated (not the one-click demo team)
 _ensured_for = None  # the database the teams were last created in (once per process)
 DHAKA = timezone(timedelta(hours=6))

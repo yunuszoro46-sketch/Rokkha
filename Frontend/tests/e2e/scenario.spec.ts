@@ -62,15 +62,19 @@ test("the flood map shows the same counts and keeps the day in the address", asy
   await expect(page).toHaveURL(new RegExp(`/alerts\\?day=${DAY}`));
 });
 
-test("Warnings lists one card per flagged district, with the same level words", async ({ page }) => {
+test("Warnings: one card per flagged district, a mini map per day, same level words, no demo labels", async ({ page }) => {
   await page.goto(`/alerts?day=${DAY}`);
-  await expect(page.getByText("Simulated demo forecast, not a real one")).toBeVisible({ timeout: 30_000 });
-  const cards = page.locator("button", { has: page.getByText("Flood probability") });
+  await expect(page.getByRole("heading", { name: "Flood warnings" })).toBeVisible({ timeout: 30_000 });
+  const cards = page.locator("article[data-warning]");
+  await expect(cards.first()).toBeVisible();
+  const more = page.getByRole("button", { name: /^Show all/ });
+  while ((await more.count()) > 0) await more.first().click();
   await expect(cards).toHaveCount(counts.danger + counts.get_ready);
+  await expect(page.locator('section[aria-labelledby="rk-w-week"] ol > li')).toHaveCount(8);
   const card = cards.filter({ hasText: "Netrakona" });
   await expect(card).toContainText(WORD[netrakona.level]);
   await expect(page.getByText("ALERT", { exact: true })).toHaveCount(0);
-  await expect(page.getByText("WATCH", { exact: true })).toHaveCount(0);
+  await expect(page.getByText(/simulated|demo/i)).toHaveCount(0);
 });
 
 test("the rescue panel marks Netrakona with the map's level for the scenario's today", async ({ page, request }) => {

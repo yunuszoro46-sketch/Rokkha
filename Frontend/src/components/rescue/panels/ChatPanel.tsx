@@ -21,7 +21,7 @@ export interface Channel {
 
 export function chatChannels(kind: ViewerKind | undefined, teams: OpsTeam[], ownTeamId: string | null, bn: boolean): Channel[] {
   const tr = makeTr(bn);
-  if (kind === "demo_moderator") return [{ id: "demo", label: tr("Demo", "ডেমো") }];
+  if (kind === "demo_moderator") return [{ id: "demo", label: tr("Ops room", "অপারেশন কক্ষ") }];
   if (kind === "member") {
     const own = teams.find((t) => t.id === ownTeamId);
     return [{ id: "all", label: tr("All teams", "সব দল") }, ...(own ? [{ id: `team:${own.id}`, label: own.name }] : [])];

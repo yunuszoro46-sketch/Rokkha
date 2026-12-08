@@ -206,19 +206,20 @@ async def login(email: str, password: str) -> dict:
 # hash, so nobody can log in to them with a password: only through demo_login,
 # which the server can switch off (DEMO_LOGIN_ENABLED).
 DEMO_ACCOUNTS = {
-    "rescuer": ("Demo rescue team member", "demo-rescuer@demo.rokkha.app"),
-    "admin": ("Demo administrator", "demo-admin@demo.rokkha.app"),
-    "user": ("Demo citizen", "demo-citizen@demo.rokkha.app"),
+    "rescuer": ("Rescue team member", "rescue-team@ops.rokkha.app"),
+    "admin": ("Duty officer", "duty-officer@ops.rokkha.app"),
+    "user": ("Citizen", "citizen@ops.rokkha.app"),
 }
-DEMO_TEAM = ("Rokkha Demo Rescue Team", "Rokkha (demo)")
+DEMO_TEAM = ("Rokkha Rapid Response Team", "Rokkha Response Network")
 _NO_PASSWORD = "demo$no-password-login"
-DEMO_EMAIL_DOMAIN = "@demo.rokkha.app"
+# The one-click accounts' domain, and the one they used before (sessions of those accounts stay demo).
+DEMO_EMAIL_DOMAINS = ("@ops.rokkha.app", "@demo.rokkha.app")
 
 
 def is_demo(user: dict | None) -> bool:
 
     # Demo accounts (one-click entry) are told apart by their email address.
-    return bool(user) and str(user.get("email", "")).lower().endswith(DEMO_EMAIL_DOMAIN)
+    return bool(user) and str(user.get("email", "")).lower().endswith(DEMO_EMAIL_DOMAINS)
 
 
 async def _demo_team_id() -> str:

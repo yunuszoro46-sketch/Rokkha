@@ -44,7 +44,7 @@ export function MoreMenu({ bn, demoWorld, onFacilities, onCloseSos, onNotice, co
     setBusy(true);
     try {
       await act(() => setDemoWorld(!demoWorld));
-      onNotice("ok", !demoWorld ? tr("Demo world is on.", "ডেমো জগৎ চালু।") : tr("Demo world is off: only real teams and requests.", "ডেমো জগৎ বন্ধ: শুধু আসল দল ও অনুরোধ।"));
+      onNotice("ok", !demoWorld ? tr("Scenario teams and requests are on.", "পরিস্থিতির দল ও অনুরোধ চালু।") : tr("Scenario is off: only live teams and requests.", "পরিস্থিতি বন্ধ: শুধু লাইভ দল ও অনুরোধ।"));
     } catch (error) {
       onNotice("error", errorText(error, tr));
     } finally {
@@ -68,7 +68,7 @@ export function MoreMenu({ bn, demoWorld, onFacilities, onCloseSos, onNotice, co
       {open && (
         <div role="menu" className={`absolute right-0 top-11 z-30 w-64 rounded-2xl border border-rk-line bg-white p-1.5 shadow-lg ${compact ? "max-w-[85vw]" : ""}`}>
           <button type="button" role="switch" aria-checked={demoWorld} disabled={busy} onClick={toggleDemo} className={`${item} justify-between`}>
-            <span>{tr("Demo world", "ডেমো জগৎ")}</span>
+            <span>{tr("Scenario teams", "পরিস্থিতির দল")}</span>
             <span className={`relative h-5 w-9 rounded-full transition ${demoWorld ? "bg-rk-forest" : "bg-slate-300"}`} aria-hidden="true">
               <span className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-all ${demoWorld ? "left-[18px]" : "left-0.5"}`} />
             </span>

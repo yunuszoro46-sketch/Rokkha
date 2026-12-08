@@ -65,7 +65,6 @@ export function SuggestionBar({ suggestions, bn, canSend, onSend, embedded }: Pr
             <Sparkles className="h-4 w-4 shrink-0 text-rk-brand" aria-hidden="true" />
             <p className="min-w-0 flex-1 text-sm text-rk-ink">
               <b className="text-rk-forest">{tr("AI:", "এআই:")}</b> {bn ? s.reason_bn : s.reason_en}
-              {s.demo && <span className="ml-1 rounded bg-rk-page px-1 text-[10px] font-bold uppercase text-rk-muted">{tr("demo", "ডেমো")}</span>}
             </p>
             <div className={`flex shrink-0 items-center gap-1.5 ${embedded ? "w-full justify-end" : ""}`}>
               {canSend(s) && (

@@ -162,12 +162,6 @@ export function areaTip(p: AreaLike, b: boolean): HTMLElement {
   line.innerHTML = `<span style="width:9px;height:9px;border-radius:9999px;background:${STATE_COLOR[p.state] || "#ccc"}"></span>`;
   line.append(`${tr(STATE_TEXT[p.state], b)} · ${num(p.waiting, b)} ${b ? "জন অপেক্ষায়" : "waiting"}`);
   box.append(title, line);
-  if (p.demo) {
-    const d = document.createElement("div");
-    d.style.cssText = "margin-top:3px;color:#64748b;font-size:11px";
-    d.textContent = b ? "ডেমো এলাকা" : "Demo area";
-    box.append(d);
-  }
   return box;
 }
 
@@ -223,7 +217,6 @@ const CSS = `
 .rk-cm-team .disc{position:absolute;inset:0;border-radius:9999px;display:flex;align-items:center;justify-content:center;color:#fff;font:800 13px/1 ${FONT};letter-spacing:.02em;border:3px solid #fff;box-shadow:0 0 0 3px var(--ring),0 4px 12px rgba(15,23,42,.38);text-shadow:0 1px 2px rgba(0,0,0,.35)}
 .rk-cm-team .name{position:absolute;left:50%;bottom:calc(100% + 8px);transform:translateX(-50%);white-space:nowrap;padding:3px 9px;border-radius:9999px;background:#0f172a;color:#fff;font:700 11.5px/1.25 ${FONT};box-shadow:0 2px 8px rgba(0,0,0,.3);opacity:0;pointer-events:none;transition:opacity .15s}
 .rk-cm-team:hover .name,.rk-cm-team.is-sel .name,.rk-cm-team.is-hot .name,.rk-cm-team:focus-visible .name{opacity:1}
-.rk-cm-tag{position:absolute;left:50%;top:calc(100% + 2px);transform:translateX(-50%);padding:0 5px;border-radius:6px;background:#fff;color:#64748b;border:1px dashed #94a3b8;font:700 8.5px/13px ${FONT};text-transform:uppercase;letter-spacing:.04em;pointer-events:none;white-space:nowrap}
 .rk-cm-person{width:26px;height:26px}
 .rk-cm-person .dot{position:absolute;inset:0;border-radius:9999px;display:flex;align-items:center;justify-content:center;box-sizing:border-box;color:#fff;font:800 11px/1 ${FONT};border:2.5px solid #fff;box-shadow:0 2px 6px rgba(15,23,42,.4)}
 .rk-cm-person.approx .dot{background:rgba(255,255,255,.75)!important;border:3px solid var(--c);color:var(--c);box-shadow:0 0 0 2px #fff,0 2px 6px rgba(15,23,42,.3)}
@@ -253,7 +246,7 @@ export interface TeamLook {
 }
 
 export const teamLabel = (t: TeamLook, bn: boolean) =>
-  `${t.name}, ${tr(STATUS_TEXT[t.status], bn, t.status)}${t.demo ? (bn ? ", ডেমো" : ", demo") : ""}`;
+  `${t.name}, ${tr(STATUS_TEXT[t.status], bn, t.status)}`;
 
 /** Fills (or refills) a team badge button; the element itself is kept so the marker can keep moving. */
 export function paintTeamBadge(el: HTMLElement, t: TeamLook, selected: boolean, bn: boolean): void {
@@ -274,14 +267,6 @@ export function paintTeamBadge(el: HTMLElement, t: TeamLook, selected: boolean, 
   name.className = "name";
   name.textContent = label;
   el.append(disc, name);
-  if (t.demo) el.append(demoTag(bn));
-}
-
-function demoTag(bn: boolean): HTMLElement {
-  const tag = document.createElement("span");
-  tag.className = "rk-cm-tag";
-  tag.textContent = bn ? "ডেমো" : "demo";
-  return tag;
 }
 
 export function personPin(p: { priority: Priority; people: number; demo: boolean; approximate: boolean }, selected: boolean, bn: boolean, motion: boolean): HTMLButtonElement {
@@ -301,11 +286,10 @@ export function personPin(p: { priority: Priority; people: number; demo: boolean
   dot.style.background = color;
   dot.textContent = num(p.people, bn);
   el.append(dot);
-  if (p.demo) el.append(demoTag(bn));
   const pr = PRIORITY_STYLE[p.priority] || PRIORITY_STYLE.standard;
   el.setAttribute(
     "aria-label",
-    `${bn ? pr.bn : pr.en}: ${num(p.people, bn)} ${bn ? "জন" : p.people === 1 ? "person" : "people"}${p.approximate ? (bn ? ", আনুমানিক অবস্থান" : ", approximate location") : ""}${p.demo ? (bn ? ", ডেমো" : ", demo") : ""}`
+    `${bn ? pr.bn : pr.en}: ${num(p.people, bn)} ${bn ? "জন" : p.people === 1 ? "person" : "people"}${p.approximate ? (bn ? ", আনুমানিক অবস্থান" : ", approximate location") : ""}${p.demo ? "" : bn ? ", লাইভ এসওএস" : ", live SOS"}`
   );
   el.setAttribute("aria-pressed", String(selected));
   return el;

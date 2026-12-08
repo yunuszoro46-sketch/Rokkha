@@ -46,14 +46,12 @@ import {
 // Live Engine Components (strictly adhering to FRONTEND_API_GUIDE.md)
 import type { CitizenView } from "@/components/SideDashboard";
 import { NavAction, SiteHeader } from "@/components/site/SiteNavigation";
-import { DemoBanner } from "@/components/rk/DemoBanner";
 import { PageHeader } from "@/components/rk/PageHeader";
 import type { Need } from "@/services/rescue";
 import { HomePage, ForecastState } from "@/components/site/HomePage";
 import { ContactDirectory } from "@/components/site/ContactDirectory";
 import { useScenario } from "@/state/scenario";
-import { AlertsFeed } from "@/components/AlertsFeed";
-import { AlertsContext } from "@/components/AlertsContext";
+import { WarningsPage } from "@/components/warnings/WarningsPage";
 import { AnnouncementsList } from "@/components/AnnouncementsList";
 import { usePlaceLabel } from "@/lib/placeName";
 import { displayName } from "@/lib/facilities";
@@ -102,9 +100,6 @@ import {
   accuracyText,
   readPreciseLocation,
 } from "@/services/location";
-
-// Dynamically import Leaflet map for interactive exploration
-
 
 // Rokkha Intelligence page (charts and long text): loaded only on /intelligence.
 const IntelligencePage = dynamic(
@@ -1012,7 +1007,6 @@ export function CitizenPortalApp({
                 onAction={handleNavAction}
                 onToggleLanguage={toggleLanguage}
                 onLogOut={handleLogOut}
-                below={<DemoBanner bn={lang === "bn"} />}
               />
 
               {/* PAGE 1: PUBLIC HOMEPAGE (citizens first; no engineering facts) */}
@@ -1177,24 +1171,12 @@ export function CitizenPortalApp({
                     {activeView === "alerts" && (
                       <div className="space-y-5">
                         <AnnouncementsList lang={lang} />
-                        <AlertsFeed
-                          alerts={alerts}
-                          targetDate={targetDate}
-                          isLoading={isForecastLoading}
-                          hasForecast={hasForecast}
-                          unreachable={scenario.failed}
-                          lang={lang}
-                          selectedDistrictPcode={selectedPcode}
-                          onSelectDistrict={(pcode, name) => {
+                        <WarningsPage
+                          bn={lang === "bn"}
+                          onOpenReport={(pcode, name) => {
                             handleSelectDistrict(pcode, name);
+                            setIsDistrictReportOpen(true);
                           }}
-                          onChangeTargetDate={setTargetDate}
-                        />
-                        <AlertsContext
-                          lang={lang}
-                          predictions={predictions}
-                          isLoading={isForecastLoading}
-                          sample={Boolean(scenario.week?.saved)}
                           onNavigate={(view) => navigateToPage(view)}
                         />
                       </div>
@@ -1346,8 +1328,8 @@ export function CitizenPortalApp({
                     {districtReport.division}{" "}
                     {lang === "bn" ? "বিভাগ" : "Division"} •{" "}
                     {lang === "bn"
-                      ? `${scenario.week?.simulated ? "সিমুলেটেড " : ""}পূর্বাভাস: ${formatDay(targetDate, "bn")}`
-                      : `${scenario.week?.simulated ? "Simulated forecast" : "Forecast"} for ${formatDay(targetDate, "en")}`}
+                      ? `পূর্বাভাস: ${formatDay(targetDate, "bn")}`
+                      : `Forecast for ${formatDay(targetDate, "en")}`}
                     {districtReport.rank !== null && (
                       <>
                         {" "}•{" "}

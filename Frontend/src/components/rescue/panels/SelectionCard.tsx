@@ -96,7 +96,6 @@ function TeamFacts({ team, state, bn, tr, onArm, onRecall, onSettings }: {
         <span className="min-w-0 flex-1 text-rk-muted">
           <b className="text-rk-forest">{statusText(team.status, bn)}</b>
           {team.organization ? ` · ${team.organization}` : ""}
-          {team.demo ? ` · ${tr("demo", "ডেমো")}` : ""}
         </span>
       </div>
       {team.order && team.status !== "available" && (
@@ -109,7 +108,6 @@ function TeamFacts({ team, state, bn, tr, onArm, onRecall, onSettings }: {
         <p className="flex items-center gap-1.5 text-xs font-bold" style={{ color: SAFETY_COLOR[safety.worst] }}>
           <span className="h-2.5 w-2.5 rounded-full" style={{ background: SAFETY_COLOR[safety.worst] }} aria-hidden="true" />
           {tr(SAFETY_TEXT[safety.worst].en, SAFETY_TEXT[safety.worst].bn)}
-          <span className="font-semibold text-rk-muted">· {tr("simulated", "অনুমান")}</span>
         </p>
       )}
       {team.capabilities.length > 0 && (
@@ -158,7 +156,7 @@ function PersonFacts({ p, state, bn, tr, onChooseTeam }: { p: OpsPerson; state: 
       <div className="flex flex-wrap items-center gap-1.5 text-xs">
         {pr && <span className="rounded-full px-2 py-0.5 font-bold" style={{ background: pr.soft, color: pr.color }}>{bn ? pr.bn : pr.en}</span>}
         <span className="text-rk-muted">{tr(`${p.people} ${p.people === 1 ? "person" : "people"}`, `${n(p.people, bn)} জন`)}</span>
-        {p.demo && <span className="rounded bg-rk-page px-1.5 text-[10px] font-bold uppercase text-rk-muted">{tr("demo", "ডেমো")}</span>}
+        {!p.demo && <span className="rounded bg-rk-danger px-1.5 text-rk-small font-bold text-white">{tr("Live SOS", "লাইভ এসওএস")}</span>}
         {p.approximate && <span className="text-rk-muted">· {tr("approximate location", "আনুমানিক অবস্থান")}</span>}
       </div>
       <p className="text-sm text-rk-ink">
@@ -182,7 +180,6 @@ function AreaFacts({ a, state, bn, tr, onChooseTeam }: { a: OpsArea; state: OpsS
       <div className="flex flex-wrap items-center gap-1.5 text-xs">
         <span className="rounded-full px-2 py-0.5 font-bold text-white" style={{ background: a.state === "none" ? "#94a3b8" : STATE_COLOR[a.state] }}>{bn ? st.bn : st.en}</span>
         <span className="text-rk-muted">{tr(`${a.waiting} waiting`, `${n(a.waiting, bn)} জন অপেক্ষায়`)}</span>
-        {a.demo && <span className="rounded bg-rk-page px-1.5 text-[10px] font-bold uppercase text-rk-muted">{tr("demo", "ডেমো")}</span>}
       </div>
       {Object.keys(a.by_need).length > 0 && (
         <p className="text-sm text-rk-ink">{Object.entries(a.by_need).map(([k, v]) => `${word(NEED_TEXT, k, bn)} ${n(v, bn)}`).join(" · ")}</p>

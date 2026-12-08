@@ -252,7 +252,7 @@ export const HomePage: React.FC<HomePageProps> = ({
               </h3>
               <p className="mt-2 text-[14.5px] text-rk-muted leading-relaxed">
                 {tr(
-                  "Tap anywhere on the map or use GPS to inspect simulated flood depths (~90m grid) and verify historical UNOSAT satellite flood inundation records.",
+                  "Tap anywhere on the map or use GPS to inspect modelled flood depths (~90m grid) and verify historical UNOSAT satellite flood inundation records.",
                   "মানচিত্রে যেকোনো স্থানে ট্যাপ করে বা জিপিএস দিয়ে ৯০ মিটার গ্রিডে পানির সম্ভাব্য গভীরতা ও অতীতের প্লাবন রেকর্ড যাচাই করুন।",
                 )}
               </p>

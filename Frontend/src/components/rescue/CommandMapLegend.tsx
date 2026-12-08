@@ -68,8 +68,8 @@ export function CommandMapLegend({ mode, bn }: { mode: OpsMode; bn: boolean }) {
           </Row>
         ))}
         <Row mark={<span className="h-0 w-5 border-t-[3px] border-dashed border-slate-600" />}>{bn ? "বাকি পথ" : "Route still ahead"}</Row>
-        <Row mark={<span className="h-3 w-3 rounded-full border-2 border-white shadow" style={{ background: "#247A5B" }} />}>{bn ? "ডেমো আশ্রয়কেন্দ্র" : "Demo shelter"}</Row>
-        <Heading>{bn ? "পথের নিরাপত্তা (পূর্বাভাস থেকে অনুমান)" : "Route safety (simulated from forecast)"}</Heading>
+        <Row mark={<span className="h-3 w-3 rounded-full border-2 border-white shadow" style={{ background: "#247A5B" }} />}>{bn ? "আশ্রয়কেন্দ্র" : "Shelter"}</Row>
+        <Heading>{bn ? "পথের নিরাপত্তা (পূর্বাভাস অনুযায়ী)" : "Route safety (from the forecast)"}</Heading>
         {(["safe", "risky", "blocked"] as const).map((k) => (
           <Row key={k} mark={<span className="h-1.5 w-5 rounded-full" style={{ background: SAFETY_COLOR[k] }} />}>{tr(SAFETY_TEXT[k], bn).split(":")[0]}</Row>
         ))}
@@ -99,13 +99,6 @@ export function CommandMapLegend({ mode, bn }: { mode: OpsMode; bn: boolean }) {
             </Row>
           </>
         )}
-        <Heading>{bn ? "ডেমো" : "Demo"}</Heading>
-        <Row mark={<span className="rounded border border-dashed border-slate-400 px-0.5 text-[7.5px] font-bold uppercase text-slate-500">{bn ? "ডেমো" : "demo"}</span>}>
-          {bn ? "ডেমো দল বা অনুরোধ" : "Demo team or request"}
-        </Row>
-        <Row mark={<span className="h-3 w-4 rounded-sm border-2 border-dashed" style={{ borderColor: STATE_COLOR.red }} />}>
-          {bn ? "ডেমো এলাকা (ড্যাশ সীমানা)" : "Demo area (dashed outline)"}
-        </Row>
       </ul>
     </div>
   );

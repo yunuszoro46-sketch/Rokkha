@@ -258,7 +258,7 @@ export const IntelligencePage: React.FC<Props> = ({ lang, onAction }) => {
           </div>
 
           {/* ── Modern Tab Navigation Bar (Starts with Methodology) ── */}
-          <div className="mt-6 flex overflow-x-auto p-1.5 bg-rk-secondary rounded-2xl border border-rk-line gap-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <div role="tablist" aria-label={tr("Sections", "বিভাগ")} className="mt-6 flex overflow-x-auto p-1.5 bg-rk-secondary rounded-2xl border border-rk-line gap-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {SECTIONS.map((s) => {
               const isSelected = active === s.id;
               const Icon = s.icon;

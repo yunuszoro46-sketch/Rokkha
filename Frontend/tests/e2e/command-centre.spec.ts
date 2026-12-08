@@ -92,7 +92,7 @@ test("demo moderator sends a demo team to a demo person and chats in the demo ch
   const chat = page.getByRole("region", { name: "Chat" });
   const channel = chat.getByRole("combobox", { name: "Channel" });
   await expect(channel.locator("option")).toHaveCount(1);
-  await expect(channel.locator("option")).toHaveText("Demo");
+  await expect(channel.locator("option")).toHaveText("Ops room");
   const text = `e2e check ${Date.now()}`;
   await chat.getByRole("textbox", { name: "Message" }).fill(text);
   await chat.getByRole("button", { name: "Send message" }).click();

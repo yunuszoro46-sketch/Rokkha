@@ -42,7 +42,7 @@ test("search → district → upazila → back → reset", async ({ page }) => {
 
 test("Point Check by coordinates shows the sections in order with sources", async ({ page }) => {
   await openMap(page);
-  await panel(page).getByText("Enter coordinates (advanced)").click();
+  await panel(page).getByText("Enter coordinates").click();
   await page.locator("#rk-coords").fill("24.8474, 91.1428");
   await panel(page).getByRole("button", { name: "Check", exact: true }).click();
   const point = page.locator('section[aria-labelledby="rk-point-title"]');
@@ -61,7 +61,7 @@ test("Point Check by coordinates shows the sections in order with sources", asyn
 
 test("coordinates outside Bangladesh are refused", async ({ page }) => {
   await openMap(page);
-  await panel(page).getByText("Enter coordinates (advanced)").click();
+  await panel(page).getByText("Enter coordinates").click();
   await page.locator("#rk-coords").fill("10, 10");
   await panel(page).getByRole("button", { name: "Check", exact: true }).click();
   await expect(page.locator("#rk-coords-err")).toContainText("outside Bangladesh");

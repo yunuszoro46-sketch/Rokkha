@@ -20,7 +20,7 @@ test("homepage: hero and the main buttons lead somewhere real", async ({ page })
 
 test("help request form opens from the homepage with no account", async ({ page }) => {
   await open(page, "/");
-  await page.locator("main").getByRole("button", { name: "Request assistance" }).first().click();
+  await page.locator("main").getByRole("button", { name: "Get help now" }).first().click();
   const dialog = page.getByRole("dialog", { name: "Ask for emergency help" });
   await expect(dialog).toBeVisible();
   // Keyboard: focus starts inside the dialog and Escape closes it.

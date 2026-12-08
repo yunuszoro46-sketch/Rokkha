@@ -1,7 +1,7 @@
 "use client";
 
 // The team list (spec 6.11: closed by default to one line). Open: teams
-// grouped by status or by organisation, a real/demo filter and, for real
+// grouped by status or by organisation and, for real
 // moderators, "Pending approval (n)". Every row says where the team is now
 // (district) and, while the map is focused on a district, how far away it is:
 // teams in or nearest that district come first.
@@ -17,7 +17,6 @@ import { loadDistricts, placeName } from "../../map/geoData";
 import { CAPABILITY_TEXT } from "./SelectionCard";
 import { PANEL, STATUS_ORDER, makeTr, n, readStore, statusColor, statusText, teamPoint, writeStore } from "./ccShared";
 
-type Filter = "all" | "real" | "demo";
 type Grouping = "status" | "org";
 const GROUP_KEY = "rk.cc.teamGrouping";
 
@@ -73,7 +72,6 @@ function useDistrictAt() {
 
 export function TeamsPanel({ teams, bn, open, onToggle, selectedId, onPick, pending, onOpenPending, embedded, focus, hotId, onHoverTeam }: Props) {
   const tr = makeTr(bn);
-  const [filter, setFilter] = useState<Filter>("all");
   const [grouping, setGrouping] = useState<Grouping>("status");
   useEffect(() => setGrouping(readStore<Grouping>(GROUP_KEY, "status")), []);
   const group = (g: Grouping) => {
@@ -81,11 +79,9 @@ export function TeamsPanel({ teams, bn, open, onToggle, selectedId, onPick, pend
     writeStore(GROUP_KEY, g);
   };
   const districtAt = useDistrictAt();
-  const hasBoth = teams.some((t) => t.demo) && teams.some((t) => !t.demo);
   const now = Date.now();
 
   const rows = teams
-    .filter((t) => filter === "all" || (filter === "demo" ? t.demo : !t.demo))
     .map((t) => {
       const p = teamPoint(t, now);
       const district = p ? districtAt(p.lng, p.lat) : null;
@@ -141,15 +137,6 @@ export function TeamsPanel({ teams, bn, open, onToggle, selectedId, onPick, pend
           <button type="button" aria-pressed={grouping === "status"} onClick={() => group("status")} className={seg(grouping === "status")}>{tr("By status", "অবস্থা")}</button>
           <button type="button" aria-pressed={grouping === "org"} onClick={() => group("org")} className={seg(grouping === "org")}>{tr("By organisation", "সংগঠন")}</button>
         </div>
-        {hasBoth && (
-          <div className="inline-flex rounded-lg border border-rk-line p-0.5 text-xs font-bold" role="group" aria-label={tr("Show", "দেখান")}>
-            {(["all", "real", "demo"] as Filter[]).map((f) => (
-              <button key={f} type="button" aria-pressed={filter === f} onClick={() => setFilter(f)} className={seg(filter === f)}>
-                {f === "all" ? tr("All", "সব") : f === "real" ? tr("Real", "আসল") : tr("Demo", "ডেমো")}
-              </button>
-            ))}
-          </div>
-        )}
       </div>
       {focus && (
         <p className="flex items-center gap-1.5 rounded-lg bg-rk-brand-soft px-2.5 py-1.5 text-xs font-semibold text-rk-forest">
@@ -200,7 +187,6 @@ export function TeamsPanel({ teams, bn, open, onToggle, selectedId, onPick, pend
                   <span className="min-w-0 flex-1">
                     <span className="flex items-center gap-1.5">
                       <span className="truncate font-bold text-rk-forest">{t.name}</span>
-                      {t.demo && <span className="shrink-0 rounded bg-rk-page px-1 text-[9.5px] font-bold uppercase text-rk-muted">{tr("demo", "ডেমো")}</span>}
                     </span>
                     <span className="block truncate text-xs text-rk-muted">
                       {statusText(t.status, bn)}

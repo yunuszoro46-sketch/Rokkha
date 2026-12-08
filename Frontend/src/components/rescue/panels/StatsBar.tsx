@@ -28,7 +28,7 @@ interface Props {
 
 export function StatsBar({ counts, offline, bn, pending, onOpenPending, unread, chatOpen, onToggleChat, menu, compact, demoOnly }: Props) {
   const tr = makeTr(bn);
-  // Real need is the main number; demo is a muted "+N demo" (the demo moderator sees only demo, labelled so).
+  // One number per stat: real and scenario counts are kept apart by the server and added only here, for display.
   const items = [
     { key: "under_served" as const, label: tr("areas need help", "এলাকায় সাহায্য দরকার"), short: tr("need help", "সাহায্য দরকার"), color: STATE_COLOR.red },
     { key: "people_waiting" as const, label: tr("people waiting", "জন অপেক্ষায়"), short: tr("waiting", "অপেক্ষায়"), color: STATE_COLOR.amber },
@@ -42,17 +42,12 @@ export function StatsBar({ counts, offline, bn, pending, onOpenPending, unread, 
       >
         {items.map((it) => {
           const v = counts?.[it.key];
-          const main = demoOnly ? v?.demo ?? 0 : v?.real ?? 0;
+          const main = demoOnly ? v?.demo ?? 0 : (v?.real ?? 0) + (v?.demo ?? 0);
           return (
             <span key={it.key} className="flex min-w-0 items-baseline gap-1 whitespace-nowrap text-xs text-rk-muted">
               <span className="h-2 w-2 shrink-0 self-center rounded-full" style={{ background: it.color }} aria-hidden="true" />
               <b className="text-base font-extrabold text-rk-forest">{counts ? n(main, bn) : "–"}</b>
               <span>{compact ? it.short : it.label}</span>
-              {demoOnly ? (
-                <span className="rounded bg-rk-page px-1 text-[10px] font-bold uppercase">{tr("demo", "ডেমো")}</span>
-              ) : (
-                !!v?.demo && <span className="text-[11px] opacity-70">{tr(`+${v.demo} demo`, `+${n(v.demo, bn)} ডেমো`)}</span>
-              )}
             </span>
           );
         })}

@@ -313,9 +313,7 @@ export const SiteHeader: React.FC<{
   onAction: (action: NavAction) => void;
   onToggleLanguage: () => void;
   onLogOut: () => void;
-  /** A line under the navigation that stays with it (the demo banner). */
-  below?: React.ReactNode;
-}> = ({ lang, activeView, user, logoSrc, onAction, onToggleLanguage, onLogOut, below }) => {
+}> = ({ lang, activeView, user, logoSrc, onAction, onToggleLanguage, onLogOut }) => {
   const isBn = lang === "bn";
   const tr = (w: Words) => (isBn ? w.bn : w.en);
   const sections = sectionsFor();
@@ -503,7 +501,6 @@ export const SiteHeader: React.FC<{
           </ul>
         </nav>
       )}
-      {below}
     </header>
   );
 };

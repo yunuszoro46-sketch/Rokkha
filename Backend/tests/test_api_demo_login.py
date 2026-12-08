@@ -20,7 +20,7 @@ def test_demo_rescuer_is_in_a_team_and_sees_the_board(client):
     session = demo(client, "rescuer")
 
     assert session["user"]["role"] == "rescuer"
-    assert session["user"]["team"]["name"] == "Rokkha Demo Rescue Team"
+    assert session["user"]["team"]["name"] == "Rokkha Rapid Response Team"
     board = client.get("/api/v1/sos", headers={"Authorization": f"Bearer {session['token']}"})
     assert board.status_code == 200, board.text
 
@@ -51,7 +51,7 @@ def test_demo_accounts_have_no_password(client):
     demo(client, "admin")
 
     for password in ["demo$no-password-login", "password123", "x"]:
-        response = client.post(f"{AUTH}/login", json={"email": "demo-admin@demo.rokkha.app", "password": password})
+        response = client.post(f"{AUTH}/login", json={"email": "duty-officer@ops.rokkha.app", "password": password})
         assert response.status_code == 401
 
 

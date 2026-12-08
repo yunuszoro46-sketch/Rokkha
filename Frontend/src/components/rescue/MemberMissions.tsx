@@ -28,7 +28,7 @@ export function MemberMissions({ bn, demo }: Props) {
   const [chatOpen, setChatOpen] = useState(false);
   const channels = ops
     ? demo
-      ? [{ id: "demo", label: tr("Demo", "ডেমো") }]
+      ? [{ id: "demo", label: tr("Ops room", "অপারেশন কক্ষ") }]
       : chatChannels("member", ops.teams, ops.viewer.team_id, bn)
     : [];
   const unread = useChatUnread(channels.map((c) => c.id), chatOpen || !ops);

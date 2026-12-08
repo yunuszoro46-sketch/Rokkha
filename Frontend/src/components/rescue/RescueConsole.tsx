@@ -123,7 +123,7 @@ export function RescueConsole({ user, lang, onEntered, onOpenLogin }: Props) {
             <CommandCentre bn={bn} />
           </div>
         ) : shown === "team" ? (
-          <MemberMissions bn={bn} demo={Boolean(user?.email?.endsWith("@demo.rokkha.app"))} />
+          <MemberMissions bn={bn} demo={/@(ops|demo)\.rokkha\.app$/i.test(user?.email ?? "")} />
         ) : shown === "live" ? (
           <PublicLiveMap bn={bn} mode={opsMode} />
         ) : (

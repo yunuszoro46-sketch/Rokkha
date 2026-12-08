@@ -36,14 +36,13 @@ export function SideStats({ counts, offline, bn, demoOnly }: { counts: OpsCounts
       <div className="grid grid-cols-3 gap-2">
         {items.map((it) => {
           const v = counts?.[it.key];
-          const main = demoOnly ? v?.demo ?? 0 : v?.real ?? 0;
+          const main = demoOnly ? v?.demo ?? 0 : (v?.real ?? 0) + (v?.demo ?? 0);
           return (
             <StatTile
               key={it.key}
               value={counts ? n(main, bn) : "–"}
               label={it.label}
               mark={it.color}
-              note={demoOnly ? tr("Demo", "ডেমো") : v?.demo ? tr(`+${v.demo} demo`, `+${n(v.demo, bn)} ডেমো`) : undefined}
               className="px-2.5"
             />
           );

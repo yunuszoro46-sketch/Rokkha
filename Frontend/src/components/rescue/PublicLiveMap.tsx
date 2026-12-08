@@ -54,7 +54,7 @@ export function PublicLiveMap({ bn, mode = "public" }: Props) {
   const areaCard = area && (
     <section aria-label={tr("Area", "এলাকা")} className={`${side ? "absolute right-14 top-14 w-[min(300px,calc(100%-80px))]" : "absolute right-14 top-14 w-[min(300px,calc(100%-80px))]"} z-10 space-y-1.5 rounded-2xl border border-rk-line bg-white p-3.5 text-sm shadow-lg`}>
       <div className="flex items-start justify-between gap-2">
-        <h3 className="font-extrabold text-rk-forest">{area.name}{area.demo ? ` · ${tr("demo", "ডেমো")}` : ""}</h3>
+        <h3 className="font-extrabold text-rk-forest">{area.name}</h3>
         <button type="button" onClick={() => setSelected(null)} className="text-rk-muted" aria-label={tr("Close", "বন্ধ করুন")}>×</button>
       </div>
       <p className="text-rk-ink">{tr(`${n(area.waiting, bn)} people waiting`, `${n(area.waiting, bn)} জন অপেক্ষায়`)}</p>
@@ -87,7 +87,7 @@ export function PublicLiveMap({ bn, mode = "public" }: Props) {
         <div className="relative min-w-0 flex-1">
           <CommandMap ref={mapRef} mode={mode} selected={selected} onSelect={pick} bn={bn} onFocusChange={setFocus} hot={hot} onHover={setHot} clean />
           <p className="pointer-events-none absolute bottom-3 left-[110px] z-10 hidden max-w-[calc(100%-260px)] rounded-xl bg-white/95 px-3 py-1.5 text-xs text-rk-muted shadow sm:block">
-            {tr("Read-only live view — demo teams are marked. Click a district to focus on it.", "শুধু দেখার লাইভ দৃশ্য — ডেমো দল চিহ্নিত। জেলায় ক্লিক করে মনোযোগ দিন।")}
+            {tr("Read-only live view. Click a district to focus on it.", "শুধু দেখার লাইভ দৃশ্য। জেলায় ক্লিক করে মনোযোগ দিন।")}
           </p>
           {areaCard}
         </div>
@@ -107,7 +107,7 @@ export function PublicLiveMap({ bn, mode = "public" }: Props) {
       </section>
 
       <p className="absolute bottom-3 left-[110px] z-10 hidden max-w-[calc(100%-260px)] rounded-xl bg-white/95 px-3 py-1.5 text-xs text-rk-muted shadow sm:block">
-        <span className="font-bold text-[#e5484d]">●</span> {tr("needs help", "সাহায্য দরকার")} · <span className="font-bold text-[#f5a524]">●</span> {tr("help coming", "সাহায্য আসছে")} · <span className="font-bold text-[#2e9e6a]">●</span> {tr("covered", "সাহায্য পৌঁছেছে")} · {tr("Read-only live view — demo teams are marked", "শুধু দেখার লাইভ দৃশ্য — ডেমো দল চিহ্নিত")}
+        <span className="font-bold text-[#e5484d]">●</span> {tr("needs help", "সাহায্য দরকার")} · <span className="font-bold text-[#f5a524]">●</span> {tr("help coming", "সাহায্য আসছে")} · <span className="font-bold text-[#2e9e6a]">●</span> {tr("covered", "সাহায্য পৌঁছেছে")} · {tr("Read-only live view", "শুধু দেখার লাইভ দৃশ্য")}
       </p>
       {areaCard}
     </div>

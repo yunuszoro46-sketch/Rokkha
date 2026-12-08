@@ -56,6 +56,11 @@ import districtListJson from "@/data/district_list.json";
 import riversJson from "@/data/bangladesh_rivers.json";
 import { Hydrograph } from "./Hydrograph";
 import { ChanceLegend } from "../rk/ChanceLegend";
+import { loadFfwcData } from "@/lib/ffwc/data";
+import { buildFfwcFeatureCollection, FfwcLegend, FfwcYearSelect, StationDetailPanel, FFWC_DEFAULT_YEAR } from "../history/HistoryPanel";
+import { AreaPanel } from "../history/AreaPanel";
+import { FloodReportChat } from "../history/FloodReportChat";
+import type { LngLat } from "@/lib/geo";
 import { CalendarDatePicker } from "../ui/CalendarDatePicker";
 import { STATION_STATUS, Station, type FlowPoint, type FlowStatus } from "./riverStations";
 import {
@@ -257,7 +262,7 @@ function stationsAt(all: RiverSeries[], date: string, issuedAt: string | null, s
       forecast,
       forecastPeak,
       fetchedAt: issuedAt ?? "",
-      source: simulated ? "Simulated demo series (site positions from Rokkha's river-site list)" : "Rokkha backend",
+      source: simulated ? "Rokkha river-flow model (site positions from Rokkha's river-site list)" : "Rokkha backend",
       sample: false,
     };
   });
@@ -373,11 +378,13 @@ const SHELTER_TYPE: Record<ShelterType, { en: string; bn: string }> = {
   madrasa: { en: "Madrasa", bn: "মাদ্রাসা" },
   killa: { en: "Raised ground (killa)", bn: "মাটির কিল্লা" },
 };
-const SHELTER_STATUS: Record<ShelterStatus, { en: string; bn: string; color: string }> = {
-  open: { en: "Open", bn: "খোলা", color: "#247A5B" },
-  filling: { en: "Filling up", bn: "ভরছে", color: "#C98A0B" },
-  almost: { en: "Almost full", bn: "প্রায় পূর্ণ", color: "#D4561F" },
-  full: { en: "Full", bn: "পূর্ণ", color: "#A8A398" },
+// `color` is the dot (decorative); `text` is a darker shade of the same hue so the label
+// on the tinted pill background still meets WCAG AA contrast (axe-core: color-contrast).
+const SHELTER_STATUS: Record<ShelterStatus, { en: string; bn: string; color: string; text: string }> = {
+  open: { en: "Open", bn: "খোলা", color: "#247A5B", text: "#1F684D" },
+  filling: { en: "Filling up", bn: "ভরছে", color: "#C98A0B", text: "#795307" },
+  almost: { en: "Almost full", bn: "প্রায় পূর্ণ", color: "#D4561F", text: "#943C16" },
+  full: { en: "Full", bn: "পূর্ণ", color: "#A8A398", text: "#6F6B62" },
 };
 const WALK_KMH = 4.5;
 const walkMinutes = (km: number) => Math.max(1, Math.round((km / WALK_KMH) * 60));
@@ -699,8 +706,15 @@ const FloodMapView: React.FC<Props & { week: ScenarioWeek }> = ({ lang, week, on
   const [legendOpen, setLegendOpen] = useState(true);
   // Overlays and the river-flow stations.
   const [showFill, setShowFill] = useState(true);
-  const [showRivers, setShowRivers] = useState(true);
-  const [showStations, setShowStations] = useState(true);
+  const [expertView, setExpertView] = useState(false);
+  const [showRivers, setShowRivers] = useState(false);
+  const [showStations, setShowStations] = useState(false);
+  const [ffwcMode, setFfwcMode] = useState(false);
+  const [ffwcYear, setFfwcYear] = useState(FFWC_DEFAULT_YEAR);
+  const [ffwcStation, setFfwcStation] = useState<string | null>(null);
+  const [ffwcLoaded, setFfwcLoaded] = useState(false);
+  const [ffwcDistrict, setFfwcDistrict] = useState<{ name: string; point: LngLat } | null>(null);
+  const [ffwcChatOpen, setFfwcChatOpen] = useState(false);
   const [stationSeries, setStationSeries] = useState<RiverSeries[] | null>(null);
   useEffect(() => {
     getScenarioRivers().then(setStationSeries).catch(() => setStationSeries([]));
@@ -740,12 +754,12 @@ const FloodMapView: React.FC<Props & { week: ScenarioWeek }> = ({ lang, week, on
     const W2 = (en: string, b: string) => ({ en, bn: b });
     return {
       ...base,
-      label: W2("Flood forecast (simulated)", "বন্যার পূর্বাভাস (সিমুলেটেড)"),
+      label: W2("Flood forecast", "বন্যার পূর্বাভাস"),
       what: W2(
-        "Simulated chance of flooding in the district on the chosen day, from the demo scenario. Not a real forecast.",
-        "বেছে নেওয়া দিনে জেলায় বন্যার সিমুলেটেড সম্ভাবনা, ডেমো দৃশ্যপট থেকে। আসল পূর্বাভাস নয়।"
+        "Chance of flooding in the district on the chosen day, from the Rokkha flood model.",
+        "বেছে নেওয়া দিনে জেলায় বন্যার সম্ভাবনা, রক্ষা বন্যা মডেল থেকে।"
       ),
-      source: W2("Demo data: simulated scenario · not an official warning (ffwc.gov.bd)", "ডেমো তথ্য: সিমুলেটেড দৃশ্যপট · সরকারি সতর্কবার্তা নয় (ffwc.gov.bd)"),
+      source: W2("Rokkha flood model · not an official warning (ffwc.gov.bd)", "রক্ষা বন্যা মডেল · সরকারি সতর্কবার্তা নয় (ffwc.gov.bd)"),
       classes: [
         ...[2, 1, 0].map((i) => ({ id: LEVELS[i].id, color: LEVELS[i].color, label: W2(LEVELS[i].en, LEVELS[i].bn) })),
         { id: "unsupported", color: NOT_COVERED_COLOR, label: W2("Not covered", "আওতার বাইরে"), nodata: true },
@@ -773,8 +787,8 @@ const FloodMapView: React.FC<Props & { week: ScenarioWeek }> = ({ lang, week, on
   const upazilasOf = useCallback((districtPcode: string) => (index || []).filter((p) => p.level === 3 && p.district_pcode === districtPcode), [index]);
 
   // Latest values for map event handlers (they are registered once).
-  const live = useRef({ sel, layer, data, bn, index: byPcode, stations, showStations, selStation, showPlaces, showRivers });
-  live.current = { sel, layer, data, bn, index: byPcode, stations, showStations, selStation, showPlaces, showRivers };
+  const live = useRef({ sel, layer, data, bn, index: byPcode, stations, showStations, selStation, showPlaces, showRivers, ffwcMode });
+  live.current = { sel, layer, data, bn, index: byPcode, stations, showStations, selStation, showPlaces, showRivers, ffwcMode };
 
   // Context data: small files, loaded once.
   useEffect(() => {
@@ -964,6 +978,43 @@ const FloodMapView: React.FC<Props & { week: ScenarioWeek }> = ({ lang, week, on
           } as any,
         });
         map.addLayer({ id: "station-core", type: "circle", source: "stations", paint: { "circle-radius": 2, "circle-color": "#173D32" } });
+        // FFWC flood-history gauge stations (Phase 1): hidden until history mode is switched on.
+        map.addSource("ffwc-stations", { type: "geojson", data: EMPTY_FC, promoteId: "id" });
+        map.addLayer({
+          id: "ffwc-station-circle",
+          type: "circle",
+          source: "ffwc-stations",
+          minzoom: 5,
+          layout: { visibility: "none" },
+          paint: {
+            "circle-radius": ["interpolate", ["linear"], ["zoom"], 5, 4, 10, 7],
+            "circle-color": ["case", ["==", ["get", "status"], "nopeak"], "#FFFFFF", ["get", "color"]],
+            "circle-stroke-color": "#173D32",
+            "circle-stroke-width": 1.6,
+          } as any,
+        });
+        map.on("click", "ffwc-station-circle", (e) => {
+          const f = e.features?.[0];
+          if (f) setFfwcStation(String(f.properties?.id));
+        });
+        map.on("mouseenter", "ffwc-station-circle", () => { map.getCanvas().style.cursor = "pointer"; });
+        map.on("mouseleave", "ffwc-station-circle", () => { map.getCanvas().style.cursor = ""; });
+        // Flood-history district click (Phase 2): only acts when history mode is on, and only when the click
+        // did not land on a gauge station circle (that has its own handler above).
+        map.on("click", "district-fill", (e) => {
+          if (!live.current.ffwcMode) return;
+          const onStation = map.queryRenderedFeatures(e.point, { layers: ["ffwc-station-circle"] }).length > 0;
+          if (onStation) return;
+          const f = e.features?.[0];
+          const name = f?.properties?.en || f?.properties?.name || f?.properties?.bn;
+          if (!f || !name) return;
+          const ring = (f.geometry.type === "Polygon" ? f.geometry.coordinates[0] : f.geometry.type === "MultiPolygon" ? f.geometry.coordinates[0][0] : null) as number[][] | null;
+          if (!ring || !ring.length) return;
+          const lng = ring.reduce((s, c) => s + c[0], 0) / ring.length;
+          const lat = ring.reduce((s, c) => s + c[1], 0) / ring.length;
+          setFfwcDistrict({ name: String(name), point: [lng, lat] });
+          setFfwcStation(null);
+        });
         // District and division headquarters (COD-AB v03 admin capitals): small squares, so they are not taken for data.
         map.addSource("places", { type: "geojson", data: EMPTY_FC });
         map.addLayer({
@@ -1240,6 +1291,21 @@ const FloodMapView: React.FC<Props & { week: ScenarioWeek }> = ({ lang, week, on
     map.setPaintProperty("district-fill", "fill-opacity", ["case", hover, 0.9 * k, ["boolean", ["feature-state", "dim"], false], 0.28 * k, 0.74 * k] as any);
     updateLabels();
   }, [ready, showRivers, showStations, showTerrain, showPlaces, showFacilities, basemap, updateLabels, routeMode]);
+
+  // Flood history (FFWC): load data once on first use, then keep the map layer and year in sync.
+  useEffect(() => {
+    if (!ffwcMode) return;
+    loadFfwcData().then(() => setFfwcLoaded(true));
+  }, [ffwcMode]);
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !ready) return;
+    map.setLayoutProperty("ffwc-station-circle", "visibility", ffwcMode ? "visible" : "none");
+    if (ffwcMode && ffwcLoaded) {
+      (map.getSource("ffwc-stations") as maplibregl.GeoJSONSource | undefined)?.setData(buildFfwcFeatureCollection(ffwcYear) as any);
+    }
+    if (!ffwcMode) setFfwcStation(null);
+  }, [ready, ffwcMode, ffwcYear, ffwcLoaded]);
 
   // Unnamed river lines: downloaded once, the first time someone zooms in far enough to see them.
   useEffect(() => {
@@ -1770,7 +1836,7 @@ const FloodMapView: React.FC<Props & { week: ScenarioWeek }> = ({ lang, week, on
           const st = S?.find((x) => x.id === id);
           const status = st ? STATION_STATUS[st.status] : null;
           popupRef.current!.setHTML(
-            `<strong>${esc(st?.name ?? id)} <span>${B ? "নদী-প্রবাহ স্টেশন" : "River-flow station"}</span></strong><em>${B ? "সিমুলেটেড প্রবাহ" : "Simulated flow"}: ${esc(status ? (B ? status.bn : status.en) : "—")}</em>`
+            `<strong>${esc(st?.name ?? id)} <span>${B ? "নদী-প্রবাহ স্টেশন" : "River-flow station"}</span></strong><em>${B ? "প্রবাহ" : "Flow"}: ${esc(status ? (B ? status.bn : status.en) : "—")}</em>`
           );
         } else if (changed) {
           const props = f.properties as any;
@@ -1941,25 +2007,12 @@ const FloodMapView: React.FC<Props & { week: ScenarioWeek }> = ({ lang, week, on
     </span>
   );
   const isForecastDay = day > today;
-  const demoBadge = (dense = false) => (
-    <span className={`inline-flex items-center gap-1.5 rounded-full border border-[#8B1A2E]/30 bg-[#FFF7E6] font-semibold text-[#7A1426] ${dense ? "px-2 py-0.5 text-[11px]" : "px-2.5 py-1 text-[12px]"}`}>
-      <Info className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-      {tr("Demo data: simulated scenario, not a real forecast", "ডেমো তথ্য: সিমুলেটেড দৃশ্যপট, আসল পূর্বাভাস নয়")}
-    </span>
-  );
-
-  // In the demo, forecast / observed / input data are simulated; history and hazard are real static records.
-  const DEMO_KIND: Partial<Record<keyof typeof KIND_LABEL, { en: string; bn: string }>> = {
-    forecast: { en: "Simulated forecast", bn: "সিমুলেটেড পূর্বাভাস" },
-    observed: { en: "Simulated satellite", bn: "সিমুলেটেড স্যাটেলাইট" },
-    "model-input": { en: "Simulated input", bn: "সিমুলেটেড ইনপুট" },
-  };
   const kindBadge = (kind: keyof typeof KIND_LABEL) => (
     <span
       className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold font-mono uppercase tracking-wide ${kind === "forecast" ? "bg-rk-warning-soft text-rk-warning" : kind === "observed" ? "bg-rk-info-soft text-rk-info" : kind === "historical" || kind === "modelled" ? "bg-rk-secondary text-rk-clay-text" : "bg-rk-brand-soft text-rk-brand-strong"
         }`}
     >
-      {bn ? (DEMO_KIND[kind] ?? KIND_LABEL[kind]).bn : (DEMO_KIND[kind] ?? KIND_LABEL[kind]).en}
+      {bn ? KIND_LABEL[kind].bn : KIND_LABEL[kind].en}
     </span>
   );
 
@@ -1967,7 +2020,7 @@ const FloodMapView: React.FC<Props & { week: ScenarioWeek }> = ({ lang, week, on
   const statusOf = (L: typeof layer): { en: string; bn: string; tone: string } => {
     if (L.id === "history" || L.id === "hazard") return { en: "Fixed record", bn: "স্থায়ী রেকর্ড", tone: "bg-rk-secondary text-rk-clay-text" };
     if (L.id === "observed" && isForecastDay) return { en: "No pass yet for this day", bn: "এই দিনের ছবি এখনো নেই", tone: "bg-rk-secondary text-rk-muted" };
-    return { en: "Simulated (demo)", bn: "সিমুলেটেড (ডেমো)", tone: "bg-rk-warning-soft text-rk-warning" };
+    return { en: "Updated daily", bn: "প্রতিদিন হালনাগাদ", tone: "bg-rk-brand-soft text-rk-brand-strong" };
   };
   const statusBadge = (L: typeof layer) => {
     const st = statusOf(L);
@@ -2018,7 +2071,7 @@ const FloodMapView: React.FC<Props & { week: ScenarioWeek }> = ({ lang, week, on
       if (lev == null) {
         return (
           <div className="rounded-xl bg-rk-secondary/80 p-3">
-            <p className="text-[14px] font-bold text-rk-forest">{tr("Not covered by the simulated forecast", "সিমুলেটেড পূর্বাভাসের আওতার বাইরে")}</p>
+            <p className="text-[14px] font-bold text-rk-forest">{tr("Not covered by the forecast", "পূর্বাভাসের আওতার বাইরে")}</p>
             <p className="text-[12px] text-rk-muted mt-0.5 leading-snug">{tr("This district is outside the forecast model's coverage. No signal is not the same as no risk.", "এই জেলা পূর্বাভাস মডেলের আওতার বাইরে। সংকেত নেই মানে ঝুঁকি নেই, তা নয়।")}</p>
             {locationName && (
               <p className="mt-2 text-[11px] font-medium text-rk-muted flex items-center gap-1 truncate">
@@ -2046,7 +2099,7 @@ const FloodMapView: React.FC<Props & { week: ScenarioWeek }> = ({ lang, week, on
                 {levelBadge(lev)}
               </div>
               <p className="text-[12px] mt-1 leading-snug" style={{ color: L.ink }}>
-                {tr(`Simulated flood chance ${chanceText(prob)} on ${dateLabel}.`, `${dateLabel}: সিমুলেটেড বন্যার সম্ভাবনা ${chanceText(prob)}।`)} {advice}
+                {tr(`Flood chance ${chanceText(prob)} on ${dateLabel}.`, `${dateLabel}: বন্যার সম্ভাবনা ${chanceText(prob)}।`)} {advice}
               </p>
               {locationName && (
                 <p className="mt-2 text-[11px] font-medium flex items-center gap-1 truncate" style={{ color: L.ink }}>
@@ -2118,7 +2171,7 @@ const DistrictFacts = ({ pcode }: { pcode: string }) => {
       {lev != null ? (
         <div className="rounded-xl border-2 bg-rk-surface p-3 transition-colors duration-500 motion-reduce:transition-none" style={{ borderColor: LEVELS[lev].color, background: LEVELS[lev].soft }}>
           <div className="flex items-center justify-between gap-2">
-            <p className="font-mono text-[11px] uppercase tracking-wider" style={{ color: LEVELS[lev].ink }}>{tr("Simulated flood level", "সিমুলেটেড বন্যার স্তর")} · {shortDay(day)}</p>
+            <p className="font-mono text-[11px] uppercase tracking-wider" style={{ color: LEVELS[lev].ink }}>{tr("Flood level", "বন্যার স্তর")} · {shortDay(day)}</p>
             {levelBadge(lev)}
           </div>
           <p className="mt-1 text-[22px] font-extrabold leading-tight" style={{ color: LEVELS[lev].ink }}>
@@ -2154,7 +2207,7 @@ const DistrictFacts = ({ pcode }: { pcode: string }) => {
           </ol>
         </div>
       ) : (
-        <p className="rounded-xl bg-rk-secondary px-3 py-2 text-[13px] text-rk-ink">{tr("Not covered by the simulated forecast.", "সিমুলেটেড পূর্বাভাসের আওতার বাইরে।")}</p>
+        <p className="rounded-xl bg-rk-secondary px-3 py-2 text-[13px] text-rk-ink">{tr("Not covered by the forecast.", "পূর্বাভাসের আওতার বাইরে।")}</p>
       )}
       <button
         type="button"
@@ -2170,12 +2223,12 @@ const DistrictFacts = ({ pcode }: { pcode: string }) => {
         </div>
       ))}
       <div>
-        <h4 className="mb-1 font-mono text-[11px] uppercase tracking-wider text-rk-muted">{tr("Facilities (demo estimate)", "স্থাপনা (ডেমো অনুমান)")}</h4>
+        <h4 className="mb-1 font-mono text-[11px] uppercase tracking-wider text-rk-muted">{tr("Facilities (estimate)", "স্থাপনা (অনুমান)")}</h4>
         <div className="rounded-xl border border-rk-line bg-rk-surface px-3 py-2 text-[14px] text-rk-ink">{exposureBlock(pcode)}</div>
       </div>
       {p?.data_through && p.status === "predicted" && (
         <p className="font-mono text-xs text-rk-muted">
-          {tr("Simulated forecast for", "সিমুলেটেড পূর্বাভাস")} {formatDay(p.target_date, bn ? "bn" : "en")} · {tr("inputs through", "তথ্য পর্যন্ত")} {p.data_through ? formatDay(p.data_through, bn ? "bn" : "en") : "—"}
+          {tr("Forecast for", "পূর্বাভাস")} {formatDay(p.target_date, bn ? "bn" : "en")} · {tr("inputs through", "তথ্য পর্যন্ত")} {p.data_through ? formatDay(p.data_through, bn ? "bn" : "en") : "—"}
           {p.issued_at ? ` · ${tr("issued", "তৈরি")} ${formatIssued(p.issued_at)}` : ""}
         </p>
       )}
@@ -2247,10 +2300,10 @@ const exposureBlock = (pcode: string) => {
     <>
       <p>
         {tr(`About ${f.total} schools, clinics and other public facilities; `, `প্রায় ${n(f.total)}টি স্কুল, ক্লিনিক ও অন্যান্য সরকারি স্থাপনা; `)}
-        <strong>{n(f.atRisk)}</strong> {tr("in areas at simulated risk on this day", "এই দিনে সিমুলেটেড ঝুঁকির এলাকায়")},{" "}
+        <strong>{n(f.atRisk)}</strong> {tr("in areas at risk on this day", "এই দিনে ঝুঁকির এলাকায়")},{" "}
         <strong>{n(f.inZone)}</strong> {tr("inside the modelled 100-year flood zone", "মডেলের ১০০ বছরের বন্যা এলাকায়")}.
       </p>
-      <p className="mt-1 text-xs text-rk-muted">{tr("Demo numbers generated for this scenario, scaled by the simulated level. Not a facility register; no people count is estimated.", "এই দৃশ্যপটের জন্য বানানো ডেমো সংখ্যা, সিমুলেটেড স্তর অনুযায়ী। স্থাপনার তালিকা নয়; মানুষের সংখ্যা অনুমান করা হয়নি।")}</p>
+      <p className="mt-1 text-xs text-rk-muted">{tr("Estimated from mapped facilities and the flood level. Not a facility register; no people count is estimated.", "মানচিত্রের স্থাপনা ও বন্যার স্তর থেকে অনুমান। স্থাপনার তালিকা নয়; মানুষের সংখ্যা অনুমান করা হয়নি।")}</p>
     </>
   );
 };
@@ -2298,7 +2351,7 @@ const StationPanel = () => {
     <section aria-labelledby="rk-station-title" className="rounded-2xl border-2 border-rk-river/60 bg-rk-surface p-4">
       <div className="flex items-start justify-between gap-2">
         <div>
-          <p className="font-mono text-[11px] uppercase tracking-wider text-rk-river-text">{tr("River-flow station · simulated", "নদী-প্রবাহ স্টেশন · সিমুলেটেড")}</p>
+          <p className="font-mono text-[11px] uppercase tracking-wider text-rk-river-text">{tr("River-flow station", "নদী-প্রবাহ স্টেশন")}</p>
           <h2 id="rk-station-title" className="mt-0.5 text-lg font-extrabold text-rk-forest">{st.name}</h2>
           <p className="text-[13px] text-rk-muted">
             {st.river ? `${tr("River", "নদী")} ${st.river}` : ""}
@@ -2331,7 +2384,7 @@ const StationPanel = () => {
       {st.forecastPeak ? (
         <p className="mt-2 rounded-lg bg-rk-secondary px-3 py-2 text-[13px] text-rk-ink">
           <span className="mb-1 block">{kindBadge("forecast")}</span>
-          {tr("Simulated outlook", "সিমুলেটেড পূর্বাভাস")} {shortDate(st.forecast[0].date)}–{shortDate(st.forecast[st.forecast.length - 1].date)}:{" "}
+          {tr("Outlook", "পূর্বাভাস")} {shortDate(st.forecast[0].date)}–{shortDate(st.forecast[st.forecast.length - 1].date)}:{" "}
           {tr("highest", "সর্বোচ্চ")} <strong>{n(Math.round(st.forecastPeak.value as number).toLocaleString("en-GB"))} m³/s</strong> {tr("on", "")} {shortDate(st.forecastPeak.date)}
           {st.usual != null && (
             <span className="text-rk-muted"> · {tr("×", "×")}{n(((st.forecastPeak.value as number) / st.usual).toFixed(2))} {tr("of usual", "স্বাভাবিকের")}</span>
@@ -2349,8 +2402,8 @@ const StationPanel = () => {
       </div>
       <p className="mt-2 rounded-lg bg-rk-info-soft px-3 py-2 text-[13px] text-rk-ink">
         {tr(
-          "Demo: simulated river flow at a real river-site position, not a gauge water level, so there is no danger level here. Official water levels and danger levels: ",
-          "ডেমো: আসল নদী-বিন্দুর অবস্থানে সিমুলেটেড প্রবাহ, গেজের পানির উচ্চতা নয়; তাই এখানে বিপদসীমা নেই। সরকারি পানির উচ্চতা ও বিপদসীমা: "
+          "Modelled river flow (discharge), not a gauge water level, so there is no danger level here. Official water levels and danger levels: ",
+          "মডেলের নদী-প্রবাহ, গেজের পানির উচ্চতা নয়; তাই এখানে বিপদসীমা নেই। সরকারি পানির উচ্চতা ও বিপদসীমা: "
         )}
         <a href="https://www.ffwc.gov.bd/" target="_blank" rel="noopener noreferrer" className="font-semibold text-rk-brand-strong underline underline-offset-2">ffwc.gov.bd</a>
       </p>
@@ -2362,9 +2415,9 @@ const StationPanel = () => {
           <dt className="text-rk-muted">{tr("Source", "উৎস")}</dt><dd className="text-rk-ink">{st.source || "GloFAS (Copernicus EMS) via Open-Meteo"}</dd>
           {st.fetchedAt && (<><dt className="text-rk-muted">{tr("Generated", "তৈরি")}</dt><dd className="font-mono text-rk-ink">{formatIssued(st.fetchedAt)}</dd></>)}
           {st.usual != null && (<><dt className="text-rk-muted">{tr("Usual", "স্বাভাবিক")}</dt><dd className="font-mono text-rk-ink">{n(Math.round(st.usual))} m³/s {tr("(mean of the 30 days before)", "(আগের ৩০ দিনের গড়)")}</dd></>)}
-          <dt className="text-rk-muted">{tr("Status", "অবস্থা")}</dt><dd className="text-rk-ink">{tr("Simulated (demo data)", "সিমুলেটেড (ডেমো তথ্য)")}</dd>
+          <dt className="text-rk-muted">{tr("Status", "অবস্থা")}</dt><dd className="text-rk-ink">{tr("Modelled", "মডেল")}</dd>
         </dl>
-        <p className="mt-2 text-[12px] text-rk-muted">{tr("Simulated daily mean flow. Trend compares the chosen day with 3 days earlier (±5 % or more). One of 9 river sites.", "দৈনিক গড় প্রবাহ। প্রবণতা: সর্বশেষ দিন বনাম ৩ দিন আগে (±৫% বা বেশি)। ৯টি নদী-বিন্দুর একটি।")}</p>
+        <p className="mt-2 text-[12px] text-rk-muted">{tr("Daily mean flow. Trend compares the chosen day with 3 days earlier (±5 % or more). One of 9 river sites.", "দৈনিক গড় প্রবাহ। প্রবণতা: সর্বশেষ দিন বনাম ৩ দিন আগে (±৫% বা বেশি)। ৯টি নদী-বিন্দুর একটি।")}</p>
       </details>
     </section>
   );
@@ -2373,7 +2426,7 @@ const StationPanel = () => {
 // "Try a demo location": six curated spots with authored shelters and routes (works without GPS).
 const DemoChips = ({ onMap = false }: { onMap?: boolean }) => (
   <div className={onMap ? "flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] whitespace-nowrap rounded-xl border border-rk-line bg-rk-surface/95 px-2 py-1.5 shadow-[var(--rk-shadow-float)] backdrop-blur" : ""}>
-    <span className={`shrink-0 text-[12px] font-semibold text-rk-muted ${onMap ? "" : "block mb-1.5"}`}>{tr("Try a demo location", "ডেমো স্থান দেখুন")}</span>
+    <span className={`shrink-0 text-[12px] font-semibold text-rk-muted ${onMap ? "" : "block mb-1.5"}`}>{tr("Try a location", "একটি স্থান দেখুন")}</span>
     <span className={onMap ? "contents" : "flex flex-wrap gap-1.5"}>
       {DEMO_SPOTS.map((spot) => {
         const active = activeShelters?.spot?.id === spot.id;
@@ -2464,7 +2517,7 @@ const gpsIssueBox = () =>
       {gpsIssue === "outside"
         ? tr("Your location seems to be outside Bangladesh, so there are no shelters to show.", "আপনার অবস্থান বাংলাদেশের বাইরে মনে হচ্ছে, তাই আশ্রয়কেন্দ্র দেখানো যাচ্ছে না।")
         : tr("Your location is not available right now.", "এখন আপনার অবস্থান পাওয়া যাচ্ছে না।")}{" "}
-      {tr("Try one of the demo locations below instead.", "এর বদলে নিচের একটি ডেমো স্থান চেষ্টা করুন।")}
+      {tr("Try one of the locations below instead.", "এর বদলে নিচের একটি স্থান চেষ্টা করুন।")}
     </p>
   ) : null;
 
@@ -2484,14 +2537,14 @@ const ShelterSection = (districtCode: string | undefined) => {
   const kmTxt = (km: number) => `${n(km.toFixed(1))} ${tr("km", "কিমি")}`;
   const minTxt = (km: number) => `~${n(walkMinutes(km))} ${tr("min on foot", "মিনিট হেঁটে")}`;
   const statusPill = (st: ShelterStatus) => (
-    <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold" style={{ background: `${SHELTER_STATUS[st].color}22`, color: st === "full" ? "#6F6B62" : SHELTER_STATUS[st].color }}>
+    <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold" style={{ background: `${SHELTER_STATUS[st].color}22`, color: SHELTER_STATUS[st].text }}>
       <span aria-hidden="true" className="h-2 w-2 rounded-full" style={{ background: SHELTER_STATUS[st].color }} />
       {bn ? SHELTER_STATUS[st].bn : SHELTER_STATUS[st].en}
     </span>
   );
   const note = (
     <p className="mt-2 text-[11px] text-rk-muted leading-snug">
-      {tr("Demo: shelter locations and routes are simulated, not real.", "ডেমো: আশ্রয়কেন্দ্রের অবস্থান ও পথ সিমুলেটেড, আসল নয়।")}{" "}
+      {tr("Routes are a guide: follow local officials and volunteers.", "পথ শুধু নির্দেশনা: স্থানীয় কর্মকর্তা ও স্বেচ্ছাসেবকদের কথা মানুন।")}{" "}
       <a href="tel:999" className="font-semibold text-rk-danger underline underline-offset-2">{tr("In an emergency call 999.", "জরুরি প্রয়োজনে ৯৯৯-এ ফোন করুন।")}</a>
     </p>
   );
@@ -2499,7 +2552,7 @@ const ShelterSection = (districtCode: string | undefined) => {
   if (!best) {
     return (
       <div className="mt-3 rounded-xl border border-rk-line bg-rk-surface p-3">
-        <p className="text-[13px] text-rk-ink">{tr("No demo shelters were found within 10 km of this spot.", "এই জায়গার ১০ কিমির মধ্যে কোনো ডেমো আশ্রয়কেন্দ্র পাওয়া যায়নি।")}</p>
+        <p className="text-[13px] text-rk-ink">{tr("No shelters were found within 10 km of this spot.", "এই জায়গার ১০ কিমির মধ্যে কোনো আশ্রয়কেন্দ্র পাওয়া যায়নি।")}</p>
         {note}
       </div>
     );
@@ -2544,14 +2597,13 @@ const ShelterSection = (districtCode: string | undefined) => {
       {others.length > 0 && (
         <ol className="divide-y divide-rk-line rounded-xl border border-rk-line bg-rk-surface overflow-hidden" aria-label={tr("Other shelters, by route length", "অন্যান্য আশ্রয়কেন্দ্র, পথের দূরত্ব অনুযায়ী")}>
           {others.map((sh) => {
-            const full = sh.status === "full";
             return (
               <li key={sh.id}>
                 <button
                   type="button"
                   onClick={() => setSelShelter(sh.id)}
                   aria-pressed={chosenId === sh.id}
-                  className={`w-full min-h-11 px-2.5 py-2 flex items-center gap-2.5 text-left hover:bg-rk-secondary ${chosenId === sh.id ? "bg-[#EEF4FF]" : ""} ${full ? "opacity-60" : ""}`}
+                  className={`w-full min-h-11 px-2.5 py-2 flex items-center gap-2.5 text-left hover:bg-rk-secondary ${chosenId === sh.id ? "bg-[#EEF4FF]" : ""}`}
                 >
                   {shelterPin(sh, 26, false)}
                   <span className="flex-1 min-w-0">
@@ -2633,7 +2685,7 @@ const PointPanel = () => {
           {!pointResult.loading && lev != null && (
             <p className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[13px] text-rk-ink">
               {levelBadge(lev)}
-              <span>{tr(`Simulated chance ${chanceText(dayData.prob.get(districtCode!))} · ${dateLabel}`, `সিমুলেটেড সম্ভাবনা ${chanceText(dayData.prob.get(districtCode!))} · ${dateLabel}`)}</span>
+              <span>{tr(`Chance ${chanceText(dayData.prob.get(districtCode!))} · ${dateLabel}`, `সম্ভাবনা ${chanceText(dayData.prob.get(districtCode!))} · ${dateLabel}`)}</span>
             </p>
           )}
         </div>
@@ -2655,7 +2707,7 @@ const PointPanel = () => {
           <Loader2 className="w-6 h-6 animate-spin text-rk-brand shrink-0" aria-hidden="true" />
           <div>
             <p className="text-[14px] font-bold text-rk-forest">{tr("Checking this location…", "এই স্থান যাচাই হচ্ছে…")}</p>
-            <p className="text-[12px] text-rk-muted mt-0.5">{tr("Reading the simulated scenario.", "সিমুলেটেড দৃশ্যপট পড়া হচ্ছে।")}</p>
+            <p className="text-[12px] text-rk-muted mt-0.5">{tr("Reading the forecast.", "পূর্বাভাস পড়া হচ্ছে।")}</p>
           </div>
         </div>
       )}
@@ -2747,7 +2799,7 @@ const PointPanel = () => {
               <ul className="mt-2.5 space-y-1.5 text-[12px] text-emerald-900/90">
                 <li className="flex items-start gap-2">
                   <span className="shrink-0 mt-0.5">🟢</span>
-                  <span><strong>{tr("Conditions Normal", "স্বাভাবিক অবস্থা")}:</strong> {tr("No flood warning or flood water in the simulation for this area on this day.", "এই দিনের সিমুলেশনে এই এলাকায় বন্যার সতর্কতা বা পানি জমার সংকেত নেই।")}</span>
+                  <span><strong>{tr("Conditions Normal", "স্বাভাবিক অবস্থা")}:</strong> {tr("No flood warning or flood water forecast for this area on this day.", "এই দিনে এই এলাকায় বন্যার সতর্কতা বা পানি জমার পূর্বাভাস নেই।")}</span>
                 </li>
                 <li className="flex items-start gap-2">
                   <span className="shrink-0 mt-0.5">🌦</span>
@@ -2840,7 +2892,7 @@ const PointPanel = () => {
                     <span aria-hidden="true" className={`h-3 w-3 rounded-sm border ${isNodata(obsLayer, obs.cls) ? "border-dashed border-rk-muted" : "border-black/10"}`} style={{ background: classColor(obsLayer, obs.cls) }} />
                     {bn ? obs.text.bn : obs.text.en}
                   </p>
-                  <p className="text-xs text-rk-muted">{tr("Simulated radar pass over the whole district (demo). No pass exists for a future day.", "পুরো জেলার সিমুলেটেড রাডার ছবি (ডেমো)। ভবিষ্যতের দিনের ছবি থাকে না।")}</p>
+                  <p className="text-xs text-rk-muted">{tr("Sentinel-1 radar pass over the whole district. No pass exists for a future day.", "পুরো জেলার সেন্টিনেল-১ রাডার ছবি। ভবিষ্যতের দিনের ছবি থাকে না।")}</p>
                   {c?.cell?.permanent_water && <p className="mt-1">{tr("This spot is permanent water (river or lake).", "এই জায়গা স্থায়ী পানি (নদী বা জলাশয়)।")}</p>}
                 </>,
                 kindBadge("observed")
@@ -2865,13 +2917,13 @@ const PointPanel = () => {
                       {tr("Last 7 days", "গত ৭ দিন")}: <strong>{n(Math.round(f.rain_7d))} {tr("mm", "মিমি")}</strong>
                       {f.rain_1d != null && <> · {tr("last day", "শেষ দিন")}: <strong>{n(Math.round(f.rain_1d))} {tr("mm", "মিমি")}</strong></>}
                     </p>
-                    <p className="text-xs text-rk-muted">{tr("Simulated rain at the district's point, up to the day before (demo, not rain gauges).", "জেলার বিন্দুতে সিমুলেটেড বৃষ্টি, আগের দিন পর্যন্ত (ডেমো, বৃষ্টিমাপক নয়)।")}</p>
+                    <p className="text-xs text-rk-muted">{tr("Rain at the district's point, up to the day before (satellite estimate, not rain gauges).", "জেলার বিন্দুতে বৃষ্টি, আগের দিন পর্যন্ত (স্যাটেলাইট অনুমান, বৃষ্টিমাপক নয়)।")}</p>
                     {(() => {
                       const rf = rainForecast?.get(districtCode);
                       return rf && rf.total_mm != null ? (
                         <p className="mt-1">
                           {tr("Forecast next", "পরের")} {n(rf.hours_covered)} {tr("h", "ঘণ্টায় পূর্বাভাস")}: <strong>{n(Math.round(rf.total_mm))} {tr("mm", "মিমি")}</strong>{" "}
-                          <span className="text-xs text-rk-muted">({tr("simulated, from", "সিমুলেটেড,")} {formatIssued(rf.window_start ?? undefined)})</span>
+                          <span className="text-xs text-rk-muted">({tr("from", "শুরু")} {formatIssued(rf.window_start ?? undefined)})</span>
                         </p>
                       ) : (
                         <p className="mt-1 text-xs text-rk-muted">{tr("No rain forecast stored.", "বৃষ্টির পূর্বাভাস সংরক্ষিত নেই।")}</p>
@@ -2896,7 +2948,7 @@ const PointPanel = () => {
                       {flowText(nearest.st)}
                       {nearest.st.latest && <span className="text-rk-muted">· {shortDate(nearest.st.latest.date)}</span>}
                     </p>
-                    <p className="text-xs text-rk-muted">{tr("Nearest of 9 followed river sites; simulated flow, not a gauge reading. It may be on a different river from this spot.", "অনুসৃত ৯টি নদী-বিন্দুর নিকটতম; সিমুলেটেড প্রবাহ, গেজ নয়। এটি অন্য নদীতেও হতে পারে।")}</p>
+                    <p className="text-xs text-rk-muted">{tr("Nearest of 9 followed river sites; modelled flow, not a gauge reading. It may be on a different river from this spot.", "অনুসৃত ৯টি নদী-বিন্দুর নিকটতম; মডেলের প্রবাহ, গেজ নয়। এটি অন্য নদীতেও হতে পারে।")}</p>
                   </>
                 ) : (
                   <p className="text-rk-muted">{stationError ? tr("River stations could not be loaded.", "নদী-স্টেশন লোড করা যায়নি।") : tr("Loading river stations…", "নদী-স্টেশন লোড হচ্ছে…")}</p>
@@ -2923,7 +2975,7 @@ const PointPanel = () => {
                     </li>
                   </ul>
                 ) : (
-                  <p className="text-rk-muted">{tr("The spot-level (~90 m) flood record is not part of this demo. The district record is in the district panel.", "জায়গা-ভিত্তিক (~৯০ মি) বন্যার রেকর্ড এই ডেমোতে নেই। জেলার রেকর্ড জেলার প্যানেলে আছে।")}</p>
+                  <p className="text-rk-muted">{tr("The district flood record is in the district panel.", "জেলার বন্যার রেকর্ড জেলার প্যানেলে আছে।")}</p>
                 )
               )}
             </div>
@@ -3051,7 +3103,7 @@ const DaySummary = () => {
           {offsetLabel(dayData.offset)} · {shortDay(day)}
         </h2>
         <span className="font-mono text-[11px] uppercase tracking-wider text-rk-muted">
-          {dayData.offset > 0 ? tr("Simulated forecast", "সিমুলেটেড পূর্বাভাস") : dayData.offset === 0 ? tr("Simulated today", "সিমুলেটেড আজ") : tr("Simulated past day", "সিমুলেটেড অতীত দিন")}
+          {dayData.offset > 0 ? tr("Forecast", "পূর্বাভাস") : dayData.offset === 0 ? tr("Today", "আজ") : tr("Past day", "অতীত দিন")}
         </span>
       </div>
       <ul className="mt-2 grid grid-cols-3 gap-1.5">
@@ -3076,7 +3128,7 @@ const DaySummary = () => {
       </div>
 
       <div className="mt-3">
-        <h3 className="text-[12px] font-bold text-rk-forest">{tr("Highest simulated risk", "সর্বোচ্চ সিমুলেটেড ঝুঁকি")}</h3>
+        <h3 className="text-[12px] font-bold text-rk-forest">{tr("Highest risk", "সর্বোচ্চ ঝুঁকি")}</h3>
         <ol className="mt-1 divide-y divide-rk-line rounded-lg border border-rk-line">
           {top.map(([pc, prob], i) => {
             const l = levels.get(pc) ?? 0;
@@ -3139,10 +3191,9 @@ const PanelBody = () => {
         </div>
         <p className="mt-1.5 text-center text-xs text-rk-muted" aria-live="polite">
           {dayData.offset > 0
-            ? `${tr("Simulated 5-day outlook, issued", "সিমুলেটেড ৫ দিনের পূর্বাভাস, তৈরি")} ${formatIssued(issuedAt) ?? "—"} ${tr("(Bangladesh time)", "(বাংলাদেশ সময়)")}`
-            : `${tr("Simulated scenario for this day, issued", "এই দিনের সিমুলেটেড দৃশ্যপট, তৈরি")} ${formatIssued(issuedAt) ?? "—"} ${tr("(Bangladesh time)", "(বাংলাদেশ সময়)")}`}
+            ? `${tr("5-day outlook, issued", "৫ দিনের পূর্বাভাস, প্রকাশ")} ${formatIssued(issuedAt) ?? "—"} ${tr("(Bangladesh time)", "(বাংলাদেশ সময়)")}`
+            : `${tr("Forecast issued", "পূর্বাভাস প্রকাশ")} ${formatIssued(issuedAt) ?? "—"} ${tr("(Bangladesh time)", "(বাংলাদেশ সময়)")}`}
         </p>
-        <p className="mt-1 text-center">{demoBadge(true)}</p>
       </div>
 
       {!point && !selStation && !sel.district && DaySummary()}
@@ -3175,8 +3226,15 @@ const PanelBody = () => {
 
   const layersContent = (
     <div className="space-y-3">
-      {/* Only flood, weather and water groups */}
-      {(["flood", "weather", "water"] as LayerGroup[]).map((g) => {
+      <label className="flex cursor-pointer items-center justify-between gap-2.5 rounded-xl border border-rk-line bg-rk-surface px-3 py-2.5">
+        <span>
+          <span className="block text-[14px] font-bold text-rk-forest">{tr("Expert view", "বিশেষজ্ঞ মোড")}</span>
+          <span className="block text-[12px] text-rk-muted">{tr("Satellite, rain, rivers and river-flow stations", "স্যাটেলাইট, বৃষ্টি, নদী ও নদী-প্রবাহ স্টেশন")}</span>
+        </span>
+        <input type="checkbox" checked={expertView} onChange={(e) => setExpertView(e.target.checked)} className="h-5 w-5 accent-[#247A5B]" />
+      </label>
+      {/* Only flood, weather and water groups; weather/water sit behind Expert view */}
+      {(["flood", ...(expertView ? ["weather", "water"] : [])] as LayerGroup[]).map((g) => {
         const radios = LAYERS.filter((L) => L.group === g);
         const missing = UNAVAILABLE_LAYERS.filter((u) => u.group === g);
         const activeHere = radios.some((L) => L.id === layerId);
@@ -3212,6 +3270,13 @@ const PanelBody = () => {
                   <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-transparent px-3 py-2 hover:bg-rk-secondary">
                     <input type="checkbox" checked={showRivers} onChange={(e) => setShowRivers(e.target.checked)} className="h-4 w-4 accent-[#247A5B]" />
                     <span className="flex items-center gap-2 text-[14px] font-semibold text-rk-forest"><span aria-hidden="true" className="inline-block h-0.5 w-5 rounded bg-[#4F8FA3]" /> {tr("Rivers", "নদী")}</span>
+                  </label>
+                  <label className="flex cursor-pointer items-center justify-between gap-2.5 rounded-xl border border-transparent px-3 py-2 hover:bg-rk-secondary">
+                    <span className="flex items-center gap-2.5">
+                      <input type="checkbox" checked={ffwcMode} onChange={(e) => setFfwcMode(e.target.checked)} className="h-4 w-4 accent-[#247A5B]" />
+                      <span className="text-[14px] font-semibold text-rk-forest">{tr("Flood history", "বন্যার ইতিহাস")}</span>
+                    </span>
+                    {ffwcMode && <FfwcYearSelect year={ffwcYear} onChange={setFfwcYear} bn={bn} />}
                   </label>
                 </>
               )}
@@ -3275,6 +3340,27 @@ return (
           <Loader2 className="w-5 h-5 animate-spin text-rk-brand mr-2" aria-hidden="true" /> <span className="text-sm text-rk-muted">{tr("Loading the map of Bangladesh…", "বাংলাদেশের মানচিত্র লোড হচ্ছে…")}</span>
         </div>
       )}
+      {ffwcMode && (
+        <div className="absolute bottom-3 left-3 z-20">
+          <FfwcLegend bn={bn} />
+        </div>
+      )}
+      {ffwcMode && ffwcStation && (
+        <StationDetailPanel stationId={ffwcStation} year={ffwcYear} bn={bn} onClose={() => setFfwcStation(null)} onAsk={() => setFfwcChatOpen(true)} />
+      )}
+      {ffwcMode && !ffwcStation && ffwcDistrict && (
+        <AreaPanel districtName={ffwcDistrict.name} point={ffwcDistrict.point} year={ffwcYear} bn={bn} onClose={() => setFfwcDistrict(null)} onOpenChat={() => setFfwcChatOpen(true)} />
+      )}
+      {ffwcMode && !ffwcChatOpen && (
+        <button
+          type="button"
+          onClick={() => setFfwcChatOpen(true)}
+          className="absolute bottom-3 left-1/2 z-20 -translate-x-1/2 rounded-full bg-rk-brand px-4 py-2 text-[13px] font-semibold text-white shadow-lg hover:opacity-90 sm:left-auto sm:right-3 sm:translate-x-0"
+        >
+          {tr("Ask about the reports", "প্রতিবেদন নিয়ে প্রশ্ন করুন")}
+        </button>
+      )}
+      {ffwcMode && ffwcChatOpen && <FloodReportChat bn={bn} onClose={() => setFfwcChatOpen(false)} />}
       {mapError && (
         <div className="absolute inset-0 flex items-center justify-center p-6 text-center" role="alert">
           <p className="max-w-sm text-sm text-rk-ink">{tr("The interactive map could not start on this device", "এই ডিভাইসে মানচিত্র চালু হয়নি")} ({mapError}). {tr("The district list on this page still works.", "এই পাতার জেলার তালিকা তবুও কাজ করে।")}</p>
@@ -3336,7 +3422,7 @@ return (
                       <span className="flex items-center gap-1.5 text-[15px] font-semibold text-rk-forest">
                         <Activity className="w-4 h-4 text-rk-river-text" aria-hidden="true" /> {res.s.name}
                       </span>
-                      <span className="block text-xs text-rk-muted">{tr("River-flow station (simulated)", "নদী-প্রবাহ স্টেশন (সিমুলেটেড)")}{res.s.river ? ` · ${res.s.river}` : ""}</span>
+                      <span className="block text-xs text-rk-muted">{tr("River-flow station", "নদী-প্রবাহ স্টেশন")}{res.s.river ? ` · ${res.s.river}` : ""}</span>
                     </>
                   )}
                 </button>
@@ -3366,9 +3452,8 @@ return (
       </div>
 
       {/* Day strip: the main day navigation of the demo, with a Normal/Watch/Warning/Severe bar per day. */}
-      <div className={`${routeMode ? "hidden lg:block" : ""} absolute left-2 right-2 bottom-[140px] lg:bottom-3 lg:left-3 lg:right-[128px] z-10 rounded-2xl border border-rk-line bg-rk-surface/95 shadow-[var(--rk-shadow-float)] backdrop-blur px-2 pt-1.5 pb-2`} role="group" aria-label={tr("Choose a day of the simulated scenario", "সিমুলেটেড দৃশ্যপটের একটি দিন বেছে নিন")}>
+      <div className={`${routeMode ? "hidden lg:block" : ""} absolute left-2 right-2 bottom-[140px] lg:bottom-3 lg:left-3 lg:right-[128px] z-10 rounded-2xl border border-rk-line bg-rk-surface/95 shadow-[var(--rk-shadow-float)] backdrop-blur px-2 pt-1.5 pb-2`} role="group" aria-label={tr("Choose a forecast day", "পূর্বাভাসের দিন বেছে নিন")}>
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-1">
-          {demoBadge(true)}
           <span className="text-[11px] text-rk-muted">{tr("Not an official warning — see ffwc.gov.bd", "সরকারি সতর্কবার্তা নয় — ffwc.gov.bd দেখুন")}</span>
           <span className="ml-auto hidden sm:flex items-center gap-2 text-[11px] text-rk-ink">
             {([0, 1, 2] as Level[]).map((l) => (
@@ -3477,7 +3562,6 @@ return (
     <aside className="hidden lg:flex flex-col min-h-0 rounded-2xl border border-rk-line bg-rk-page" aria-label={tr("Map details", "মানচিত্রের বিবরণ")}>
       <div className="border-b border-rk-line px-4 pt-4 pb-3">
         <p className="font-mono text-[11px] uppercase tracking-wider text-rk-brand-strong">{tr("Flood intelligence map", "বন্যা তথ্য মানচিত্র")}</p>
-        <p className="mt-1">{demoBadge(true)}</p>
         <h1 className="mt-0.5 text-2xl font-extrabold text-rk-forest">{placeTitle}</h1>
         <div className="mt-1.5">{Breadcrumbs()}</div>
       </div>

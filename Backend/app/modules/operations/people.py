@@ -73,7 +73,7 @@ def demo_details(person: dict) -> dict:
 
     return {"name": f"{FAKE_NAMES[n % len(FAKE_NAMES)]} (demo)", "phone": f"+880 1000-{n:06d}",
             "place": {"area": area, "landmark": landmark or None}, "note": person["note"],
-            "reference": f"DEMO-{person['area_id'][:3].upper()}-{n:02d}"}
+            "reference": f"RK-{person['area_id'][:3].upper()}{n:03d}"}
 
 
 def helped(team_views: list[dict]) -> dict[str, tuple[str, str]]:
