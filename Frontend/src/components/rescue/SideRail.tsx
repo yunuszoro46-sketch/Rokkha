@@ -12,6 +12,8 @@ import type { DistrictForecast } from "@/lib/routeSafety";
 import { districtRisk } from "@/lib/routeSafety";
 import { levelFromChance } from "@/lib/levels";
 import { LevelBadge } from "../rk/LevelBadge";
+import { StatTile } from "../rk/StatTile";
+import { ListRow } from "../rk/ListRow";
 import { DIVISIONS_BN } from "@/lib/translations";
 import { loadDistricts, placeName } from "../map/geoData";
 import { STATE_COLOR, districtOf, type AreaLike } from "./commandMapLayers";
@@ -36,15 +38,14 @@ export function SideStats({ counts, offline, bn, demoOnly }: { counts: OpsCounts
           const v = counts?.[it.key];
           const main = demoOnly ? v?.demo ?? 0 : v?.real ?? 0;
           return (
-            <div key={it.key} className="rounded-xl bg-rk-page px-2.5 py-2">
-              <div className="flex items-center gap-1.5">
-                <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: it.color }} aria-hidden="true" />
-                <b className="text-xl font-extrabold leading-none text-rk-forest">{counts ? n(main, bn) : "–"}</b>
-              </div>
-              <p className="mt-1 text-[11px] font-semibold leading-tight text-rk-muted">{it.label}</p>
-              {!!v?.demo && !demoOnly && <p className="text-[10px] text-rk-muted opacity-70">{tr(`+${v.demo} demo`, `+${n(v.demo, bn)} ডেমো`)}</p>}
-              {demoOnly && <p className="text-[10px] font-bold uppercase text-rk-muted opacity-70">{tr("demo", "ডেমো")}</p>}
-            </div>
+            <StatTile
+              key={it.key}
+              value={counts ? n(main, bn) : "–"}
+              label={it.label}
+              mark={it.color}
+              note={demoOnly ? tr("Demo", "ডেমো") : v?.demo ? tr(`+${v.demo} demo`, `+${n(v.demo, bn)} ডেমো`) : undefined}
+              className="px-2.5"
+            />
           );
         })}
       </div>
@@ -126,28 +127,30 @@ function DistrictList({ areas, forecast, bn, focus, hot, onHover, onPick }: {
           const isHot = hot?.kind === "district" && hot.id === r.d.pcode;
           return (
             <li key={r.d.pcode}>
-              <button
-                type="button"
+              <ListRow
                 data-cc-district={r.d.pcode}
                 onClick={() => onPick(r.d.pcode)}
                 onMouseEnter={() => onHover({ kind: "district", id: r.d.pcode })}
                 onMouseLeave={() => onHover(null)}
                 onFocus={() => onHover({ kind: "district", id: r.d.pcode })}
                 onBlur={() => onHover(null)}
-                aria-current={isFocus ? "true" : undefined}
-                className={`flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-sm transition ${isFocus ? "bg-rk-forest text-white" : isHot ? "bg-rk-page ring-1 ring-rk-brand/40" : "hover:bg-rk-page"}`}
-              >
-                <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: r.red > 0 ? STATE_COLOR.red : r.waiting > 0 ? STATE_COLOR.amber : "#cbd5e1" }} aria-hidden="true" />
-                <span className="min-w-0 flex-1">
-                  <span className={`block truncate font-bold ${isFocus ? "text-white" : "text-rk-forest"}`}>{r.name}</span>
-                  <span className={`block truncate text-[11px] ${isFocus ? "text-white/75" : "text-rk-muted"}`}>
+                selected={isFocus}
+                hot={isHot}
+                lead={<span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: r.red > 0 ? STATE_COLOR.red : r.waiting > 0 ? STATE_COLOR.amber : "#cbd5e1" }} aria-hidden="true" />}
+                title={r.name}
+                meta={
+                  <>
                     {bn ? DIVISIONS_BN[r.d.division] || r.d.division : r.d.division}
                     {r.red > 0 ? ` · ${tr(`${r.red} ${r.red === 1 ? "area needs" : "areas need"} help`, `${n(r.red, bn)}টি এলাকায় সাহায্য দরকার`)}` : ""}
-                  </span>
-                </span>
-                {(r.level === "danger" || r.level === "get_ready") && <LevelBadge level={r.level} bn={bn} className="!text-[12px] !px-1.5" />}
-                {r.waiting > 0 && <b className={`w-9 shrink-0 text-right text-base font-extrabold ${isFocus ? "text-white" : "text-rk-forest"}`}>{n(r.waiting, bn)}</b>}
-              </button>
+                  </>
+                }
+                trail={
+                  <>
+                    {(r.level === "danger" || r.level === "get_ready") && <LevelBadge level={r.level} bn={bn} />}
+                    {r.waiting > 0 && <b className="w-10 shrink-0 text-right text-rk-heading text-rk-forest">{n(r.waiting, bn)}</b>}
+                  </>
+                }
+              />
             </li>
           );
         })}

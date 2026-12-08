@@ -55,6 +55,7 @@ import historyJson from "@/data/district_flood_history.json";
 import districtListJson from "@/data/district_list.json";
 import riversJson from "@/data/bangladesh_rivers.json";
 import { Hydrograph } from "./Hydrograph";
+import { ChanceLegend } from "../rk/ChanceLegend";
 import { CalendarDatePicker } from "../ui/CalendarDatePicker";
 import { STATION_STATUS, Station, type FlowPoint, type FlowStatus } from "./riverStations";
 import {
@@ -1973,7 +1974,7 @@ const FloodMapView: React.FC<Props & { week: ScenarioWeek }> = ({ lang, week, on
     return <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold ${st.tone}`}>{bn ? st.bn : st.en}</span>;
   };
 
-  const Legend = ({ compact = false }: { compact?: boolean }) => (
+  const Legend = ({ compact = false }: { compact?: boolean }) => layerId === "forecast" ? <ChanceLegend bn={bn} /> : (
     <div>
       <p className="text-[13px] font-bold text-rk-forest">{bn ? layer.label.bn : layer.label.en}</p>
       <ul className={`mt-2 ${compact ? "grid grid-cols-2 gap-x-3 gap-y-1" : "space-y-1"}`}>

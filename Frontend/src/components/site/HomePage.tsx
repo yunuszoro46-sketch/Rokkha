@@ -2,6 +2,8 @@
 
 import { useScenario } from "@/state/scenario";
 import React from "react";
+import { BigAction } from "../rk/BigAction";
+import { EmptyState, ErrorState, Skeleton } from "../rk/States";
 import {
   ArrowRight,
   BrainCircuit,
@@ -77,11 +79,6 @@ export const HomePage: React.FC<HomePageProps> = ({
   const onAlert = predictions.filter((p) => p.alert_level === "alert");
   const onWatch = predictions.filter((p) => p.alert_level === "watch");
 
-  const primaryBtn =
-    "min-h-[50px] px-6 rounded-xl bg-rk-brand hover:bg-rk-brand-strong text-white text-[16px] font-bold inline-flex items-center justify-center gap-2 transition-all shadow-sm";
-  const secondaryBtn =
-    "min-h-[50px] px-6 rounded-xl border border-rk-forest/20 text-rk-forest bg-white/90 hover:bg-white text-[16px] font-bold inline-flex items-center justify-center gap-2 transition-all shadow-2xs";
-
   return (
     <div className="w-full bg-rk-page">
       {/* ── 1. HERO SECTION ── */}
@@ -115,25 +112,12 @@ export const HomePage: React.FC<HomePageProps> = ({
             </p> */}
 
             <div className="mt-8 flex flex-col sm:flex-row gap-3">
-              <button
-                type="button"
-                onClick={() => go("map")}
-                className={primaryBtn}
-              >
-                <MapIcon className="w-5 h-5" aria-hidden="true" />
-                {tr("Explore Live Flood Map", "লাইভ বন্যার মানচিত্র দেখুন")}
-              </button>
-              <button
-                type="button"
-                onClick={() => onAction({ kind: "help" })}
-                className={secondaryBtn}
-              >
-                <LifeBuoy
-                  className="w-5 h-5 text-rk-brand"
-                  aria-hidden="true"
-                />
-                {tr("Request Assistance", "জরুরি সাহায্য চান")}
-              </button>
+              <BigAction icon={MapIcon} onClick={() => go("map")}>
+                {tr("Open the flood map", "বন্যার মানচিত্র খুলুন")}
+              </BigAction>
+              <BigAction tone="danger" icon={LifeBuoy} onClick={() => onAction({ kind: "help" })}>
+                {tr("Get help now", "এখনই সাহায্য চান")}
+              </BigAction>
             </div>
 
             {/* Today's Forecast Status Badge */}
@@ -154,25 +138,17 @@ export const HomePage: React.FC<HomePageProps> = ({
 
               <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[14px]">
                 {forecastState === "loading" && (
-                  <span className="text-rk-muted">
-                    {tr("Loading live forecast data…", "পূর্বাভাস লোড হচ্ছে…")}
-                  </span>
+                  <Skeleton className="h-5 w-64" label={tr("Loading the forecast…", "পূর্বাভাস লোড হচ্ছে…")} />
                 )}
                 {forecastState === "unavailable" && (
-                  <span className="text-rk-warning-accent font-semibold">
-                    {tr(
-                      "Forecast temporarily unavailable.",
-                      "পূর্বাভাস সাময়িকভাবে পাওয়া যাচ্ছে না।",
-                    )}
-                  </span>
+                  <ErrorState title={tr("Forecast temporarily unavailable.", "পূর্বাভাস সাময়িকভাবে পাওয়া যাচ্ছে না।")}>
+                    {tr("This does not mean there is no risk. In danger call 999.", "এর মানে ঝুঁকি নেই, তা নয়। বিপদে ৯৯৯ নম্বরে ফোন করুন।")}
+                  </ErrorState>
                 )}
                 {forecastState === "none" && (
-                  <span className="text-rk-muted">
-                    {tr(
-                      "No forecast for this day yet. That does not mean there is no risk.",
-                      "এই দিনের পূর্বাভাস এখনো নেই। এর মানে ঝুঁকি নেই, তা নয়।",
-                    )}
-                  </span>
+                  <EmptyState title={tr("No forecast for this day yet.", "এই দিনের পূর্বাভাস এখনো নেই।")}>
+                    {tr("That does not mean there is no risk.", "এর মানে ঝুঁকি নেই, তা নয়।")}
+                  </EmptyState>
                 )}
                 {forecastState === "ready" && (
                   <>

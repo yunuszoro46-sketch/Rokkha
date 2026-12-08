@@ -46,6 +46,8 @@ import {
 // Live Engine Components (strictly adhering to FRONTEND_API_GUIDE.md)
 import type { CitizenView } from "@/components/SideDashboard";
 import { NavAction, SiteHeader } from "@/components/site/SiteNavigation";
+import { DemoBanner } from "@/components/rk/DemoBanner";
+import { PageHeader } from "@/components/rk/PageHeader";
 import type { Need } from "@/services/rescue";
 import { HomePage, ForecastState } from "@/components/site/HomePage";
 import { ContactDirectory } from "@/components/site/ContactDirectory";
@@ -1010,6 +1012,7 @@ export function CitizenPortalApp({
                 onAction={handleNavAction}
                 onToggleLanguage={toggleLanguage}
                 onLogOut={handleLogOut}
+                below={<DemoBanner bn={lang === "bn"} />}
               />
 
               {/* PAGE 1: PUBLIC HOMEPAGE (citizens first; no engineering facts) */}
@@ -1043,11 +1046,7 @@ export function CitizenPortalApp({
                     {/* Page Header & Global Context Controls (hidden on Forecast & Early Warnings to avoid duplicate titles with the section header) */}
                     {activeView === "shelters" && (
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-0.5">
-                        <div className="max-w-xl">
-                          <h1 className="text-xl sm:text-2xl font-extrabold text-rk-ink tracking-tight leading-tight">
-                            {PAGE_METADATA[lang][activeView].title}
-                          </h1>
-                        </div>
+                        <PageHeader title={PAGE_METADATA[lang][activeView].title} />
 
                         <Card className="p-2 border-rk-line bg-white rounded-xl shadow-xs flex flex-wrap items-center gap-2 sm:shrink-0">
                           <div className="flex items-center gap-1.5 flex-1 min-w-0 sm:flex-none">
