@@ -1,4 +1,5 @@
 // Flood history: FFWC station browser for the map. Phase 1 — toggle, year select, map markers, station detail panel.
+import { RealDataBadge } from "./AreaPanel";
 import { FFWC_CREDIT, getStations, peaksForStation, pdfUrlFor, recordFor, STATUS_COLOR, statusFor, statusLabel, statusText, type FfwcStatus } from "@/lib/ffwc/data";
 
 export const FFWC_YEARS = Array.from({ length: 16 }, (_, i) => 2010 + i); // 2010..2025
@@ -24,7 +25,8 @@ export function FfwcLegend({ bn }: { bn: boolean }) {
   const rows: [FfwcStatus, boolean][] = [["above1", false], ["above", false], ["below50", false], ["below", false], ["nodl", false], ["nopeak", true]];
   return (
     <div className="rounded-xl border border-rk-line bg-white/95 px-3 py-2.5 text-[12px] shadow-sm">
-      <div className="mb-1.5 font-semibold text-rk-forest">{bn ? "বিপদসীমার তুলনায়" : "Vs. danger level"}</div>
+      <RealDataBadge bn={bn} />
+      <div className="mb-1.5 mt-1 font-semibold text-rk-forest">{bn ? "বিপদসীমার তুলনায়" : "Vs. danger level"}</div>
       <div className="flex flex-col gap-1">
         {rows.map(([status, hollow]) => (
           <div key={status} className="flex items-center gap-2">
@@ -80,6 +82,7 @@ export function StationDetailPanel({ stationId, year, bn, onClose, onAsk }: { st
             )}
           </div>
           <div className="text-[12px] text-rk-muted">{station.river} · {station.basin}</div>
+          <RealDataBadge bn={bn} />
         </div>
         <button type="button" onClick={onClose} aria-label={bn ? "বন্ধ করুন" : "Close"} className="rounded-full p-1 text-rk-muted hover:bg-rk-secondary">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>

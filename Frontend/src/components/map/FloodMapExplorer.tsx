@@ -562,6 +562,9 @@ function buildShelterSet(pt: PointState, districts: GeoJSON.FeatureCollection | 
 const SVG_PERSON = '<svg viewBox="0 0 24 24" width="22" height="22" fill="#fff" aria-hidden="true"><circle cx="12" cy="4.6" r="3"/><path d="M8.4 10.1c0-1.3 1-2.3 2.3-2.3h2.6c1.3 0 2.3 1 2.3 2.3v5.2h-1.8V22h-3.6v-6.7H8.4z"/></svg>';
 const SVG_SHELTER = (px: number) =>
   `<svg viewBox="0 0 24 24" width="${px}" height="${px}" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 11.5 12 3.5l9.5 8"/><path d="M5 9.8V20h14V9.8"/><path d="M9.6 20v-5.2h4.8V20" fill="#fff"/></svg>`;
+/** Shelter pin: red teardrop, tip at the bottom centre, white inner dot. */
+const SVG_PIN = (w: number, h: number) =>
+  `<svg viewBox="0 0 24 32" width="${w}" height="${h}" aria-hidden="true"><path d="M12 31C12 31 2 18.6 2 11.5a10 10 0 0 1 20 0C22 18.6 12 31 12 31z" fill="#B3392D" stroke="#fff" stroke-width="1.6"/><circle cx="12" cy="11.5" r="4" fill="#fff"/></svg>`;
 const SVG_WALK = '<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><circle cx="13.5" cy="3.8" r="2"/><path d="M9.8 8.9 7 22h2.1l1.8-8 2.1 2v6h2v-7.5l-2.1-2 .6-3c1.3 1.5 3.1 2.5 5 2.5v-2c-1.7 0-3.1-.9-3.8-2.1l-1-1.6c-.4-.6-1-1-1.7-1-.3 0-.5.1-.8.1L6 7.6V12h2V8.9z"/></svg>';
 const ROUTE_BLUE = "#1A73E8";
 const ROUTE_DARK = "#0B47A1";
@@ -713,6 +716,7 @@ const FloodMapView: React.FC<Props & { week: ScenarioWeek }> = ({ lang, week, on
   const [ffwcYear, setFfwcYear] = useState(FFWC_DEFAULT_YEAR);
   const [ffwcStation, setFfwcStation] = useState<string | null>(null);
   const [ffwcLoaded, setFfwcLoaded] = useState(false);
+  const [ffwcError, setFfwcError] = useState(false);
   const [ffwcDistrict, setFfwcDistrict] = useState<{ name: string; point: LngLat } | null>(null);
   const [ffwcChatOpen, setFfwcChatOpen] = useState(false);
   const [stationSeries, setStationSeries] = useState<RiverSeries[] | null>(null);
@@ -1295,7 +1299,10 @@ const FloodMapView: React.FC<Props & { week: ScenarioWeek }> = ({ lang, week, on
   // Flood history (FFWC): load data once on first use, then keep the map layer and year in sync.
   useEffect(() => {
     if (!ffwcMode) return;
-    loadFfwcData().then(() => setFfwcLoaded(true));
+    setFfwcError(false);
+    loadFfwcData()
+      .then(() => setFfwcLoaded(true))
+      .catch(() => setFfwcError(true));
   }, [ffwcMode]);
   useEffect(() => {
     const map = mapRef.current;
@@ -1654,6 +1661,9 @@ const FloodMapView: React.FC<Props & { week: ScenarioWeek }> = ({ lang, week, on
 
   // ---------- demo shelters: shelter pins + labels (HTML, like the other map labels) ----------
   const shelterMarkersRef = useRef<maplibregl.Marker[]>([]);
+  const shelterElsRef = useRef<Map<string, HTMLElement>>(new Map());
+  const openShelterRef = useRef<((id: string) => void) | null>(null);
+  const [hoverShelter, setHoverShelter] = useState<string | null>(null);
   useEffect(() => {
     const map = mapRef.current;
     shelterMarkersRef.current.forEach((m) => m.remove());
@@ -1667,37 +1677,70 @@ const FloodMapView: React.FC<Props & { week: ScenarioWeek }> = ({ lang, week, on
     const chosenId = selShelter;
     // Chosen shelter last, so it is drawn on top.
     const ordered = [...activeShelters.shelters].sort((a, b) => (a.id === chosenId ? 1 : 0) - (b.id === chosenId ? 1 : 0) || b.rank - a.rank);
+    shelterElsRef.current = new Map();
+    const popup = new maplibregl.Popup({ offset: 30, closeButton: true, maxWidth: "240px" });
+    const openPopup = (sh: Shelter) => {
+      const name = B ? sh.bn : sh.en;
+      const status = B ? SHELTER_STATUS[sh.status].bn : SHELTER_STATUS[sh.status].en;
+      const box = document.createElement("div");
+      box.style.cssText = `font-family:${font};color:#173D32;`;
+      box.innerHTML = `<div style="font:700 13.5px/1.3 ${font};">${esc(name)}</div>
+        <div style="margin-top:3px;font:600 12.5px/1.3 ${font};color:#56645D;">${kmTxt(sh.routeKm)} · ~${minTxt(sh.routeKm)} ${B ? "হেঁটে" : "walk"} · ${esc(status)}</div>`;
+      const go = document.createElement("button");
+      go.type = "button";
+      go.textContent = B ? "পথ দেখান" : "Show route";
+      go.style.cssText = `margin-top:8px;width:100%;min-height:36px;border-radius:8px;background:${ROUTE_BLUE};color:#fff;font:700 13px/1 ${font};border:0;cursor:pointer;`;
+      go.addEventListener("click", () => {
+        popup.remove();
+        setSelShelter(sh.id);
+      });
+      box.appendChild(go);
+      popup.setLngLat([sh.lng, sh.lat]).setDOMContent(box).addTo(map);
+    };
+    openShelterRef.current = (id: string) => {
+      const sh = activeShelters.shelters.find((x) => x.id === id);
+      if (!sh) return;
+      map.flyTo({ center: [sh.lng, sh.lat], zoom: Math.max(map.getZoom(), 13), duration: prefersReducedMotion() ? 0 : 700 });
+      openPopup(sh);
+    };
     for (const sh of ordered) {
       const chosen = sh.id === chosenId;
       const full = sh.status === "full";
       const best = sh.id === activeShelters.bestId;
-      const color = SHELTER_STATUS[sh.status].color;
-      const size = chosen ? 46 : full ? 30 : 36;
+      const scale = best ? 1.3 : 1;
+      const w = Math.round(24 * scale);
+      const h = Math.round(32 * scale);
       const name = B ? sh.bn : sh.en;
-      const status = B ? SHELTER_STATUS[sh.status].bn : SHELTER_STATUS[sh.status].en;
 
-      // A map pin (tip on the shelter) with a shelter-house icon, coloured by status, and a rank badge.
+      // Red teardrop pin, tip on the shelter; the nearest one is larger, on top, with a soft pulse ring.
       const el = document.createElement("div");
       el.className = "rk-shelter-marker";
       el.setAttribute("role", "button");
       el.tabIndex = 0;
-      el.setAttribute("aria-label", `${num(sh.rank)}. ${name}, ${kmTxt(sh.routeKm)}, ${status}`);
-      el.title = `${name} · ${status}`;
-      el.style.cssText = `width:${size}px;height:${Math.round(size * 1.21)}px;cursor:pointer;z-index:${chosen ? 5 : full ? 1 : 3};${full ? "opacity:.7;filter:grayscale(.4);" : ""}`;
+      el.title = name;
+      el.style.cssText = `width:${w}px;height:${h}px;cursor:pointer;z-index:${best ? 6 : chosen ? 5 : full ? 1 : 3};${full ? "opacity:.55;" : ""}`;
+      if (best) {
+        const ring = document.createElement("div");
+        ring.setAttribute("aria-hidden", "true");
+        ring.style.cssText = `position:absolute;left:50%;bottom:-${Math.round(w / 2)}px;width:${w}px;height:${w}px;margin-left:-${Math.round(w / 2)}px;border-radius:50%;background:rgba(179,57,45,.35);pointer-events:none;`;
+        if (!prefersReducedMotion()) ring.animate([{ transform: "scale(.4)", opacity: 0.6 }, { transform: "scale(1.8)", opacity: 0 }], { duration: 1800, iterations: Infinity, easing: "ease-out" });
+        else ring.style.display = "none";
+        el.appendChild(ring);
+      }
       const pin = document.createElement("div");
-      pin.style.cssText = `position:absolute;left:0;top:0;width:${size}px;height:${size}px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:${color};border:${chosen ? 3.5 : 2.5}px solid #fff;box-shadow:${chosen ? `0 0 0 5px ${color}40, ` : ""}0 3px 8px rgba(23,61,50,.45);box-sizing:border-box;`;
-      const icon = document.createElement("div");
-      icon.style.cssText = `position:absolute;left:0;top:0;width:${size}px;height:${size}px;display:flex;align-items:center;justify-content:center;`;
-      icon.innerHTML = SVG_SHELTER(Math.round(size * 0.5));
-      const badge = document.createElement("div");
-      badge.textContent = num(sh.rank);
-      badge.style.cssText = `position:absolute;top:${chosen ? -7 : -6}px;right:${chosen ? -9 : -8}px;min-width:${chosen ? 22 : 19}px;height:${chosen ? 22 : 19}px;padding:0 4px;box-sizing:border-box;border-radius:9999px;background:${best ? ROUTE_DARK : "#173D32"};color:#fff;border:2px solid #fff;display:flex;align-items:center;justify-content:center;font:800 ${chosen ? 12 : 11}px/1 ${font};`;
-      el.append(pin, icon, badge);
+      pin.setAttribute("aria-hidden", "true");
+      // Scale the inner pin on hover: MapLibre positions the marker element itself with `transform`.
+      pin.style.cssText = "position:absolute;inset:0;filter:drop-shadow(0 2px 3px rgba(23,61,50,.45));transition:transform .15s;transform-origin:50% 100%;";
+      pin.innerHTML = SVG_PIN(w, h);
+      el.appendChild(pin);
+      el.addEventListener("mouseenter", () => setHoverShelter(sh.id));
+      el.addEventListener("mouseleave", () => setHoverShelter(null));
+      shelterElsRef.current.set(sh.id, pin);
 
       // Label: the chosen shelter gets a card (name, distance, time); the others a small distance tag.
       const tag = document.createElement("div");
       tag.className = "rk-shelter-tag";
-      tag.style.cssText = `position:absolute;left:calc(100% + 8px);top:${Math.round(size / 2)}px;transform:translateY(-50%);pointer-events:none;font-family:${font};`;
+      tag.style.cssText = `position:absolute;left:calc(100% + 8px);top:${Math.round(h / 3)}px;transform:translateY(-50%);pointer-events:none;font-family:${font};`;
       const narrow = map.getContainer().clientWidth < 640;
       if (chosen && narrow) {
         // Phones: the route card at the top already names the shelter, so a small blue side tag is enough.
@@ -1713,20 +1756,21 @@ const FloodMapView: React.FC<Props & { week: ScenarioWeek }> = ({ lang, week, on
         </div>`;
       } else {
         tag.textContent = full ? `${B ? "পূর্ণ" : "Full"} · ${kmTxt(sh.routeKm)}` : kmTxt(sh.routeKm);
-        tag.style.cssText += `white-space:nowrap;padding:2px 7px;border-radius:9999px;background:rgba(255,255,255,.96);border:1px solid ${full ? "#C9C5BA" : color};box-shadow:0 1px 4px rgba(23,61,50,.2);color:${full ? "#7A766C" : "#173D32"};font-weight:700;font-size:11px;line-height:1.3;`;
+        tag.style.cssText += `white-space:nowrap;padding:2px 7px;border-radius:9999px;background:rgba(255,255,255,.96);border:1px solid ${full ? "#C9C5BA" : "#B3392D"};box-shadow:0 1px 4px rgba(23,61,50,.2);color:${full ? "#7A766C" : "#173D32"};font-weight:700;font-size:11px;line-height:1.3;`;
       }
       el.appendChild(tag);
 
       const choose = (ev: Event) => {
         ev.stopPropagation();
-        setSelShelter(sh.id);
+        ev.preventDefault();
+        openPopup(sh);
       };
       el.addEventListener("click", choose);
       el.addEventListener("keydown", (ev) => {
         if (ev.key === "Enter" || ev.key === " ") choose(ev);
       });
       const marker = new maplibregl.Marker({ element: el, anchor: "bottom" }).setLngLat([sh.lng, sh.lat]).addTo(map);
-      el.setAttribute("aria-label", `${num(sh.rank)}. ${name}, ${kmTxt(sh.routeKm)}, ${status}`); // MapLibre sets a generic label
+      el.setAttribute("aria-label", `${name}, ${kmTxt(sh.routeKm)}, ${minTxt(sh.routeKm)} ${B ? "হেঁটে" : "walk"}`); // MapLibre sets a generic label
       shelterMarkersRef.current.push(marker);
     }
     // Labels go on the side of the pin facing the middle of the map, so they are never cut off at an edge.
@@ -1773,10 +1817,20 @@ const FloodMapView: React.FC<Props & { week: ScenarioWeek }> = ({ lang, week, on
     return () => {
       map.off("moveend", placeTags);
       map.off("zoom", placeMid);
+      popup.remove();
+      openShelterRef.current = null;
+      shelterElsRef.current = new Map();
       shelterMarkersRef.current.forEach((m) => m.remove());
       shelterMarkersRef.current = [];
     };
   }, [ready, activeShelters, selShelter, bn]);
+
+  // Hovering a list row or a pin lifts the pin.
+  useEffect(() => {
+    shelterElsRef.current.forEach((el, id) => {
+      el.style.transform = id === hoverShelter ? "scale(1.18)" : "";
+    });
+  }, [hoverShelter]);
 
   // ---------- pointer interaction (registered once) ----------
   useEffect(() => {
@@ -2459,16 +2513,13 @@ const ShelterKey = () => (
         <span aria-hidden="true" className="relative h-2.5 w-7 shrink-0 rounded-full" style={{ background: ROUTE_BLUE, boxShadow: `0 0 0 2px ${ROUTE_DARK}` }} />
         {tr("Shortest route", "সবচেয়ে ছোট পথ")}
       </li>
-      <li className="col-span-2 flex flex-wrap items-center gap-x-3 gap-y-1">
-        <span className="font-semibold text-rk-muted">{tr("Shelters:", "আশ্রয়কেন্দ্র:")}</span>
-        {(["open", "filling", "almost", "full"] as ShelterStatus[]).map((st) => (
-          <span key={st} className="inline-flex items-center gap-1.5">
-            <span aria-hidden="true" className="h-4 w-4 shrink-0 border-2 border-white shadow inline-flex items-center justify-center" style={{ background: SHELTER_STATUS[st].color, borderRadius: "50% 50% 50% 0", transform: "rotate(-45deg)" }}>
-              <span style={{ transform: "rotate(45deg)", display: "inline-flex" }} dangerouslySetInnerHTML={{ __html: SVG_SHELTER(8) }} />
-            </span>
-            {bn ? SHELTER_STATUS[st].bn : SHELTER_STATUS[st].en}
-          </span>
-        ))}
+      <li className="flex items-center gap-2">
+        <span aria-hidden="true" className="inline-flex" dangerouslySetInnerHTML={{ __html: SVG_PIN(15, 20) }} />
+        {tr("Shelter", "আশ্রয়কেন্দ্র")}
+      </li>
+      <li className="flex items-center gap-2">
+        <span aria-hidden="true" className="inline-flex" dangerouslySetInnerHTML={{ __html: SVG_PIN(20, 26) }} />
+        {tr("Nearest shelter", "নিকটতম আশ্রয়কেন্দ্র")}
       </li>
       <li className="col-span-2 flex items-center gap-2 text-rk-muted">
         <span aria-hidden="true" className="h-0 w-7 shrink-0 border-t-[3px] border-dashed border-[#56645D]" />
@@ -2521,16 +2572,15 @@ const gpsIssueBox = () =>
     </p>
   ) : null;
 
-// Shelters for the checked point: the nearest by route on top, then the others by route length.
-/** The map's shelter pin in the panel: status colour, shelter icon, rank badge. */
+const simBadge = (
+  <span className="inline-flex items-center rounded-full bg-[#FBF0D9] px-2 py-0.5 text-[10.5px] font-bold text-[#795307]">{tr("Simulated demo", "সিমুলেটেড ডেমো")}</span>
+);
+/** The map's shelter pin in the panel (same red teardrop as on the map). */
 const shelterPin = (sh: Shelter, size: number, best: boolean) => (
-  <span aria-hidden="true" className="relative shrink-0 inline-block" style={{ width: size, height: size }}>
-    <span className="absolute inset-0 border-2 border-white shadow" style={{ background: SHELTER_STATUS[sh.status].color, borderRadius: "50% 50% 50% 0", transform: "rotate(-45deg)" }} />
-    <span className="absolute inset-0 inline-flex items-center justify-center" dangerouslySetInnerHTML={{ __html: SVG_SHELTER(Math.round(size * 0.5)) }} />
-    <span className="absolute -top-1.5 -right-2 min-w-[18px] h-[18px] px-1 rounded-full border-2 border-white inline-flex items-center justify-center text-[10px] font-extrabold text-white" style={{ background: best ? ROUTE_DARK : "#173D32" }}>{n(sh.rank)}</span>
-  </span>
+  <span aria-hidden="true" className="shrink-0 inline-flex" style={{ filter: "drop-shadow(0 2px 3px rgba(23,61,50,.4))", opacity: sh.status === "full" ? 0.55 : 1 }} dangerouslySetInnerHTML={{ __html: SVG_PIN(Math.round(size * (best ? 0.9 : 0.75)), Math.round(size * (best ? 1.2 : 1))) }} />
 );
 
+// Shelters for the checked point: the nearest-by-route card, then every shelter by distance.
 const ShelterSection = (districtCode: string | undefined) => {
   const set = activeShelters;
   if (!set) return null;
@@ -2559,10 +2609,18 @@ const ShelterSection = (districtCode: string | undefined) => {
   }
   const air = set.shelters.find((x) => x.id === set.airId);
   const lev = districtCode ? levels.get(districtCode) : undefined;
-  const others = set.shelters.filter((x) => x.id !== best.id);
+  const byDistance = [...set.shelters].sort((a, b) => a.routeKm - b.routeKm);
+  const spotName = set.spot ? (bn ? set.spot.bn : set.spot.en) : "";
+  const area = (sh: Shelter) => {
+    const dirs = bn ? ["উত্তর", "উত্তর-পূর্ব", "পূর্ব", "দক্ষিণ-পূর্ব", "দক্ষিণ", "দক্ষিণ-পশ্চিম", "পশ্চিম", "উত্তর-পশ্চিম"] : ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+    const deg = (Math.atan2(sh.lng - set.point.lng, sh.lat - set.point.lat) * 180) / Math.PI;
+    const dir = dirs[Math.round(((deg + 360) % 360) / 45) % 8];
+    return spotName ? `${spotName} · ${dir}` : dir;
+  };
   const chosenId = selShelter ?? best.id;
   return (
     <div className="mt-3 space-y-2">
+      {simBadge}
       <button
         type="button"
         onClick={() => setSelShelter(best.id)}
@@ -2594,33 +2652,38 @@ const ShelterSection = (districtCode: string | undefined) => {
           </span>
         )}
       </button>
-      {others.length > 0 && (
-        <ol className="divide-y divide-rk-line rounded-xl border border-rk-line bg-rk-surface overflow-hidden" aria-label={tr("Other shelters, by route length", "অন্যান্য আশ্রয়কেন্দ্র, পথের দূরত্ব অনুযায়ী")}>
-          {others.map((sh) => {
-            return (
-              <li key={sh.id}>
-                <button
-                  type="button"
-                  onClick={() => setSelShelter(sh.id)}
-                  aria-pressed={chosenId === sh.id}
-                  className={`w-full min-h-11 px-2.5 py-2 flex items-center gap-2.5 text-left hover:bg-rk-secondary ${chosenId === sh.id ? "bg-[#EEF4FF]" : ""}`}
-                >
-                  {shelterPin(sh, 26, false)}
-                  <span className="flex-1 min-w-0">
-                    <span className="block truncate text-[13px] font-semibold text-rk-forest">{bn ? sh.bn : sh.en}</span>
-                    <span className="block truncate text-[11px] text-rk-muted">{bn ? SHELTER_TYPE[sh.type].bn : SHELTER_TYPE[sh.type].en}</span>
-                  </span>
-                  <span className="shrink-0 text-right">
-                    <span className="block font-mono text-[12px] font-bold text-rk-ink">{kmTxt(sh.routeKm)}</span>
-                    <span className="block text-[11px] text-rk-muted">~{n(walkMinutes(sh.routeKm))} {tr("min", "মিনিট")}</span>
-                  </span>
-                  <span className="shrink-0 w-[74px] text-right">{statusPill(sh.status)}</span>
-                </button>
-              </li>
-            );
-          })}
+      <div className="rounded-xl border border-rk-line bg-rk-surface overflow-hidden">
+        <div className="grid grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_auto_auto] gap-2 bg-rk-secondary px-2.5 py-1.5 text-[11px] font-bold text-rk-forest">
+          <span>{tr("Shelter", "আশ্রয়কেন্দ্র")}</span>
+          <span>{tr("Area", "এলাকা")}</span>
+          <span className="text-right">{tr("Distance", "দূরত্ব")}</span>
+          <span className="text-right">{tr("Walk", "হাঁটা")}</span>
+        </div>
+        <ol aria-label={tr("Shelters, nearest first", "আশ্রয়কেন্দ্র, কাছের থেকে দূরে")} className="divide-y divide-rk-line">
+          {byDistance.map((sh) => (
+            <li key={sh.id}>
+              <button
+                type="button"
+                onClick={() => openShelterRef.current?.(sh.id)}
+                onMouseEnter={() => setHoverShelter(sh.id)}
+                onMouseLeave={() => setHoverShelter(null)}
+                onFocus={() => setHoverShelter(sh.id)}
+                onBlur={() => setHoverShelter(null)}
+                aria-current={chosenId === sh.id ? "true" : undefined}
+                className={`w-full min-h-11 grid grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_auto_auto] items-center gap-2 px-2.5 py-2 text-left text-[12.5px] ${sh.id === best.id ? "bg-[#FDE8EA]" : ""} ${hoverShelter === sh.id ? "ring-2 ring-inset ring-[#B3392D]" : ""} hover:bg-rk-secondary`}
+              >
+                <span className="min-w-0">
+                  <span className={`block truncate font-semibold text-rk-forest`}>{bn ? sh.bn : sh.en}</span>
+                  <span className="block mt-0.5">{statusPill(sh.status)}</span>
+                </span>
+                <span className="truncate text-rk-muted">{area(sh)}</span>
+                <span className="text-right font-mono font-bold text-rk-ink">{kmTxt(sh.routeKm)}</span>
+                <span className="text-right text-rk-muted">~{n(walkMinutes(sh.routeKm))} {tr("min", "মিনিট")}</span>
+              </button>
+            </li>
+          ))}
         </ol>
-      )}
+      </div>
       {note}
       <details className="lg:hidden rounded-xl border border-rk-line bg-rk-surface px-3 py-2">
         <summary className="cursor-pointer text-[12px] font-semibold text-rk-forest">{tr("What the map symbols mean", "মানচিত্রের চিহ্নের অর্থ")}</summary>
@@ -3060,6 +3123,20 @@ const RegionPanel = () => {
         </p>
       )}
       {DistrictFacts({ pcode: district.pcode })}
+      {current.level === 2 && ups.length > 0 && (
+        <div>
+          <h3 className="text-[13px] font-bold text-rk-forest">{tr(`Upazilas in ${placeName(district, false)}`, `${placeName(district, true)} জেলার উপজেলা`)}</h3>
+          <ul className="mt-1.5 flex flex-wrap gap-1.5">
+            {ups.map((u) => (
+              <li key={u.pcode}>
+                <button type="button" onClick={() => selectPlace(u)} className="min-h-9 rounded-lg border border-rk-line bg-rk-surface px-2.5 text-[13px] font-semibold text-rk-forest hover:border-rk-brand hover:bg-rk-brand-soft">
+                  {placeName(u, bn)}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </section>
   );
 };
@@ -3189,6 +3266,7 @@ const PanelBody = () => {
             <ChevronDown className="w-4 h-4 -rotate-90" aria-hidden="true" />
           </button>
         </div>
+        <p className="mt-1.5 text-center">{simBadge}</p>
         <p className="mt-1.5 text-center text-xs text-rk-muted" aria-live="polite">
           {dayData.offset > 0
             ? `${tr("5-day outlook, issued", "৫ দিনের পূর্বাভাস, প্রকাশ")} ${formatIssued(issuedAt) ?? "—"} ${tr("(Bangladesh time)", "(বাংলাদেশ সময়)")}`
@@ -3261,6 +3339,15 @@ const PanelBody = () => {
                   </label>
                 );
               })}
+              {g === "flood" && (
+                <label className="flex cursor-pointer items-center justify-between gap-2.5 rounded-xl border border-transparent px-3 py-2 hover:bg-rk-secondary">
+                    <span className="flex items-center gap-2.5">
+                      <input type="checkbox" checked={ffwcMode} onChange={(e) => setFfwcMode(e.target.checked)} className="h-4 w-4 accent-[#247A5B]" />
+                      <span className="text-[14px] font-semibold text-rk-forest">{tr("Flood history", "বন্যার ইতিহাস")}</span>
+                    </span>
+                    {ffwcMode && <FfwcYearSelect year={ffwcYear} onChange={setFfwcYear} bn={bn} />}
+                </label>
+              )}
               {g === "water" && (
                 <>
                   <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-transparent px-3 py-2 hover:bg-rk-secondary">
@@ -3270,13 +3357,6 @@ const PanelBody = () => {
                   <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-transparent px-3 py-2 hover:bg-rk-secondary">
                     <input type="checkbox" checked={showRivers} onChange={(e) => setShowRivers(e.target.checked)} className="h-4 w-4 accent-[#247A5B]" />
                     <span className="flex items-center gap-2 text-[14px] font-semibold text-rk-forest"><span aria-hidden="true" className="inline-block h-0.5 w-5 rounded bg-[#4F8FA3]" /> {tr("Rivers", "নদী")}</span>
-                  </label>
-                  <label className="flex cursor-pointer items-center justify-between gap-2.5 rounded-xl border border-transparent px-3 py-2 hover:bg-rk-secondary">
-                    <span className="flex items-center gap-2.5">
-                      <input type="checkbox" checked={ffwcMode} onChange={(e) => setFfwcMode(e.target.checked)} className="h-4 w-4 accent-[#247A5B]" />
-                      <span className="text-[14px] font-semibold text-rk-forest">{tr("Flood history", "বন্যার ইতিহাস")}</span>
-                    </span>
-                    {ffwcMode && <FfwcYearSelect year={ffwcYear} onChange={setFfwcYear} bn={bn} />}
                   </label>
                 </>
               )}
@@ -3341,7 +3421,13 @@ return (
         </div>
       )}
       {ffwcMode && (
-        <div className="absolute bottom-3 left-3 z-20">
+        <div className="absolute bottom-3 left-3 z-20 space-y-2">
+          {ffwcError && (
+            <p role="alert" className="max-w-[260px] rounded-xl border border-rk-line bg-white px-3 py-2 text-[12px] text-rk-ink shadow">
+              {tr("The flood history data did not load.", "বন্যার ইতিহাসের তথ্য লোড হয়নি।")}{" "}
+              <button type="button" onClick={() => { setFfwcMode(false); setTimeout(() => setFfwcMode(true), 0); }} className="font-semibold text-rk-brand-strong underline">{tr("Try again", "আবার চেষ্টা করুন")}</button>
+            </p>
+          )}
           <FfwcLegend bn={bn} />
         </div>
       )}

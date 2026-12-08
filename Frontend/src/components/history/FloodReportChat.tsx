@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { answerQuestion, loadNarratives, type ChatAnswer } from "@/lib/ffwc/chat";
 import { FFWC_CREDIT } from "@/lib/ffwc/data";
+import { RealDataBadge } from "./AreaPanel";
 
 type Msg = { role: "user" | "bot"; answer?: ChatAnswer; text?: string };
 
@@ -9,10 +10,13 @@ export function FloodReportChat({ bn, onClose, initialQuestion }: { bn: boolean;
   const [msgs, setMsgs] = useState<Msg[]>([{ role: "bot", text: bn ? "প্রতিবেদন থেকে জিজ্ঞাসা করুন (ইংরেজিতে), যেমন “Kurigram 2021 peak”।" : "Ask about the annual reports (in English), e.g. “Kurigram 2021 peak”." }]);
   const [input, setInput] = useState(initialQuestion ?? "");
   const [ready, setReady] = useState(false);
+  const [failed, setFailed] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    loadNarratives().then(() => setReady(true));
+    loadNarratives()
+      .then(() => setReady(true))
+      .catch(() => setFailed(true));
   }, []);
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ block: "nearest" });
@@ -27,7 +31,10 @@ export function FloodReportChat({ bn, onClose, initialQuestion }: { bn: boolean;
   return (
     <div className="absolute inset-x-3 bottom-3 z-30 flex max-h-[70vh] flex-col rounded-2xl border border-rk-line bg-white shadow-lg sm:inset-x-auto sm:right-3 sm:w-[340px]">
       <div className="flex items-center justify-between border-b border-rk-line px-3.5 py-2.5">
-        <span className="text-[14px] font-bold text-rk-forest">{bn ? "বন্যা প্রতিবেদন প্রশ্নোত্তর" : "Flood report Q&A"}</span>
+        <span className="flex items-center gap-2">
+          <span className="text-[14px] font-bold text-rk-forest">{bn ? "বন্যা প্রতিবেদন প্রশ্নোত্তর" : "Flood report Q&A"}</span>
+          <RealDataBadge bn={bn} />
+        </span>
         <button type="button" onClick={onClose} aria-label={bn ? "বন্ধ করুন" : "Close"} className="rounded-full p-1 text-rk-muted hover:bg-rk-secondary">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
         </button>
@@ -56,6 +63,11 @@ export function FloodReportChat({ bn, onClose, initialQuestion }: { bn: boolean;
             )}
           </div>
         ))}
+        {failed && (
+          <p role="alert" className="mb-2 text-[13px] text-rk-ink">
+            {bn ? "প্রতিবেদনগুলো লোড হয়নি। সংযোগ দেখে প্যানেলটি আবার খুলুন।" : "The reports did not load. Check your connection, then close and reopen this panel."}
+          </p>
+        )}
         <div ref={bottomRef} />
       </div>
       <form
@@ -68,7 +80,8 @@ export function FloodReportChat({ bn, onClose, initialQuestion }: { bn: boolean;
         <input
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          placeholder={ready ? (bn ? "যেমন: Dalia 2021 peak" : "e.g. Dalia 2021 peak") : bn ? "লোড হচ্ছে…" : "Loading…"}
+          placeholder={ready ? (bn ? "যেমন: Dalia 2021 peak" : "e.g. Dalia 2021 peak") : failed ? (bn ? "লোড হয়নি" : "Not loaded") : bn ? "লোড হচ্ছে…" : "Loading…"}
+          aria-label={bn ? "প্রশ্ন" : "Question"}
           disabled={!ready}
           className="flex-1 rounded-lg border border-rk-line px-2.5 py-1.5 text-[13px]"
         />

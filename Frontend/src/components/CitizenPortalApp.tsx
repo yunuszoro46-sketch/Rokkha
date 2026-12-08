@@ -61,7 +61,8 @@ import { PortalAccessPage } from "@/components/PortalAccessPage";
 import { ALL_DISTRICTS } from "@/lib/districts";
 import districtFloodHistory from "@/data/district_flood_history.json";
 import benchmarkData from "@/data/benchmark_predictions.json";
-import mapAsset from "@/assets/map.png";
+import mapAsset from "@/assets/map.webp";
+import Image from "next/image";
 import logoAsset from "@/assets/logo.png";
 import { mapOutline } from "@/assets/bangladesh-map-outline";
 import { internalDivisionBorders } from "@/assets/bangladesh_division_borders";
@@ -353,8 +354,8 @@ function MapArtwork({
       </div>
 
       {/* Base Bangladesh District & River Network Map (Natural, organic river flow without artificial vector overlays) */}
-      <img
-        src={mapAsset.src}
+      <Image
+        src={mapAsset}
         alt="Flood risk map of Bangladesh"
         className="w-full h-full object-contain relative z-10 select-none pointer-events-none"
       />
@@ -563,6 +564,7 @@ export function CitizenPortalApp({
   const forecastLoadedFor = scenario.dayData ? scenario.day : null;
   // Places registered in the backend near the selected district (never invented).
   const [reportAssets, setReportAssets] = useState<AssetNearResult[]>([]);
+  const [reportAssetsLoaded, setReportAssetsLoaded] = useState(false);
   // The logged-in account (null = guest). Set only from the backend's answers.
   const [accountUser, setAccountUser] = useState<AccountUser | null>(null);
   const [selectedPcode, setSelectedPcode] = useState("BD6090"); // Sunamganj default
@@ -777,10 +779,16 @@ export function CitizenPortalApp({
     let mounted = true;
     const center = DISTRICT_CENTERS[selectedPcode];
     setReportAssets([]);
+    setReportAssetsLoaded(false);
     if (!center) return;
-    getNearestAssets(center[1], center[0], 50000).then((data) => {
-      if (mounted) setReportAssets(data.slice(0, 5));
-    });
+    getNearestAssets(center[1], center[0], 50000)
+      .then((data) => {
+        if (mounted) setReportAssets(data.slice(0, 5));
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (mounted) setReportAssetsLoaded(true);
+      });
     return () => {
       mounted = false;
     };
@@ -1381,6 +1389,13 @@ export function CitizenPortalApp({
                     assets={reportAssets}
                     isBn={lang === "bn"}
                   />
+                  {reportAssetsLoaded && reportAssets.length === 0 && (
+                    <p className="mt-2 text-[12px] text-rk-muted">
+                      {lang === "bn"
+                        ? "৫০ কিমির মধ্যে কোনো নিবন্ধিত আশ্রয়কেন্দ্র বা স্থাপনা নেই। জরুরি প্রয়োজনে ৯৯৯-এ ফোন করুন।"
+                        : "No registered shelters or assets within 50 km. In an emergency call 999."}
+                    </p>
+                  )}
                   {reportAssets.length > 0 && (
                     <div className="mt-2">
                       <p className="text-[11px] font-semibold text-rk-muted">

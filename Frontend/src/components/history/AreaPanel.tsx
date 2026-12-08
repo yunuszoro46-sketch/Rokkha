@@ -11,6 +11,17 @@ function excerptsFor(narratives: Narrative[], districtName: string, stationNames
     .slice(0, 3);
 }
 
+const toBn = (v: number | string) => String(v).replace(/\d/g, (d) => "০১২৩৪৫৬৭৮৯"[+d]);
+
+/** Marks a panel whose content comes from the real FFWC annual reports. */
+export function RealDataBadge({ bn }: { bn: boolean }) {
+  return (
+    <span className="mt-0.5 inline-flex items-center rounded-full bg-[#E3F1EA] px-2 py-0.5 text-[10.5px] font-bold text-[#1F684D]">
+      {bn ? "আসল তথ্য: FFWC প্রতিবেদন" : "Real data: FFWC reports"}
+    </span>
+  );
+}
+
 export function AreaPanel({
   districtName,
   point,
@@ -27,8 +38,11 @@ export function AreaPanel({
   onOpenChat: () => void;
 }) {
   const [narratives, setNarratives] = useState<Narrative[] | null>(null);
+  const [failed, setFailed] = useState(false);
   useEffect(() => {
-    loadNarratives().then(setNarratives);
+    loadNarratives()
+      .then(setNarratives)
+      .catch(() => setFailed(true));
   }, []);
 
   const nearby = nearbyStations(point, 40);
@@ -46,7 +60,10 @@ export function AreaPanel({
   return (
     <div className="absolute bottom-3 right-3 z-20 w-[320px] max-w-[88vw] max-h-[70vh] overflow-y-auto rounded-2xl border border-rk-line bg-white p-3.5 shadow-lg">
       <div className="flex items-start justify-between gap-2">
-        <div className="text-[15px] font-bold text-rk-forest">{districtName}</div>
+        <div>
+          <div className="text-[15px] font-bold text-rk-forest">{districtName}</div>
+          <RealDataBadge bn={bn} />
+        </div>
         <button type="button" onClick={onClose} aria-label={bn ? "বন্ধ করুন" : "Close"} className="rounded-full p-1 text-rk-muted hover:bg-rk-secondary">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
         </button>
@@ -54,7 +71,7 @@ export function AreaPanel({
 
       {dlStations.length > 0 ? (
         <div className="mt-1.5 text-[13px] font-semibold text-rk-forest">
-          {crossed.length} of {dlStations.length} {bn ? `টি গেজ ${year} সালে বিপদসীমা অতিক্রম করেছে` : `gauges crossed danger level in ${year}`}
+          {bn ? toBn(crossed.length) : crossed.length} {bn ? "/" : "of"} {bn ? toBn(dlStations.length) : dlStations.length} {bn ? `টি গেজ ${year} সালে বিপদসীমা অতিক্রম করেছে` : `gauges crossed danger level in ${year}`}
         </div>
       ) : (
         <div className="mt-1.5 text-[13px] text-rk-muted">{bn ? "কাছাকাছি কোনো বিপদসীমা-যুক্ত গেজ নেই।" : "No nearby gauge has a danger level on record."}</div>
@@ -77,8 +94,12 @@ export function AreaPanel({
 
       <div className="mt-3 border-t border-rk-line pt-2.5">
         <div className="mb-1 text-[12px] font-semibold text-rk-forest">{bn ? "প্রতিবেদনের অংশ" : "From the reports"}</div>
-        {excerpts.length === 0 ? (
-          <div className="text-[12px] text-rk-muted">{bn ? `${year} সালের প্রতিবেদনে এই জায়গার কোনো বিবরণ নেই।` : `The ${year} report has no passage about this place.`}</div>
+        {failed ? (
+          <div className="text-[12px] text-rk-muted">{bn ? "প্রতিবেদনগুলো লোড হয়নি। পরে আবার চেষ্টা করুন।" : "The reports did not load. Try again later."}</div>
+        ) : !narratives ? (
+          <div className="text-[12px] text-rk-muted">{bn ? "লোড হচ্ছে…" : "Loading…"}</div>
+        ) : excerpts.length === 0 ? (
+          <div className="text-[12px] text-rk-muted">{bn ? `${year} সালের প্রতিবেদনে এই জায়গার কোনো বিবরণ নেই। অন্য বছর বেছে নিন বা নিচে প্রশ্ন করুন।` : `The ${year} report has no passage about this place. Pick another year or ask below.`}</div>
         ) : (
           excerpts.map((n) => {
             const url = pdfUrlFor(n.year, n.pdf_page);

@@ -16,6 +16,10 @@ export function loadNarratives(): Promise<Narrative[]> {
     .then((j) => {
       _narratives = j.passages;
       return _narratives!;
+    })
+    .catch((e) => {
+      _loading = null;
+      throw e;
     });
   return _loading;
 }

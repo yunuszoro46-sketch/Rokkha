@@ -31,6 +31,9 @@ export function loadFfwcData(): Promise<void> {
     _records = r.rows;
     _stations = s.stations;
     _meta = p._meta;
+  }).catch((e) => {
+    _loadPromise = null;
+    throw e;
   });
   return _loadPromise;
 }

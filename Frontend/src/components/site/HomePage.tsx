@@ -2,6 +2,7 @@
 
 import { useScenario } from "@/state/scenario";
 import React from "react";
+import Image from "next/image";
 import { BigAction } from "../rk/BigAction";
 import { EmptyState, ErrorState, Skeleton } from "../rk/States";
 import {
@@ -83,6 +84,7 @@ export const HomePage: React.FC<HomePageProps> = ({
     <div className="w-full bg-rk-page">
       {/* ── 1. HERO SECTION ── */}
       <section className="rk-home-hero relative overflow-hidden">
+        <Image src="/hero.webp" alt="" fill priority sizes="100vw" className="z-[-1] object-cover" style={{ objectPosition: "center 54%" }} />
         <div className={`${wrap} relative z-10 w-full`}>
           <div className="max-w-[620px]">
             <div className="inline-flex items-center gap-2 rounded-full border border-rk-brand/20 bg-rk-brand-soft/70 px-3.5 py-1 text-xs sm:text-[13px] font-bold uppercase tracking-wider text-rk-brand-strong font-mono">
