@@ -4,7 +4,7 @@ One picture for every screen: /scenario, /scenario/day and the rescue panel agre
 Run from the Backend folder:  python -m pytest tests/test_scenario.py -v
 """
 
-from datetime import date
+from datetime import date, timedelta
 
 from app.modules.operations import demo_world
 from app.modules.scenario import clock, data, levels
@@ -13,7 +13,7 @@ from tests.test_api_rescue import account
 from tests.test_ops_snapshot import demo_off, state
 
 API = "/api/v1/scenario"
-DAY = "2026-07-14"
+DAY = clock.DEMO_DAY.isoformat()
 NETRAKONA = "BD4572"
 
 
@@ -29,7 +29,8 @@ def test_demo_week_is_fixed_labelled_and_complete(client):
 
     assert week["mode"] == "demo" and week["simulated"] is True
     assert week["today"] == DAY == clock.DEMO_DAY.isoformat()
-    assert [d["date"] for d in week["days"]][0] == "2026-07-12" and week["end"] == "2026-07-19"
+    assert week["days"][0]["date"] == (clock.DEMO_DAY - timedelta(days=2)).isoformat()
+    assert week["end"] == (clock.DEMO_DAY + timedelta(days=5)).isoformat()
     assert "999" in week["disclaimer"]["en"] and "1090" in week["disclaimer"]["en"]
     for day in week["days"]:
         assert sum(day["counts"].values()) == 64
@@ -81,8 +82,8 @@ def test_observed_satellite_does_not_move_with_the_forecast_day():
 
     w = world(clock.DEMO_DAY)
     today = {s["pcode"]: s["observation"] for s in w.satellite(clock.DEMO_DAY)}
-    for later in ("2026-07-15", "2026-07-18"):
-        assert {s["pcode"]: s["observation"] for s in w.satellite(date.fromisoformat(later))} == today
+    for later in (clock.DEMO_DAY + timedelta(days=1), clock.DEMO_DAY + timedelta(days=4)):
+        assert {s["pcode"]: s["observation"] for s in w.satellite(later)} == today
 
 
 def test_live_mode_never_shows_simulated_numbers(client):

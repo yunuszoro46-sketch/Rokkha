@@ -74,7 +74,13 @@ interface Saved {
 }
 
 let savedCopy: Promise<Saved> | null = null;
-const saved = () => (savedCopy ??= import("../data/scenario_snapshot.json").then((m) => m.default as unknown as Saved));
+// The copy was written for one day; move every date in it so that day is today in Bangladesh.
+function toToday(copy: Saved): Saved {
+  const today = new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 10);
+  const delta = Date.parse(today) - Date.parse(copy.week.today);
+  return JSON.parse(JSON.stringify(copy).replace(/\d{4}-\d{2}-\d{2}/g, (d) => new Date(Date.parse(d) + delta).toISOString().slice(0, 10)));
+}
+const saved = () => (savedCopy ??= import("../data/scenario_snapshot.json").then((m) => toToday(m.default as unknown as Saved)));
 
 async function getJson<T>(path: string): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`);

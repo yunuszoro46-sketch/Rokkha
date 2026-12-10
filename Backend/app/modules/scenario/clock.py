@@ -1,8 +1,9 @@
 """
 The one demo/live switch and the day every screen starts on.
 
-Demo: a fixed, clearly labelled simulated monsoon day (DEMO_DAY), so judges and NGOs always see a
-week of rising water. Live: today in Bangladesh, from the real model's stored predictions.
+Demo: the simulated monsoon week, anchored on today's date in Bangladesh, so judges and NGOs always
+see a week of rising water around the real date. Live: today in Bangladesh, from the real model's
+stored predictions.
 The switch is the same one moderators already use for the demo world in the rescue panel.
 """
 
@@ -11,7 +12,6 @@ from datetime import date, datetime, timedelta, timezone
 from app.core.config import settings
 from app.modules.operations import repository as ops_repository
 
-DEMO_DAY = date(2026, 7, 14)
 DHAKA = timezone(timedelta(hours=6))
 DEMO, LIVE = "demo", "live"
 
@@ -33,4 +33,8 @@ def dhaka_today(now: datetime | None = None) -> date:
 
 def today_for(current_mode: str, now: datetime | None = None) -> date:
 
-    return DEMO_DAY if current_mode == DEMO else dhaka_today(now)
+    return dhaka_today(now)
+
+
+# The rescue demo world (people, teams, areas) is generated once, for the day the server started.
+DEMO_DAY = dhaka_today()
