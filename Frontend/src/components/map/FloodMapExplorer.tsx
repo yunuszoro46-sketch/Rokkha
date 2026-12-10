@@ -719,6 +719,7 @@ const FloodMapView: React.FC<Props & { week: ScenarioWeek }> = ({ lang, week, on
   const [ffwcError, setFfwcError] = useState(false);
   const [ffwcDistrict, setFfwcDistrict] = useState<{ name: string; point: LngLat } | null>(null);
   const [ffwcChatOpen, setFfwcChatOpen] = useState(false);
+  const [showAllDistricts, setShowAllDistricts] = useState(false);
   const [stationSeries, setStationSeries] = useState<RiverSeries[] | null>(null);
   useEffect(() => {
     getScenarioRivers().then(setStationSeries).catch(() => setStationSeries([]));
@@ -2081,7 +2082,44 @@ const FloodMapView: React.FC<Props & { week: ScenarioWeek }> = ({ lang, week, on
     return <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold ${st.tone}`}>{bn ? st.bn : st.en}</span>;
   };
 
-  const Legend = ({ compact = false }: { compact?: boolean }) => layerId === "forecast" ? <ChanceLegend bn={bn} /> : (
+  const Legend = ({ compact = false }: { compact?: boolean }) => layerId === "forecast" ? (
+    <div>
+      <p className="text-[13px] font-bold text-rk-forest flex items-center gap-1.5">
+        <Info className="w-3.5 h-3.5 text-rk-forest shrink-0" aria-hidden="true" />
+        {tr("Risk levels guide", "ঝুঁকির মাত্রা নির্দেশিকা")}
+      </p>
+      <ul className="mt-2 space-y-1 text-[12px]">
+        <li className="flex items-center justify-between rounded-lg px-2 py-1">
+          <span className="inline-flex items-center gap-2 font-medium text-rk-forest">
+            <span className="h-2.5 w-2.5 rounded-full shrink-0" style={{ background: LEVELS[0].color }} aria-hidden="true" />
+            {levelName(0)}
+          </span>
+          <span className="font-mono text-[11px] text-rk-muted">&lt; 18%</span>
+        </li>
+        <li className="flex items-center justify-between rounded-lg bg-[#FEF7E6] px-2 py-1">
+          <span className="inline-flex items-center gap-2 font-semibold text-[#9A6300]">
+            <span className="h-2.5 w-2.5 rounded-full shrink-0" style={{ background: LEVELS[1].color }} aria-hidden="true" />
+            {levelName(1)}
+          </span>
+          <span className="font-mono text-[11px] text-[#9A6300]">18% - 38%</span>
+        </li>
+        <li className="flex items-center justify-between rounded-lg bg-[#FEF2F2] px-2 py-1">
+          <span className="inline-flex items-center gap-2 font-semibold text-[#B91C1C]">
+            <span className="h-2.5 w-2.5 rounded-full shrink-0" style={{ background: LEVELS[2].color }} aria-hidden="true" />
+            {levelName(2)}
+          </span>
+          <span className="font-mono text-[11px] text-[#B91C1C]">&gt; 38%</span>
+        </li>
+        <li className="flex items-center justify-between rounded-lg px-2 py-1">
+          <span className="inline-flex items-center gap-2 font-medium text-rk-muted">
+            <span className="h-2.5 w-2.5 rounded-full shrink-0" style={{ background: NOT_COVERED_COLOR }} aria-hidden="true" />
+            {tr("No data", "তথ্য নেই")}
+          </span>
+          <span className="font-mono text-[11px] text-rk-muted">—</span>
+        </li>
+      </ul>
+    </div>
+  ) : (
     <div>
       <p className="text-[13px] font-bold text-rk-forest">{bn ? layer.label.bn : layer.label.en}</p>
       <ul className={`mt-2 ${compact ? "grid grid-cols-2 gap-x-3 gap-y-1" : "space-y-1"}`}>
@@ -2168,23 +2206,25 @@ const FloodMapView: React.FC<Props & { week: ScenarioWeek }> = ({ lang, week, on
 
     // No point checked — prompt the user
     return (
-      <div className="rounded-xl bg-white/95 p-3">
+      <div className="rounded-2xl border border-rk-line bg-white/95 p-3.5 shadow-[var(--rk-shadow-float)] backdrop-blur">
         <div className="flex items-start gap-2.5">
-          <MapPin className="w-5 h-5 shrink-0 text-rk-brand mt-0.5" aria-hidden="true" />
+          <div className="h-8 w-8 shrink-0 rounded-xl bg-[#EAF7EF] text-[#165B43] inline-flex items-center justify-center">
+            <ShieldCheck className="w-4 h-4" aria-hidden="true" />
+          </div>
           <div className="flex-1 min-w-0">
-            <p className="text-[14px] font-bold text-rk-forest">{tr("Is your area safe?", "আপনার এলাকা কি নিরাপদ?")}</p>
-            <p className="text-[12px] text-rk-muted mt-0.5 leading-snug">{tr("Tap any spot on the map to check flood risk.", "মানচিত্রে যেকোনো জায়গায় চাপুন বা আপনার অবস্থান যাচাই করুন।")}</p>
-            <button
-              type="button"
-              onClick={locateMe}
-              disabled={locating}
-              className="mt-2.5 w-full h-8 px-2.5 rounded-lg bg-rk-brand text-white text-[12px] font-semibold inline-flex items-center justify-center gap-1.5 hover:bg-rk-brand-strong transition-colors"
-            >
-              {locating ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" /> : <Crosshair className="w-3.5 h-3.5" aria-hidden="true" />}
-              {tr("Check my location", "আমার অবস্থান যাচাই করুন")}
-            </button>
+            <p className="text-[13.5px] font-bold text-rk-forest leading-tight">{tr("Is your area safe?", "আপনার এলাকা কি নিরাপদ?")}</p>
+            <p className="text-[11.5px] text-rk-muted mt-0.5 leading-snug">{tr("Tap any spot on the map to check flood risk in that area.", "মানচিত্রে যেকোনো জায়গায় চাপুন বা আপনার অবস্থান যাচাই করুন।")}</p>
           </div>
         </div>
+        <button
+          type="button"
+          onClick={locateMe}
+          disabled={locating}
+          className="mt-3 w-full h-9 px-3 rounded-xl bg-[#165B43] text-white text-[12.5px] font-semibold inline-flex items-center justify-center gap-1.5 hover:bg-[#114835] transition-colors shadow-sm"
+        >
+          {locating ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" /> : <Crosshair className="w-3.5 h-3.5" aria-hidden="true" />}
+          {tr("Check my location", "আমার অবস্থান যাচাই করুন")}
+        </button>
       </div>
     );
   };
@@ -2479,10 +2519,10 @@ const StationPanel = () => {
 
 // "Try a demo location": six curated spots with authored shelters and routes (works without GPS).
 const DemoChips = ({ onMap = false }: { onMap?: boolean }) => (
-  <div className={onMap ? "flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] whitespace-nowrap rounded-xl border border-rk-line bg-rk-surface/95 px-2 py-1.5 shadow-[var(--rk-shadow-float)] backdrop-blur" : ""}>
-    <span className={`shrink-0 text-[12px] font-semibold text-rk-muted ${onMap ? "" : "block mb-1.5"}`}>{tr("Try a location", "একটি স্থান দেখুন")}</span>
+  <div className={onMap ? "flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] whitespace-nowrap rounded-xl border border-rk-line bg-white/95 px-2.5 py-1.5 shadow-[var(--rk-shadow-float)] backdrop-blur" : ""}>
+    <span className={`shrink-0 text-[12px] font-medium text-rk-muted ${onMap ? "mr-0.5" : "block mb-1.5"}`}>{tr("Try a location:", "একটি স্থান দেখুন:")}</span>
     <span className={onMap ? "contents" : "flex flex-wrap gap-1.5"}>
-      {DEMO_SPOTS.map((spot) => {
+      {(onMap ? DEMO_SPOTS.slice(0, 4) : DEMO_SPOTS).map((spot) => {
         const active = activeShelters?.spot?.id === spot.id;
         return (
           <button
@@ -2490,7 +2530,7 @@ const DemoChips = ({ onMap = false }: { onMap?: boolean }) => (
             type="button"
             onClick={() => tryDemoSpot(spot)}
             aria-pressed={active}
-            className={`shrink-0 h-8 px-3 rounded-full border text-[13px] font-semibold transition-colors ${active ? "border-[#1565D8] bg-[#1565D8] text-white" : "border-rk-line bg-rk-surface text-rk-forest hover:border-[#1565D8] hover:bg-[#EEF4FF]"}`}
+            className={`shrink-0 h-7 px-3 rounded-full border text-[12.5px] font-semibold transition-colors ${active ? "border-[#165B43] bg-[#165B43] text-white" : "border-rk-line bg-white text-rk-forest hover:border-[#165B43] hover:bg-[#EAF7EF]"}`}
           >
             {bn ? spot.bn : spot.en}
           </button>
@@ -3152,76 +3192,176 @@ const alertBadge = (cls: string) => {
   return lev == null ? null : levelBadge(lev, "ml-auto");
 };
 
-// Summary of the chosen day: counts per level, what changed since the day before, the five highest-risk districts.
+// Summary of the chosen day: counts per level, what changed since the day before, District Status Overview, Highest Risk & Donut chart.
 const DaySummary = () => {
   const changes = Array.from(levels.entries())
     .map(([pc, l]) => ({ pc, l, was: prevDayData.levels.get(pc) ?? 0 }))
     .filter((x) => x.l !== x.was);
   const up = changes.filter((x) => x.l > x.was).sort((a, b) => b.l - a.l || (dayData.prob.get(b.pc) ?? 0) - (dayData.prob.get(a.pc) ?? 0));
   const down = changes.filter((x) => x.l < x.was).sort((a, b) => a.l - b.l);
-  const top = Array.from(dayData.prob.entries()).sort((a, b) => b[1] - a[1]).slice(0, 5);
+  const noChangeCount = Math.max(0, scenario.covered - up.length - down.length);
+
+  const sortedByProb = Array.from(dayData.prob.entries()).sort((a, b) => b[1] - a[1]);
+  const top = sortedByProb.slice(0, 5);
+  const overviewList = showAllDistricts ? sortedByProb : sortedByProb.slice(0, 8);
+
   const open = (pc: string) => {
     const p = byPcode.get(pc);
     if (p) selectPlace(p);
   };
-  const chip = (x: { pc: string; l: Level; was: Level }) => (
-    <li key={x.pc}>
-      <button type="button" onClick={() => open(x.pc)} className="inline-flex items-center gap-1 rounded-full border border-rk-line bg-rk-surface px-2 py-0.5 text-[12px] font-semibold text-rk-forest hover:border-rk-brand" title={`${levelName(x.was)} → ${levelName(x.l)}`}>
-        <span aria-hidden="true" className="h-2.5 w-2.5 rounded-sm" style={{ background: LEVELS[x.l].color }} />
-        {districtName(x.pc)}
-        <span className="font-normal text-rk-muted">{levelName(x.l)}</span>
-      </button>
-    </li>
-  );
+
+  const totalDist = DISTRICTS.length || 64;
+  const notCovered = Math.max(0, totalDist - scenario.covered);
+  const donutSegments = [
+    { count: dayData.counts[2], color: LEVELS[2].color, label: levelName(2) },
+    { count: dayData.counts[1], color: LEVELS[1].color, label: levelName(1) },
+    { count: dayData.counts[0], color: LEVELS[0].color, label: levelName(0) },
+    { count: notCovered, color: NOT_COVERED_COLOR, label: tr("Not covered", "আওতার বাইরে") },
+  ];
+  const radius = 28;
+  const circumference = 2 * Math.PI * radius;
+  let cumulativePct = 0;
+
   return (
-    <section aria-labelledby="rk-day-summary" className="rounded-xl border border-rk-line bg-rk-surface p-3">
-      <div className="flex flex-wrap items-center justify-between gap-1">
-        <h2 id="rk-day-summary" className="text-[14px] font-bold text-rk-forest">
-          {offsetLabel(dayData.offset)} · {shortDay(day)}
-        </h2>
-        <span className="font-mono text-[11px] uppercase tracking-wider text-rk-muted">
-          {dayData.offset > 0 ? tr("Forecast", "পূর্বাভাস") : dayData.offset === 0 ? tr("Today", "আজ") : tr("Past day", "অতীত দিন")}
-        </span>
-      </div>
-      <ul className="mt-2 grid grid-cols-3 gap-1.5">
-        {([0, 1, 2] as Level[]).map((l) => (
-          <li key={l} className="rounded-lg px-1.5 py-1.5 text-center transition-colors duration-500 motion-reduce:transition-none" style={{ background: LEVELS[l].soft, boxShadow: `inset 0 -3px 0 ${LEVELS[l].color}` }}>
-            <span className="block text-[18px] font-extrabold leading-none" style={{ color: LEVELS[l].ink }}>{n(dayData.counts[l])}</span>
-            <span className="mt-1 block text-[11px] font-semibold leading-tight" style={{ color: LEVELS[l].ink }}>{levelName(l)}</span>
-          </li>
-        ))}
-      </ul>
-      <p className="mt-1.5 text-[11px] text-rk-muted">{tr(`${scenario.covered} covered districts; ${DISTRICTS.length - scenario.covered} not covered.`, `${n(scenario.covered)}টি জেলা আওতায়; ${n(DISTRICTS.length - scenario.covered)}টি আওতার বাইরে।`)}</p>
+    <section aria-labelledby="rk-day-summary" className="space-y-3">
+      {/* Today Summary Card */}
+      <div className="rounded-2xl border border-rk-line bg-white p-3.5 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-1">
+          <h2 id="rk-day-summary" className="text-[14px] font-bold text-rk-forest">
+            {offsetLabel(dayData.offset)} · {shortDay(day)}
+          </h2>
+          <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-rk-muted">
+            {dayData.offset > 0 ? tr("Forecast", "পূর্বাভাস") : dayData.offset === 0 ? tr("Today", "আজ") : tr("Past day", "অতীত দিন")}
+          </span>
+        </div>
 
-      <div className="mt-3">
-        <h3 className="flex items-center gap-1.5 text-[12px] font-bold text-rk-forest">
-          <TrendingUp className="w-3.5 h-3.5 text-[#B5401A]" aria-hidden="true" /> {tr(`${up.length} went up`, `${n(up.length)}টি বেড়েছে`)}
-          <span className="text-rk-muted font-normal">·</span>
-          <TrendingDown className="w-3.5 h-3.5 text-[#2F5B3A]" aria-hidden="true" /> {tr(`${down.length} went down`, `${n(down.length)}টি কমেছে`)}
-          <span className="font-normal text-rk-muted">{tr("since the day before", "আগের দিনের তুলনায়")}</span>
-        </h3>
-        {up.length > 0 && <ul className="mt-1.5 flex flex-wrap gap-1">{up.slice(0, 10).map(chip)}{up.length > 10 && <li className="text-[12px] text-rk-muted self-center">+{n(up.length - 10)}</li>}</ul>}
-        {down.length > 0 && <ul className="mt-1 flex flex-wrap gap-1">{down.slice(0, 6).map(chip)}{down.length > 6 && <li className="text-[12px] text-rk-muted self-center">+{n(down.length - 6)}</li>}</ul>}
-      </div>
-
-      <div className="mt-3">
-        <h3 className="text-[12px] font-bold text-rk-forest">{tr("Highest risk", "সর্বোচ্চ ঝুঁকি")}</h3>
-        <ol className="mt-1 divide-y divide-rk-line rounded-lg border border-rk-line">
-          {top.map(([pc, prob], i) => {
-            const l = levels.get(pc) ?? 0;
+        <ul className="mt-2.5 grid grid-cols-3 gap-2">
+          {([0, 1, 2] as Level[]).map((l) => {
+            const bgMap = ["#EAF7EF", "#FEF6E0", "#FDECEC"][l];
+            const inkMap = ["#156B3D", "#9A6300", "#B91C1C"][l];
             return (
-              <li key={pc}>
-                <button type="button" onClick={() => open(pc)} className="w-full min-h-9 px-2.5 py-1.5 flex items-center gap-2 text-left hover:bg-rk-secondary">
-                  <span className="w-4 text-[12px] font-mono text-rk-muted">{n(i + 1)}</span>
-                  <span className="flex-1 text-[13px] font-semibold text-rk-forest">{districtName(pc)}</span>
-                  {levelBadge(l)}
-                  <span className="w-10 text-right font-mono text-[12px] text-rk-ink">{chanceText(prob)}</span>
-                  <ChevronRight className="w-3.5 h-3.5 text-rk-muted" aria-hidden="true" />
-                </button>
+              <li key={l} className="rounded-xl px-2 py-2.5 text-center transition-colors duration-300" style={{ background: bgMap }}>
+                <span className="block text-[20px] font-extrabold leading-none" style={{ color: inkMap }}>{n(dayData.counts[l])}</span>
+                <span className="mt-1 block text-[11px] font-semibold leading-tight" style={{ color: inkMap }}>{levelName(l)}</span>
               </li>
             );
           })}
-        </ol>
+        </ul>
+
+        <p className="mt-2 flex items-center gap-1 text-[11.5px] text-rk-muted">
+          <span>{tr(`${scenario.covered} districts · ${notCovered} not covered`, `${n(scenario.covered)}টি জেলা · ${n(notCovered)}টি আওতার বাইরে`)}</span>
+          <Info className="w-3.5 h-3.5 text-rk-muted/70 shrink-0" aria-hidden="true" />
+        </p>
+
+        <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-[11px]">
+          <span className="inline-flex items-center gap-1 rounded-md bg-[#FDECEC] px-2 py-0.5 font-semibold text-[#B91C1C]">
+            ▲ {n(up.length)} {tr("went up", "বেড়েছে")}
+          </span>
+          <span className="inline-flex items-center gap-1 rounded-md bg-[#EAF7EF] px-2 py-0.5 font-semibold text-[#156B3D]">
+            ▼ {n(down.length)} {tr("went down", "কমেছে")}
+          </span>
+          <span className="inline-flex items-center gap-1 rounded-md bg-rk-secondary px-2 py-0.5 font-medium text-rk-muted">
+            — {noChangeCount === scenario.covered ? tr("No change", "পরিবর্তন নেই") : `${n(noChangeCount)} ${tr("same", "একই")}`}
+          </span>
+          <span className="ml-auto text-[10.5px] text-rk-muted">{tr("vs yesterday", "গতকালের তুলনায়")}</span>
+        </div>
+      </div>
+
+      {/* District Status Overview */}
+      <div className="rounded-2xl border border-rk-line bg-white p-3.5 shadow-sm">
+        <h3 className="text-[13px] font-bold text-rk-forest">{tr("District Status Overview", "জেলার অবস্থা বিবরণী")}</h3>
+        <div className="mt-2.5 grid grid-cols-2 gap-x-3 gap-y-1.5">
+          {overviewList.map(([pc]) => {
+            const l = levels.get(pc) ?? 0;
+            return (
+              <button
+                key={pc}
+                type="button"
+                onClick={() => open(pc)}
+                className="flex items-center justify-between gap-1.5 rounded-lg px-1.5 py-1 text-left hover:bg-rk-secondary/60 transition-colors min-w-0"
+              >
+                <span className="flex items-center gap-1.5 min-w-0">
+                  <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: LEVELS[l].color }} />
+                  <span className="truncate text-[12px] font-semibold text-rk-forest">{districtName(pc)}</span>
+                </span>
+                {levelBadge(l)}
+              </button>
+            );
+          })}
+        </div>
+        <div className="mt-2 flex justify-end">
+          <button
+            type="button"
+            onClick={() => setShowAllDistricts((v) => !v)}
+            className="text-[11.5px] font-semibold text-[#165B43] hover:underline inline-flex items-center gap-1"
+          >
+            {showAllDistricts ? tr("Show fewer districts", "কম জেলা দেখুন") : tr("View all districts →", "সব জেলা দেখুন →")}
+          </button>
+        </div>
+      </div>
+
+      {/* Two-column: Highest Risk Districts & Across Bangladesh Donut */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+        <div className="rounded-2xl border border-rk-line bg-white p-3 shadow-sm">
+          <div className="flex items-center justify-between gap-1">
+            <h3 className="text-[10.5px] font-bold uppercase tracking-wider text-rk-muted">{tr("Highest risk districts", "সর্বোচ্চ ঝুঁকিপূর্ণ জেলা")}</h3>
+            <button type="button" onClick={() => setShowAllDistricts(true)} className="text-[10.5px] font-semibold text-[#165B43] hover:underline shrink-0">
+              {tr("View full list", "পূর্ণ তালিকা")}
+            </button>
+          </div>
+          <ol className="mt-2 space-y-1">
+            {top.map(([pc, prob], i) => {
+              const l = levels.get(pc) ?? 0;
+              return (
+                <li key={pc}>
+                  <button type="button" onClick={() => open(pc)} className="w-full py-1 px-1 rounded-lg flex items-center gap-1.5 text-left hover:bg-rk-secondary/70 transition-colors">
+                    <span className="w-3.5 text-[11px] font-mono text-rk-muted shrink-0">{n(i + 1)}</span>
+                    <span className="flex-1 truncate text-[12px] font-semibold text-rk-forest">{districtName(pc)}</span>
+                    {levelBadge(l)}
+                    <span className="text-right font-mono text-[11px] font-semibold text-rk-ink shrink-0">{chanceText(prob)}</span>
+                    <ChevronRight className="w-3 h-3 text-rk-muted shrink-0" aria-hidden="true" />
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
+        </div>
+
+        <div className="rounded-2xl border border-rk-line bg-white p-3 shadow-sm flex flex-col justify-between">
+          <h3 className="text-[10.5px] font-bold uppercase tracking-wider text-rk-muted">{tr(`Across Bangladesh (${n(totalDist)} districts)`, `সারা বাংলাদেশে (${n(totalDist)} জেলা)`)}</h3>
+          <div className="mt-2 flex items-center gap-3">
+            <svg viewBox="0 0 80 80" className="h-20 w-20 shrink-0 -rotate-90" aria-hidden="true">
+              {donutSegments.map((seg, idx) => {
+                const pct = seg.count / totalDist;
+                const dashArray = `${pct * circumference} ${circumference}`;
+                const dashOffset = -cumulativePct * circumference;
+                cumulativePct += pct;
+                return (
+                  <circle
+                    key={idx}
+                    cx="40"
+                    cy="40"
+                    r={radius}
+                    fill="transparent"
+                    stroke={seg.color}
+                    strokeWidth="12"
+                    strokeDasharray={dashArray}
+                    strokeDashoffset={dashOffset}
+                  />
+                );
+              })}
+            </svg>
+            <ul className="space-y-1 text-[11px] min-w-0 flex-1">
+              {donutSegments.map((seg, idx) => (
+                <li key={idx} className="flex items-center gap-1.5">
+                  <span className="h-2 w-2 rounded-sm shrink-0" style={{ background: seg.color }} aria-hidden="true" />
+                  <span className="font-bold text-rk-forest">{n(seg.count)}</span>
+                  <span className="truncate text-rk-muted">{seg.label}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
       </div>
     </section>
   );
@@ -3229,15 +3369,15 @@ const DaySummary = () => {
 
 const PanelBody = () => {
   const statusContent = (
-    <div className="space-y-4">
+    <div className="space-y-3">
       {selStation && StationPanel()}
       {selRiver && !selStation && RiverPanel()}
       {point && PointPanel()}
 
       {/* Forecast day picker (clamped to the demo window) */}
-      <div className="rounded-xl border border-rk-line bg-rk-surface px-3 py-2.5">
+      <div className="rounded-2xl border border-rk-line bg-white px-3 py-2.5 shadow-sm">
         <div className="flex items-center gap-2">
-          <button type="button" disabled={day <= scenario.start} onClick={() => setDay(addDays(day, -1))} className="h-9 w-9 rounded-lg border border-rk-line inline-flex items-center justify-center text-rk-forest hover:bg-rk-secondary disabled:opacity-40" aria-label={tr("Previous day", "আগের দিন")}>
+          <button type="button" disabled={day <= scenario.start} onClick={() => setDay(addDays(day, -1))} className="h-8 w-8 rounded-lg border border-rk-line bg-rk-page inline-flex items-center justify-center text-rk-forest hover:bg-rk-secondary disabled:opacity-40" aria-label={tr("Previous day", "আগের দিন")}>
             <ChevronDown className="w-4 h-4 rotate-90" aria-hidden="true" />
           </button>
           <CalendarDatePicker
@@ -3250,24 +3390,24 @@ const PanelBody = () => {
           >
             <button
               type="button"
-              className="flex-1 text-center py-1 px-2 rounded-lg hover:bg-rk-secondary/70 transition-colors cursor-pointer group"
+              className="flex-1 text-center py-0.5 px-2 rounded-lg hover:bg-rk-secondary/70 transition-colors cursor-pointer group"
               aria-label={tr("Select forecast date from calendar", "ক্যালেন্ডার থেকে পূর্বাভাসের তারিখ নির্বাচন করুন")}
             >
-              <p className="font-mono text-[11px] uppercase tracking-wider text-rk-muted inline-flex items-center justify-center gap-1.5">
-                <CalendarIcon className="w-3.5 h-3.5 text-rk-brand group-hover:scale-110 transition-transform" aria-hidden="true" />
+              <p className="font-mono text-[10px] font-semibold uppercase tracking-wider text-rk-muted inline-flex items-center justify-center gap-1">
+                <CalendarIcon className="w-3 h-3 text-rk-brand group-hover:scale-110 transition-transform" aria-hidden="true" />
                 <span>{tr("Forecast day", "পূর্বাভাসের দিন")}</span>
               </p>
-              <p className="text-[15px] font-bold text-rk-forest leading-tight mt-0.5">
+              <p className="text-[14px] font-bold text-rk-forest leading-tight mt-0.5">
                 {dateLabel} · {offsetLabel(dayData.offset)}
               </p>
             </button>
           </CalendarDatePicker>
-          <button type="button" disabled={day >= scenario.end} onClick={() => setDay(addDays(day, 1))} className="h-9 w-9 rounded-lg border border-rk-line inline-flex items-center justify-center text-rk-forest hover:bg-rk-secondary disabled:opacity-40" aria-label={tr("Next day", "পরের দিন")}>
+          <button type="button" disabled={day >= scenario.end} onClick={() => setDay(addDays(day, 1))} className="h-8 w-8 rounded-lg border border-rk-line bg-rk-page inline-flex items-center justify-center text-rk-forest hover:bg-rk-secondary disabled:opacity-40" aria-label={tr("Next day", "পরের দিন")}>
             <ChevronDown className="w-4 h-4 -rotate-90" aria-hidden="true" />
           </button>
         </div>
-        <p className="mt-1.5 text-center">{simBadge}</p>
-        <p className="mt-1.5 text-center text-xs text-rk-muted" aria-live="polite">
+        {simBadge && <p className="mt-1 text-center">{simBadge}</p>}
+        <p className="mt-1 text-center text-[11px] text-rk-muted" aria-live="polite">
           {dayData.offset > 0
             ? `${tr("5-day outlook, issued", "৫ দিনের পূর্বাভাস, প্রকাশ")} ${formatIssued(issuedAt) ?? "—"} ${tr("(Bangladesh time)", "(বাংলাদেশ সময়)")}`
             : `${tr("Forecast issued", "পূর্বাভাস প্রকাশ")} ${formatIssued(issuedAt) ?? "—"} ${tr("(Bangladesh time)", "(বাংলাদেশ সময়)")}`}
@@ -3278,27 +3418,57 @@ const PanelBody = () => {
 
       {RegionPanel()}
 
-      {/* Check a spot */}
-      <div className="rounded-xl border border-rk-line bg-rk-surface p-3">
-        <h2 className="text-[13px] font-bold text-rk-forest flex items-center gap-1.5">
-          <MapPin className="w-4 h-4 text-rk-brand" aria-hidden="true" /> {tr("Check a spot", "একটি জায়গা যাচাই")}
-        </h2>
-        <button type="button" onClick={locateMe} disabled={locating} className="mt-2 h-11 w-full rounded-xl border border-rk-line font-semibold text-rk-forest inline-flex items-center justify-center gap-2 hover:bg-rk-secondary">
-          {locating ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> : <Crosshair className="w-4 h-4" aria-hidden="true" />}
-          {tr("Use my location", "আমার অবস্থান ব্যবহার করুন")}
-        </button>
-        {gpsIssueBox()}
-        <div className="mt-2.5">{DemoChips({})}</div>
-        <details className="mt-2">
-          <summary className="cursor-pointer text-[13px] font-semibold text-rk-muted">{tr("Enter coordinates", "স্থানাঙ্ক লিখুন")}</summary>
-          <form onSubmit={submitCoords} className="mt-2 flex gap-2">
-            <label htmlFor="rk-coords" className="sr-only">{tr("Latitude, longitude", "অক্ষাংশ, দ্রাঘিমাংশ")}</label>
-            <input id="rk-coords" value={coordText} onChange={(e) => setCoordText(e.target.value)} placeholder="24.85, 91.14" inputMode="decimal" className="h-11 flex-1 min-w-0 rounded-xl border border-rk-line px-3 font-mono text-[15px]" aria-describedby={coordError ? "rk-coords-err" : undefined} />
-            <button type="submit" className="h-11 px-4 rounded-xl bg-rk-brand text-white font-bold">{tr("Check", "যাচাই")}</button>
-          </form>
-          {coordError && <p id="rk-coords-err" className="mt-1 text-[13px] text-rk-danger" role="alert">{coordError}</p>}
-        </details>
+      {/* Chat with Rokkha Bot Banner */}
+      <div className="rounded-2xl border border-rk-line bg-white p-3.5 shadow-sm flex items-center gap-3">
+        <div className="h-12 w-12 shrink-0 rounded-2xl bg-[#EAF7EF] border border-[#CBEAD7] flex items-center justify-center" aria-hidden="true">
+          <svg viewBox="0 0 40 40" className="h-9 w-9">
+            <rect x="8" y="10" width="24" height="20" rx="7" fill="#165B43" />
+            <rect x="12" y="14" width="16" height="10" rx="4" fill="#EAF7EF" />
+            <circle cx="16" cy="19" r="2" fill="#165B43" />
+            <circle cx="24" cy="19" r="2" fill="#165B43" />
+            <line x1="20" y1="6" x2="20" y2="10" stroke="#165B43" strokeWidth="2.5" strokeLinecap="round" />
+            <circle cx="20" cy="5" r="2.2" fill="#2E9E5B" />
+          </svg>
+        </div>
+        <div className="flex-1 min-w-0">
+          <p className="text-[13px] font-bold text-rk-forest leading-tight">{tr("Need help understanding flood risk?", "বন্যার ঝুঁকি বুঝতে সাহায্য প্রয়োজন?")}</p>
+          <p className="text-[11px] text-rk-muted mt-0.5 leading-snug">{tr("I can answer your questions about your area, warnings, and what to do next.", "আপনার এলাকা, সতর্কতা ও করণীয় সম্পর্কে প্রশ্নের উত্তর দিতে পারি।")}</p>
+        </div>
+        <div className="shrink-0 flex flex-col items-end gap-1">
+          <button
+            type="button"
+            onClick={() => setFfwcChatOpen(true)}
+            className="h-8 px-3 rounded-xl bg-[#165B43] hover:bg-[#114835] text-white text-[11.5px] font-semibold inline-flex items-center gap-1 transition-colors whitespace-nowrap shadow-sm"
+          >
+            {tr("Chat with Rokkha Bot →", "রক্ষা বটের সাথে কথা বলুন →")}
+          </button>
+          <span className="inline-flex items-center gap-1 text-[10px] font-medium text-[#165B43]">
+            <span className="h-1.5 w-1.5 rounded-full bg-[#2E9E5B]" aria-hidden="true" />
+            {tr("Online · Always here to help", "অনলাইন · সর্বদা সহায়তায়")}
+          </span>
+        </div>
       </div>
+
+      {/* Check a spot (coordinates fallback) */}
+      <details className="rounded-2xl border border-rk-line bg-white px-3.5 py-2.5 shadow-sm">
+        <summary className="cursor-pointer text-[12px] font-semibold text-rk-muted flex items-center gap-1.5">
+          <MapPin className="w-3.5 h-3.5 text-rk-brand" aria-hidden="true" />
+          {tr("Check by GPS or coordinates", "জিপিএস বা স্থানাঙ্ক দিয়ে যাচাই করুন")}
+        </summary>
+        <div className="mt-2.5 space-y-2">
+          <button type="button" onClick={locateMe} disabled={locating} className="h-9 w-full rounded-xl border border-rk-line font-semibold text-[12.5px] text-rk-forest inline-flex items-center justify-center gap-2 hover:bg-rk-secondary">
+            {locating ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" /> : <Crosshair className="w-3.5 h-3.5" aria-hidden="true" />}
+            {tr("Use my location", "আমার অবস্থান ব্যবহার করুন")}
+          </button>
+          {gpsIssueBox()}
+          <form onSubmit={submitCoords} className="flex gap-2">
+            <label htmlFor="rk-coords" className="sr-only">{tr("Latitude, longitude", "অক্ষাংশ, দ্রাঘিমাংশ")}</label>
+            <input id="rk-coords" value={coordText} onChange={(e) => setCoordText(e.target.value)} placeholder="24.85, 91.14" inputMode="decimal" className="h-9 flex-1 min-w-0 rounded-xl border border-rk-line px-3 font-mono text-[13px]" aria-describedby={coordError ? "rk-coords-err" : undefined} />
+            <button type="submit" className="h-9 px-3.5 rounded-xl bg-[#165B43] text-white text-[12.5px] font-bold">{tr("Check", "যাচাই")}</button>
+          </form>
+          {coordError && <p id="rk-coords-err" className="text-[12px] text-rk-danger" role="alert">{coordError}</p>}
+        </div>
+      </details>
     </div>
   );
 
@@ -3399,7 +3569,7 @@ const placeTitle = current ? placeName(current, bn) : tr("Bangladesh", "বা�
 
 return (
   <div
-    className="rk-map-explorer relative grid lg:grid-cols-[minmax(0,1fr)_400px] lg:gap-4 lg:h-[calc(100vh-96px)] lg:min-h-[620px]"
+    className="rk-map-explorer relative grid lg:grid-cols-[minmax(0,1fr)_430px] lg:gap-4 lg:h-[calc(100vh-96px)] lg:min-h-[640px]"
     // Play stops on any manual interaction except pressing Play/Pause itself.
     onPointerDownCapture={(e) => {
       if (playing && !(e.target as Element).closest?.("[data-rk-play]")) setPlaying(false);
@@ -3410,7 +3580,7 @@ return (
     onWheelCapture={() => playing && setPlaying(false)}
   >
     {/* MAP */}
-    <div className="relative h-[calc(100svh-150px)] min-h-[440px] lg:h-full overflow-hidden rounded-2xl border border-rk-line bg-rk-page">
+    <div className="relative h-[calc(100svh-150px)] min-h-[480px] lg:h-full overflow-hidden rounded-2xl border border-rk-line bg-rk-page [&_.maplibregl-ctrl-top-right]:!top-[62px] [&_.maplibregl-ctrl-top-right]:!right-[10px]">
       {/* MapLibre's CSS makes its container position:relative, so it sits inside a positioned box. */}
       <div className="absolute inset-0">
         <div ref={containerRef} className="h-full w-full" role="region" aria-label={tr("Interactive flood map of Bangladesh", "বাংলাদেশের ইন্টারঅ্যাকটিভ বন্যা মানচিত্র")} />
@@ -3446,16 +3616,16 @@ return (
           {tr("Ask about the reports", "প্রতিবেদন নিয়ে প্রশ্ন করুন")}
         </button>
       )}
-      {ffwcMode && ffwcChatOpen && <FloodReportChat bn={bn} onClose={() => setFfwcChatOpen(false)} />}
+      {ffwcChatOpen && <FloodReportChat bn={bn} onClose={() => setFfwcChatOpen(false)} />}
       {mapError && (
         <div className="absolute inset-0 flex items-center justify-center p-6 text-center" role="alert">
           <p className="max-w-sm text-sm text-rk-ink">{tr("The interactive map could not start on this device", "এই ডিভাইসে মানচিত্র চালু হয়নি")} ({mapError}). {tr("The district list on this page still works.", "এই পাতার জেলার তালিকা তবুও কাজ করে।")}</p>
         </div>
       )}
 
-      {/* Search (Bangladesh places only) */}
-      <div className="absolute left-3 right-14 top-3 sm:right-auto sm:w-[340px] z-10">
-        <div className="relative">
+      {/* Top Bar: Search + Try a location + Quick locate */}
+      <div className="absolute left-3 right-3 top-3 z-20 flex flex-wrap lg:flex-nowrap items-center gap-2">
+        <div className="relative flex-1 min-w-[200px] lg:max-w-[300px]">
           <Search className="pointer-events-none absolute left-3 top-1/2 z-10 -translate-y-1/2 w-4 h-4 text-rk-muted" aria-hidden="true" />
           <input
             type="search"
@@ -3465,7 +3635,7 @@ return (
             aria-autocomplete="list"
             aria-activedescendant={searchOpen && results[activeResult] ? `rk-res-${resultKey(results[activeResult])}` : undefined}
             aria-label={tr("Search a division, district, upazila or river station", "বিভাগ, জেলা, উপজেলা বা নদী-স্টেশন খুঁজুন")}
-            placeholder={tr("Search a place or river station", "জায়গা বা নদী-স্টেশন খুঁজুন")}
+            placeholder={tr("Search a place or river station...", "জায়গা বা নদী-স্টেশন খুঁজুন...")}
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);
@@ -3480,55 +3650,63 @@ return (
               else if (e.key === "Enter" && results[activeResult]) { e.preventDefault(); chooseResult(results[activeResult]); }
               else if (e.key === "Escape") { setQuery(""); setSearchOpen(false); }
             }}
-            className="h-12 w-full rounded-xl border border-rk-line bg-rk-surface/95 pl-9 pr-3 text-[16px] text-rk-ink shadow-[var(--rk-shadow-float)] backdrop-blur focus:outline-none focus-visible:ring-2 focus-visible:ring-rk-brand"
+            className="h-10 w-full rounded-xl border border-rk-line bg-white/95 pl-9 pr-3 text-[13.5px] text-rk-ink shadow-[var(--rk-shadow-float)] backdrop-blur focus:outline-none focus-visible:ring-2 focus-visible:ring-rk-brand"
           />
+          {searchOpen && query.trim().length >= 2 && (
+            <ul id="rk-map-search-list" role="listbox" className="absolute left-0 right-0 mt-1.5 max-h-[50vh] overflow-auto rounded-xl border border-rk-line bg-white p-1 shadow-[var(--rk-shadow-float)]">
+              {results.length === 0 && <li className="px-3 py-2 text-[13px] text-rk-muted">{tr("No division, district, upazila or river station of Bangladesh by that name.", "এই নামে বাংলাদেশের কোনো বিভাগ, জেলা, উপজেলা বা নদী-স্টেশন নেই।")}</li>}
+              {results.map((res, i) => (
+                <li key={resultKey(res)} id={`rk-res-${resultKey(res)}`} role="option" aria-selected={i === activeResult}>
+                  <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => chooseResult(res)} className={`w-full rounded-lg px-3 py-2 text-left ${i === activeResult ? "bg-rk-brand-soft" : "hover:bg-rk-secondary"}`}>
+                    {res.type === "place" ? (
+                      <>
+                        <span className="block text-[14px] font-semibold text-rk-forest">{placeName(res.p, bn)}</span>
+                        <span className="block text-xs text-rk-muted">
+                          {bn ? LEVEL_LABEL[res.p.level].bn : LEVEL_LABEL[res.p.level].en}
+                          {res.p.district ? ` · ${placeName({ level: 2, pcode: res.p.district_pcode!, name: res.p.district }, bn)}` : ""}
+                          {res.p.division && res.p.level > 1 ? ` · ${placeName({ level: 1, pcode: "", name: res.p.division }, bn)}` : ""}
+                        </span>
+                      </>
+                    ) : res.type === "river" ? (
+                      <>
+                        <span className="block text-[14px] font-semibold text-rk-forest">{bn ? res.r.bn || res.r.en : res.r.en || res.r.bn}</span>
+                        <span className="block text-xs text-rk-muted">{tr("River (map context)", "নদী (মানচিত্রের প্রসঙ্গ)")} · ~{n(res.r.km)} {tr("km", "কিমি")}</span>
+                      </>
+                    ) : (
+                      <>
+                        <span className="flex items-center gap-1.5 text-[14px] font-semibold text-rk-forest">
+                          <Activity className="w-4 h-4 text-rk-river-text" aria-hidden="true" /> {res.s.name}
+                        </span>
+                        <span className="block text-xs text-rk-muted">{tr("River-flow station", "নদী-প্রবাহ স্টেশন")}{res.s.river ? ` · ${res.s.river}` : ""}</span>
+                      </>
+                    )}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
-        {searchOpen && query.trim().length >= 2 && (
-          <ul id="rk-map-search-list" role="listbox" className="mt-1.5 max-h-[50vh] overflow-auto rounded-xl border border-rk-line bg-rk-surface p-1 shadow-[var(--rk-shadow-float)]">
-            {results.length === 0 && <li className="px-3 py-2 text-[14px] text-rk-muted">{tr("No division, district, upazila or river station of Bangladesh by that name.", "এই নামে বাংলাদেশের কোনো বিভাগ, জেলা, উপজেলা বা নদী-স্টেশন নেই।")}</li>}
-            {results.map((res, i) => (
-              <li key={resultKey(res)} id={`rk-res-${resultKey(res)}`} role="option" aria-selected={i === activeResult}>
-                <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => chooseResult(res)} className={`w-full rounded-lg px-3 py-2 text-left ${i === activeResult ? "bg-rk-brand-soft" : "hover:bg-rk-secondary"}`}>
-                  {res.type === "place" ? (
-                    <>
-                      <span className="block text-[15px] font-semibold text-rk-forest">{placeName(res.p, bn)}</span>
-                      <span className="block text-xs text-rk-muted">
-                        {bn ? LEVEL_LABEL[res.p.level].bn : LEVEL_LABEL[res.p.level].en}
-                        {res.p.district ? ` · ${placeName({ level: 2, pcode: res.p.district_pcode!, name: res.p.district }, bn)}` : ""}
-                        {res.p.division && res.p.level > 1 ? ` · ${placeName({ level: 1, pcode: "", name: res.p.division }, bn)}` : ""}
-                      </span>
-                    </>
-                  ) : res.type === "river" ? (
-                    <>
-                      <span className="block text-[15px] font-semibold text-rk-forest">{bn ? res.r.bn || res.r.en : res.r.en || res.r.bn}</span>
-                      <span className="block text-xs text-rk-muted">{tr("River (map context)", "নদী (মানচিত্রের প্রসঙ্গ)")} · ~{n(res.r.km)} {tr("km", "কিমি")}</span>
-                    </>
-                  ) : (
-                    <>
-                      <span className="flex items-center gap-1.5 text-[15px] font-semibold text-rk-forest">
-                        <Activity className="w-4 h-4 text-rk-river-text" aria-hidden="true" /> {res.s.name}
-                      </span>
-                      <span className="block text-xs text-rk-muted">{tr("River-flow station", "নদী-প্রবাহ স্টেশন")}{res.s.river ? ` · ${res.s.river}` : ""}</span>
-                    </>
-                  )}
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
 
-      {/* Demo locations: run the whole Point Check + shelter flow without GPS */}
-      <div className="absolute left-3 right-12 top-[64px] lg:top-3 lg:left-[364px] lg:right-14 z-10 flex">
-        <div className="min-w-0 max-w-full">{DemoChips({ onMap: true })}</div>
+        <div className="min-w-0 flex-1 hidden sm:block">{DemoChips({ onMap: true })}</div>
+
+        <button
+          type="button"
+          onClick={locateMe}
+          disabled={locating}
+          title={tr("Check my location", "আমার অবস্থান যাচাই")}
+          aria-label={tr("Check my location", "আমার অবস্থান যাচাই")}
+          className="h-10 w-10 shrink-0 rounded-xl border border-rk-line bg-white/95 shadow-[var(--rk-shadow-float)] inline-flex items-center justify-center text-rk-forest hover:bg-rk-secondary"
+        >
+          {locating ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> : <Crosshair className="w-4 h-4" aria-hidden="true" />}
+        </button>
       </div>
 
       {routeMode && (
-        <div className="absolute left-3 right-12 top-[112px] sm:right-auto sm:w-[340px] lg:top-[66px] z-10">{RouteCard()}</div>
+        <div className="absolute left-3 right-12 top-[68px] sm:right-auto sm:w-[340px] z-10">{RouteCard()}</div>
       )}
 
-      {/* Quick actions under the zoom buttons */}
-      <div className="absolute right-[10px] top-[124px] z-10 flex flex-col gap-1.5">
+      {/* Quick actions under the MapLibre zoom/fullscreen buttons */}
+      <div className="absolute right-[10px] top-[180px] z-10 flex flex-col gap-1.5">
         <button type="button" onClick={resetToBangladesh} title={tr("Show all of Bangladesh", "পুরো বাংলাদেশ")} aria-label={tr("Show all of Bangladesh", "পুরো বাংলাদেশ দেখুন")} className="h-[29px] w-[29px] rounded bg-white shadow-[0_0_0_2px_rgba(0,0,0,0.1)] inline-flex items-center justify-center text-rk-forest hover:bg-rk-secondary">
           <Home className="w-4 h-4" aria-hidden="true" />
         </button>
@@ -3537,17 +3715,37 @@ return (
         </button>
       </div>
 
-      {/* Day strip: the main day navigation of the demo, with a Normal/Watch/Warning/Severe bar per day. */}
-      <div className={`${routeMode ? "hidden lg:block" : ""} absolute left-2 right-2 bottom-[140px] lg:bottom-3 lg:left-3 lg:right-[128px] z-10 rounded-2xl border border-rk-line bg-rk-surface/95 shadow-[var(--rk-shadow-float)] backdrop-blur px-2 pt-1.5 pb-2`} role="group" aria-label={tr("Choose a forecast day", "পূর্বাভাসের দিন বেছে নিন")}>
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-1">
-          <span className="text-[11px] text-rk-muted">{tr("Not an official warning — see ffwc.gov.bd", "সরকারি সতর্কবার্তা নয় — ffwc.gov.bd দেখুন")}</span>
-          <span className="ml-auto hidden sm:flex items-center gap-2 text-[11px] text-rk-ink">
+      {/* Left floating stack: Title + Is your area safe? + Risk levels guide */}
+      {!routeMode && (
+        <div className="hidden lg:flex flex-col gap-2.5 absolute left-3 top-[68px] z-10 w-[248px]">
+          <div className="px-1">
+            <p className="font-mono text-[10px] font-semibold uppercase tracking-wider text-rk-muted">{tr("Flood intelligence map", "বন্যা তথ্য মানচিত্র")}</p>
+            <h1 className="text-[26px] font-extrabold leading-tight text-rk-forest">{placeTitle}</h1>
+            <div className="mt-1">{Breadcrumbs()}</div>
+          </div>
+          <LegendSafetyCard />
+          <div className="rounded-2xl border border-rk-line bg-white/95 p-3 shadow-[var(--rk-shadow-float)] backdrop-blur">
+            {Legend({ compact: true })}
+          </div>
+        </div>
+      )}
+
+      {/* Day strip: Flood risk forecast (Next 7 days) */}
+      <div className={`${routeMode ? "hidden lg:block" : ""} absolute left-2 right-2 bottom-[140px] lg:bottom-3 lg:left-3 lg:right-[110px] lg:max-w-[660px] z-10 rounded-2xl border border-rk-line bg-white/95 shadow-[var(--rk-shadow-float)] backdrop-blur px-3 pt-2 pb-2.5`} role="group" aria-label={tr("Choose a forecast day", "পূর্বাভাসের দিন বেছে নিন")}>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <span className="text-[12px] font-bold text-rk-forest inline-flex items-center gap-1">
+            {tr("Flood risk forecast", "বন্যার ঝুঁকির পূর্বাভাস")}
+            <span className="font-normal text-rk-muted">({tr("Next 7 days", "পরবর্তী ৭ দিন")})</span>
+            <Info className="w-3.5 h-3.5 text-rk-muted/80" aria-hidden="true" />
+          </span>
+          <span className="ml-auto hidden sm:flex items-center gap-2.5 text-[11px] text-rk-ink">
             {([0, 1, 2] as Level[]).map((l) => (
-              <span key={l} className="inline-flex items-center gap-1"><span aria-hidden="true" className="h-2.5 w-2.5 rounded-sm" style={{ background: LEVELS[l].color }} />{levelName(l)}</span>
+              <span key={l} className="inline-flex items-center gap-1 font-medium"><span aria-hidden="true" className="h-2 w-2 rounded-sm" style={{ background: LEVELS[l].color }} />{levelName(l)}</span>
             ))}
+            <span className="inline-flex items-center gap-1 font-medium text-rk-muted"><span aria-hidden="true" className="h-2 w-2 rounded-sm" style={{ background: NOT_COVERED_COLOR }} />{tr("No data", "তথ্য নেই")}</span>
           </span>
         </div>
-        <div className="mt-1.5 flex items-stretch gap-1.5">
+        <div className="mt-2 flex items-stretch gap-2">
           <button
             type="button"
             data-rk-play
@@ -3556,49 +3754,39 @@ return (
               setPlaying((v) => !v);
             }}
             aria-pressed={playing}
-            className="shrink-0 w-12 rounded-xl bg-rk-forest text-white inline-flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold hover:bg-rk-brand-strong"
+            className="shrink-0 w-12 rounded-xl bg-[#165B43] text-white inline-flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-semibold hover:bg-[#114835] shadow-sm"
           >
             {playing ? <Pause className="w-4 h-4" aria-hidden="true" /> : <Play className="w-4 h-4" aria-hidden="true" />}
             {playing ? tr("Pause", "থামান") : tr("Play", "চালান")}
           </button>
-          <ol className="flex flex-1 min-w-0 gap-1 overflow-x-auto">
+          <ol className="flex flex-1 min-w-0 gap-1.5 overflow-x-auto">
             {scenario.days.map((d) => {
               const isSel = d.date === day;
               const total = d.counts.reduce((a, b) => a + b, 0) || 1;
               return (
-                <li key={d.date} className={`min-w-[58px] flex-1 ${d.offset === 1 ? "ml-1.5 border-l border-dashed border-rk-line pl-1.5" : ""}`}>
+                <li key={d.date} className={`min-w-[60px] flex-1 ${d.offset === 1 ? "ml-1 border-l border-dashed border-rk-line pl-1.5" : ""}`}>
                   <button
                     type="button"
                     onClick={() => setDay(d.date)}
                     aria-current={isSel ? "date" : undefined}
                     aria-label={`${offsetLabel(d.offset)}, ${shortDay(d.date)}: ${([0, 1, 2] as Level[]).map((l) => `${n(d.counts[l])} ${levelName(l)}`).join(", ")}`}
-                    className={`w-full rounded-xl border px-1.5 pt-1 pb-1.5 text-left transition-colors ${isSel ? "border-rk-forest bg-rk-brand-soft ring-1 ring-rk-forest" : "border-rk-line bg-rk-surface hover:bg-rk-secondary"}`}
+                    className={`w-full rounded-xl border px-1.5 py-1.5 text-center transition-colors ${isSel ? "border-[#165B43] bg-[#EAF7EF]/70 ring-1 ring-[#165B43]" : "border-transparent bg-rk-page/60 hover:bg-rk-secondary"}`}
                   >
-                    <span className="flex items-baseline justify-between gap-1">
-                      <span className={`text-[12px] font-extrabold ${d.offset === 0 ? "text-rk-brand-strong" : "text-rk-forest"}`}>{offsetLabel(d.offset)}</span>
-                      <span className="text-[10px] text-rk-muted whitespace-nowrap">{shortDay(d.date)}</span>
-                    </span>
-                    <span aria-hidden="true" className="mt-1 flex h-2 w-full overflow-hidden rounded-full bg-rk-line">
+                    <span className={`block text-[11px] font-bold leading-tight ${d.offset === 0 ? "text-[#165B43]" : "text-rk-forest"}`}>{offsetLabel(d.offset)}</span>
+                    <span className="block text-[10px] text-rk-muted whitespace-nowrap mt-0.5">{shortDay(d.date)}</span>
+                    <span aria-hidden="true" className="mt-1.5 flex h-1.5 w-full overflow-hidden rounded-full bg-rk-line">
                       {([0, 1, 2] as Level[]).map((l) => (
                         <span key={l} style={{ width: `${(100 * d.counts[l]) / total}%`, background: LEVELS[l].color }} />
                       ))}
                     </span>
-                    <span aria-hidden="true" className="mt-0.5 block text-[10px] font-semibold text-rk-muted whitespace-nowrap">
-                      <span style={d.counts[2] > 0 ? { color: LEVEL_STYLE.danger.ink } : undefined}>{n(d.counts[2])} {tr("danger", "বিপদ")}</span>
+                    <span aria-hidden="true" className="mt-1 block text-[10px] font-semibold whitespace-nowrap">
+                      <span style={{ color: d.counts[2] > 0 ? "#B91C1C" : "var(--rk-muted)" }}>{n(d.counts[2])} {tr("Danger", "বিপদ")}</span>
                     </span>
                   </button>
                 </li>
               );
             })}
           </ol>
-        </div>
-      </div>
-
-      {/* Safety status overlay — bottom-left of the map, above the day strip */}
-      <div className="hidden lg:block absolute left-3 bottom-[178px] z-10 w-[290px] rounded-2xl border border-rk-line bg-rk-surface/95 shadow-[var(--rk-shadow-float)] backdrop-blur overflow-hidden">
-        <LegendSafetyCard />
-        <div className="border-t border-rk-line px-3 py-2.5 bg-rk-page/50">
-          {routeMode ? ShelterKey() : Legend({ compact: true })}
         </div>
       </div>
 
@@ -3645,16 +3833,11 @@ return (
     </div>
 
     {/* PANEL — desktop side panel */}
-    <aside className="hidden lg:flex flex-col min-h-0 rounded-2xl border border-rk-line bg-rk-page" aria-label={tr("Map details", "মানচিত্রের বিবরণ")}>
-      <div className="border-b border-rk-line px-4 pt-4 pb-3">
-        <p className="font-mono text-[11px] uppercase tracking-wider text-rk-brand-strong">{tr("Flood intelligence map", "বন্যা তথ্য মানচিত্র")}</p>
-        <h1 className="mt-0.5 text-2xl font-extrabold text-rk-forest">{placeTitle}</h1>
-        <div className="mt-1.5">{Breadcrumbs()}</div>
-      </div>
-      <div className="flex-1 overflow-y-auto px-4 py-4">
+    <aside className="hidden lg:flex flex-col min-h-0 rounded-2xl border border-rk-line bg-rk-page/60" aria-label={tr("Map details", "মানচিত্রের বিবরণ")}>
+      <div className="flex-1 overflow-y-auto px-3.5 py-3.5">
         {isDesktop && PanelBody()}
       </div>
-      <p className="border-t border-rk-line px-4 py-2 text-[11px] text-rk-muted">{GEO_ATTRIBUTION} · © OpenStreetMap contributors</p>
+      <p className="border-t border-rk-line px-4 py-2 text-[10.5px] text-rk-muted">{GEO_ATTRIBUTION} · © OpenStreetMap contributors</p>
     </aside>
   </div>
 );
