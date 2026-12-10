@@ -1047,108 +1047,76 @@ export function CitizenPortalApp({
                   <section className={`w-full mx-auto py-2 sm:py-3 space-y-2 sm:space-y-3 ${activeView === "rescue" ? "max-w-[1840px] px-2 sm:px-3 lg:px-4" : activeView === "map" ? "max-w-[1360px] px-4 sm:px-6 md:px-8 lg:px-10" : "max-w-[1360px] px-3 sm:px-6 md:px-8"}`}>
                     {/* Page Header & Global Context Controls (hidden on Forecast & Early Warnings to avoid duplicate titles with the section header) */}
                     {activeView === "shelters" && (
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-0.5">
-                        <PageHeader title={PAGE_METADATA[lang][activeView].title} />
-
-                        <Card className="p-2 border-rk-line bg-white rounded-xl shadow-xs flex flex-wrap items-center gap-2 sm:shrink-0">
-                          <div className="flex items-center gap-1.5 flex-1 min-w-0 sm:flex-none">
-                            <MapPin
-                              className="w-4 h-4 text-rk-muted shrink-0"
-                              aria-hidden="true"
-                            />
-                            <span className="text-sm font-semibold text-rk-ink shrink-0">
-                              {t.label_district}
-                            </span>
-                            <Select
-                              value={selectedPcode}
-                              onValueChange={(val) => handleSelectDistrict(val)}
-                            >
-                              <SelectTrigger
-                                aria-label={t.label_district}
-                                className="h-10 w-full min-w-0 sm:w-56 text-sm font-semibold bg-rk-page border-rk-line rounded-lg"
-                              >
-                                <SelectValue
-                                  placeholder={t.placeholder_select_district}
-                                />
-                              </SelectTrigger>
-                              <SelectContent>
-                                {ALL_DISTRICTS.map((d) => (
-                                  <SelectItem key={d.pcode} value={d.pcode}>
-                                    {lang === "bn"
-                                      ? `${DISTRICTS_BN[d.pcode] || d.name} (${DIVISIONS_BN[d.division] || d.division})`
-                                      : `${d.name} (${d.division})`}
-                                  </SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
-                          </div>
-
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <Button
-                              onClick={() => setIsDistrictReportOpen(true)}
-                              className="bg-rk-brand hover:bg-rk-brand-strong text-white font-semibold text-sm px-3 h-10 rounded-lg flex items-center gap-1.5 shadow-xs transition-colors"
-                              title={`View comprehensive flood report for ${selectedName}`}
-                            >
-                              <FileText
-                                className="w-4 h-4 text-rk-mist"
-                                aria-hidden="true"
-                              />
-                              <span>{t.btn_my_district}</span>
-                              <span className="text-xs px-1.5 py-0.5 rounded bg-black/25 text-white font-semibold">
+                      <div className="space-y-2 pb-1">
+                        <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-xs text-rk-muted">
+                          <button type="button" onClick={() => navigateToPage("overview")} className="hover:text-rk-forest">{lang === "bn" ? "হোম" : "Home"}</button>
+                          <span>/</span>
+                          <span>{lang === "bn" ? "জরুরি সহায়তা" : "Emergency Aid"}</span>
+                          <span>/</span>
+                          <span className="font-semibold text-rk-forest">{PAGE_METADATA[lang][activeView].title}</span>
+                        </nav>
+                        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                          <div className="flex items-center gap-3">
+                            <div className="h-10 w-10 rounded-xl bg-[#EAF7EF] border border-[#CBEAD7] flex items-center justify-center text-[#165B43] shrink-0">
+                              <Shield className="w-5 h-5" aria-hidden="true" />
+                            </div>
+                            <div>
+                              <h1 className="text-[22px] sm:text-[24px] font-extrabold text-rk-forest leading-tight">
+                                {PAGE_METADATA[lang][activeView].title}
+                              </h1>
+                              <p className="text-xs text-rk-muted inline-flex items-center gap-1.5 mt-0.5">
+                                <span className="h-2 w-2 rounded-full bg-[#2E9E5B]" aria-hidden="true" />
                                 {lang === "bn"
-                                  ? DISTRICTS_BN[selectedPcode] || selectedName
-                                  : selectedName}
-                              </span>
-                            </Button>
-
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              onClick={handleDetectMyLocation}
-                              disabled={gpsState.kind === "locating"}
-                              className="h-10 px-3 border-rk-line text-rk-ink hover:bg-rk-page flex items-center gap-1.5 text-sm font-semibold rounded-lg"
-                              title={
-                                lang === "bn"
-                                  ? "আমার সঠিক অবস্থানের বন্যা তথ্য দেখুন"
-                                  : "Check the flood report for my exact location"
-                              }
-                            >
-                              <Crosshair
-                                aria-hidden="true"
-                                className={`w-4 h-4 text-rk-ink ${gpsState.kind === "locating" ? "motion-safe:animate-spin" : ""}`}
-                              />
-                              <span>
-                                {gpsState.kind === "locating"
-                                  ? lang === "bn"
-                                    ? "খোঁজা হচ্ছে..."
-                                    : "Locating..."
-                                  : t.btn_gps}
-                              </span>
-                            </Button>
+                                  ? `${DISTRICTS_BN[selectedPcode] || selectedName} জেলা`
+                                  : `${selectedName} District`}
+                              </p>
+                            </div>
                           </div>
-                          {gpsState.kind !== "idle" && (
-                            <p
-                              role="status"
-                              aria-live="polite"
-                              title={
-                                gpsState.kind === "error"
-                                  ? gpsState.message
-                                  : undefined
-                              }
-                              className={`text-[11px] leading-snug whitespace-nowrap truncate max-w-[220px] ${gpsState.kind === "error" ? "text-rk-danger font-semibold" : "text-rk-muted"}`}
-                            >
-                              {gpsState.kind === "locating" &&
-                                (lang === "bn"
-                                  ? "অবস্থান খোঁজা হচ্ছে..."
-                                  : "Locating...")}
-                              {gpsState.kind === "found" &&
-                                (lang === "bn"
-                                  ? `আপনার অবস্থান: ${currentPlace || "নাম খোঁজা হচ্ছে…"}`
-                                  : `Your location: ${currentPlace || "finding the place name…"}`)}
-                              {gpsState.kind === "error" && gpsState.message}
-                            </p>
-                          )}
-                        </Card>
+
+                          <Card className="p-2 border-rk-line bg-white rounded-xl shadow-xs flex flex-wrap items-center gap-2 lg:shrink-0">
+                            <div className="flex items-center gap-1.5 flex-1 min-w-0 sm:flex-none">
+                              <MapPin className="w-4 h-4 text-rk-muted shrink-0" aria-hidden="true" />
+                              <span className="text-xs font-semibold text-rk-muted shrink-0">{t.label_district}</span>
+                              <Select value={selectedPcode} onValueChange={(val) => handleSelectDistrict(val)}>
+                                <SelectTrigger aria-label={t.label_district} className="h-9 w-full min-w-0 sm:w-48 text-xs font-semibold bg-rk-page border-rk-line rounded-lg">
+                                  <SelectValue placeholder={t.placeholder_select_district} />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  {ALL_DISTRICTS.map((d) => (
+                                    <SelectItem key={d.pcode} value={d.pcode}>
+                                      {lang === "bn" ? `${DISTRICTS_BN[d.pcode] || d.name} (${DIVISIONS_BN[d.division] || d.division})` : `${d.name} (${d.division})`}
+                                    </SelectItem>
+                                  ))}
+                                </SelectContent>
+                              </Select>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <Button
+                                size="sm"
+                                onClick={handleDetectMyLocation}
+                                disabled={gpsState.kind === "locating"}
+                                className="h-9 px-3 bg-[#165B43] hover:bg-[#114835] text-white flex items-center gap-1.5 text-xs font-semibold rounded-lg"
+                              >
+                                <Crosshair aria-hidden="true" className={`w-3.5 h-3.5 ${gpsState.kind === "locating" ? "motion-safe:animate-spin" : ""}`} />
+                                <span>{gpsState.kind === "locating" ? (lang === "bn" ? "খোঁজা হচ্ছে..." : "Locating...") : t.btn_gps}</span>
+                              </Button>
+
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => setIsDistrictReportOpen(true)}
+                                className="border-rk-line bg-white hover:bg-rk-page text-rk-forest font-semibold text-xs px-3 h-9 rounded-lg flex items-center gap-1.5"
+                              >
+                                <FileText className="w-3.5 h-3.5 text-[#165B43]" aria-hidden="true" />
+                                <span>{t.btn_my_district}</span>
+                                <span className="text-[11px] px-1.5 py-0.5 rounded bg-[#EAF7EF] text-[#156B3D] font-bold">
+                                  {lang === "bn" ? DISTRICTS_BN[selectedPcode] || selectedName : selectedName}
+                                </span>
+                              </Button>
+                            </div>
+                          </Card>
+                        </div>
                       </div>
                     )}
 
