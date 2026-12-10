@@ -255,8 +255,8 @@ export const MyLocationReport: React.FC<MyLocationReportProps> = ({
                   )}
                   <p className="text-[11px] text-rk-muted leading-snug">
                     {isBn
-                      ? "পূর্বাভাস পুরো জেলার জন্য, আপনার নির্দিষ্ট স্থানের জন্য নয়। এটি মডেলের অনুমান, সরকারি বন্যা সতর্কবার্তা নয় (FFWC দেখুন)।"
-                      : "The forecast is for the whole district, not your exact place. It is a model estimate, not an official flood warning (see FFWC)."}
+                      ? "পূর্বাভাস পুরো জেলার জন্য, আপনার নির্দিষ্ট স্থানের জন্য নয়। এটি মডেলের অনুমান, সরকারি বন্যা সতর্কবার্তা নয়।"
+                      : "The forecast is for the whole district, not your exact place. It is a model estimate, not an official flood warning."}
                   </p>
                 </div>
 

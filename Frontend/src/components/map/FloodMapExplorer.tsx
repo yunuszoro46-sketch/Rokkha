@@ -763,7 +763,7 @@ const FloodMapView: React.FC<Props & { week: ScenarioWeek }> = ({ lang, week, on
         "Chance of flooding in the district on the chosen day, from the Rokkha flood model.",
         "বেছে নেওয়া দিনে জেলায় বন্যার সম্ভাবনা, রক্ষা বন্যা মডেল থেকে।"
       ),
-      source: W2("Rokkha flood model · not an official warning (ffwc.gov.bd)", "রক্ষা বন্যা মডেল · সরকারি সতর্কবার্তা নয় (ffwc.gov.bd)"),
+      source: W2("Rokkha flood model · not an official warning", "রক্ষা বন্যা মডেল · সরকারি সতর্কবার্তা নয়"),
       classes: [
         ...[2, 1, 0].map((i) => ({ id: LEVELS[i].id, color: LEVELS[i].color, label: W2(LEVELS[i].en, LEVELS[i].bn) })),
         { id: "unsupported", color: NOT_COVERED_COLOR, label: W2("Not covered", "আওতার বাইরে"), nodata: true },
@@ -2456,10 +2456,9 @@ const StationPanel = () => {
       </div>
       <p className="mt-2 rounded-lg bg-rk-info-soft px-3 py-2 text-[13px] text-rk-ink">
         {tr(
-          "Modelled river flow (discharge), not a gauge water level, so there is no danger level here. Official water levels and danger levels: ",
-          "মডেলের নদী-প্রবাহ, গেজের পানির উচ্চতা নয়; তাই এখানে বিপদসীমা নেই। সরকারি পানির উচ্চতা ও বিপদসীমা: "
+          "Modelled river flow (discharge), not a gauge water level, so there is no danger level here.",
+          "মডেলের নদী-প্রবাহ, গেজের পানির উচ্চতা নয়; তাই এখানে বিপদসীমা নেই।"
         )}
-        <a href="https://www.ffwc.gov.bd/" target="_blank" rel="noopener noreferrer" className="font-semibold text-rk-brand-strong underline underline-offset-2">ffwc.gov.bd</a>
       </p>
       <details className="mt-2 rounded-xl border border-rk-line px-3 py-2">
         <summary className="cursor-pointer text-[13px] font-semibold text-rk-forest">{tr("Source and technical details", "উৎস ও প্রযুক্তিগত বিবরণ")}</summary>
@@ -2572,9 +2571,6 @@ const gpsIssueBox = () =>
     </p>
   ) : null;
 
-const simBadge = (
-  <span className="inline-flex items-center rounded-full bg-[#FBF0D9] px-2 py-0.5 text-[10.5px] font-bold text-[#795307]">{tr("Simulated demo", "সিমুলেটেড ডেমো")}</span>
-);
 /** The map's shelter pin in the panel (same red teardrop as on the map). */
 const shelterPin = (sh: Shelter, size: number, best: boolean) => (
   <span aria-hidden="true" className="shrink-0 inline-flex" style={{ filter: "drop-shadow(0 2px 3px rgba(23,61,50,.4))", opacity: sh.status === "full" ? 0.55 : 1 }} dangerouslySetInnerHTML={{ __html: SVG_PIN(Math.round(size * (best ? 0.9 : 0.75)), Math.round(size * (best ? 1.2 : 1))) }} />
@@ -2620,7 +2616,6 @@ const ShelterSection = (districtCode: string | undefined) => {
   const chosenId = selShelter ?? best.id;
   return (
     <div className="mt-3 space-y-2">
-      {simBadge}
       <button
         type="button"
         onClick={() => setSelShelter(best.id)}
@@ -3266,7 +3261,6 @@ const PanelBody = () => {
             <ChevronDown className="w-4 h-4 -rotate-90" aria-hidden="true" />
           </button>
         </div>
-        <p className="mt-1.5 text-center">{simBadge}</p>
         <p className="mt-1.5 text-center text-xs text-rk-muted" aria-live="polite">
           {dayData.offset > 0
             ? `${tr("5-day outlook, issued", "৫ দিনের পূর্বাভাস, প্রকাশ")} ${formatIssued(issuedAt) ?? "—"} ${tr("(Bangladesh time)", "(বাংলাদেশ সময়)")}`
@@ -3540,7 +3534,7 @@ return (
       {/* Day strip: the main day navigation of the demo, with a Normal/Watch/Warning/Severe bar per day. */}
       <div className={`${routeMode ? "hidden lg:block" : ""} absolute left-2 right-2 bottom-[140px] lg:bottom-3 lg:left-3 lg:right-[128px] z-10 rounded-2xl border border-rk-line bg-rk-surface/95 shadow-[var(--rk-shadow-float)] backdrop-blur px-2 pt-1.5 pb-2`} role="group" aria-label={tr("Choose a forecast day", "পূর্বাভাসের দিন বেছে নিন")}>
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-1">
-          <span className="text-[11px] text-rk-muted">{tr("Not an official warning — see ffwc.gov.bd", "সরকারি সতর্কবার্তা নয় — ffwc.gov.bd দেখুন")}</span>
+          <span className="text-[11px] text-rk-muted">{tr("Not an official warning", "সরকারি সতর্কবার্তা নয়")}</span>
           <span className="ml-auto hidden sm:flex items-center gap-2 text-[11px] text-rk-ink">
             {([0, 1, 2] as Level[]).map((l) => (
               <span key={l} className="inline-flex items-center gap-1"><span aria-hidden="true" className="h-2.5 w-2.5 rounded-sm" style={{ background: LEVELS[l].color }} />{levelName(l)}</span>

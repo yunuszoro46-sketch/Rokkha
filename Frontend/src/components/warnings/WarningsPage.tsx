@@ -15,6 +15,7 @@ import { ChanceLegend } from "../rk/ChanceLegend";
 import { PageHeader } from "../rk/PageHeader";
 import { StatTile } from "../rk/StatTile";
 import { EmptyState, ErrorState, Skeleton } from "../rk/States";
+import { RiverWatch } from "./RiverWatch";
 import { DistrictMiniMap, VIEW_BOX, fillFor, useShapes, type DistrictShape } from "./DistrictMiniMap";
 
 type View = "map" | "shelters";
@@ -39,11 +40,13 @@ const ADVICE: Record<"danger" | "get_ready", { head: [string, string]; what: [st
     head: ["Flooding possible", "বন্যা হতে পারে"],
     what: ["Rivers may rise; low areas near rivers could flood.", "নদীর পানি বাড়তে পারে; নদীর কাছের নিচু এলাকা প্লাবিত হতে পারে।"],
     todo: [
-      "Pack an emergency bag (water, dry food, medicine, papers). Know your nearest shelter and the way there. Follow FFWC and local announcements.",
-      "জরুরি ব্যাগ গুছিয়ে রাখুন (পানি, শুকনো খাবার, ওষুধ, কাগজপত্র)। নিকটতম আশ্রয়কেন্দ্র ও সেখানে যাওয়ার পথ জেনে রাখুন। FFWC ও স্থানীয় ঘোষণা অনুসরণ করুন।",
+      "Pack an emergency bag (water, dry food, medicine, papers). Know your nearest shelter and the way there. Follow local announcements.",
+      "জরুরি ব্যাগ গুছিয়ে রাখুন (পানি, শুকনো খাবার, ওষুধ, কাগজপত্র)। নিকটতম আশ্রয়কেন্দ্র ও সেখানে যাওয়ার পথ জেনে রাখুন। স্থানীয় ঘোষণা অনুসরণ করুন।",
     ],
   },
 };
+
+const ROW_COLS = "xl:grid-cols-[minmax(0,1fr)_92px_128px_64px_88px_84px_330px] xl:items-center xl:gap-x-4";
 
 export function WarningsPage({ bn, onOpenReport, onNavigate }: Props) {
   const tr = (en: string, b: string) => (bn ? b : en);
@@ -53,6 +56,7 @@ export function WarningsPage({ bn, onOpenReport, onNavigate }: Props) {
   const [query, setQuery] = useState("");
   const [division, setDivision] = useState("");
   const [all, setAll] = useState<Record<string, boolean>>({});
+  const [sort, setSort] = useState<"chance" | "rain" | "river" | "name">("chance");
   const [hover, setHover] = useState<{ pcode: string; x: number; y: number } | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
@@ -103,6 +107,16 @@ export function WarningsPage({ bn, onOpenReport, onNavigate }: Props) {
     }
     return { up, down };
   }, [prevDay, dayData]);
+
+  const sorted = [...shown].sort((a, b) =>
+    sort === "rain" ? (b.features?.rain_7d ?? 0) - (a.features?.rain_7d ?? 0)
+    : sort === "river" ? (b.features?.river_vs_30d_mean ?? 0) - (a.features?.river_vs_30d_mean ?? 0)
+    : sort === "name" ? name(a).localeCompare(name(b), bn ? "bn" : "en")
+    : b.probability - a.probability
+  );
+
+  // Every district's chance on every day of the week, for the row trend bars.
+  const trendOf = (pcode: string) => days.map((d) => ({ date: d.date, row: d.predictions.find((p) => p.pcode === pcode) }));
 
   // A district picked elsewhere (or on the big map) scrolls its card into view.
   useEffect(() => {
@@ -252,6 +266,15 @@ export function WarningsPage({ bn, onOpenReport, onNavigate }: Props) {
             {tr("Active warnings", "চলমান সতর্কবার্তা")} <span className="text-rk-muted">({num(warnings.length)})</span>
           </h2>
           <div className="flex flex-wrap gap-2">
+            <label>
+              <span className="sr-only">{tr("Sort by", "সাজান")}</span>
+              <select value={sort} onChange={(e) => setSort(e.target.value as typeof sort)} className="h-10 rounded-xl border border-rk-line bg-rk-surface px-3 text-rk-small text-rk-ink focus:border-rk-brand focus:outline-none">
+                <option value="chance">{tr("Highest risk first", "বেশি ঝুঁকি আগে")}</option>
+                <option value="rain">{tr("Most rain first", "বেশি বৃষ্টি আগে")}</option>
+                <option value="river">{tr("Highest rivers first", "উঁচু নদী আগে")}</option>
+                <option value="name">{tr("District A–Z", "জেলার নাম")}</option>
+              </select>
+            </label>
             <label className="relative">
               <span className="sr-only">{tr("Find a district", "জেলা খুঁজুন")}</span>
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-rk-muted" aria-hidden="true" />
@@ -271,12 +294,12 @@ export function WarningsPage({ bn, onOpenReport, onNavigate }: Props) {
           {!dayData && <Skeleton className="h-40 w-full" label={tr("Loading warnings…", "সতর্কবার্তা লোড হচ্ছে…")} />}
           {dayData && warnings.length === 0 && (
             <EmptyState title={tr("No district is at Danger or Get ready on this day.", "এই দিনে কোনো জেলা বিপদ বা প্রস্তুতি স্তরে নেই।")}>
-              {tr("Low risk is not the same as safe. Keep following FFWC and local announcements.", "কম ঝুঁকি মানেই নিরাপদ নয়। FFWC ও স্থানীয় ঘোষণা অনুসরণ করুন।")}
+              {tr("Low risk is not the same as safe. Keep following local announcements.", "কম ঝুঁকি মানেই নিরাপদ নয়। স্থানীয় ঘোষণা অনুসরণ করুন।")}
             </EmptyState>
           )}
           {dayData && warnings.length > 0 && shown.length === 0 && <EmptyState title={tr("No warning matches this search.", "এই খোঁজে কোনো সতর্কবার্তা নেই।")} />}
           {(["danger", "get_ready"] as const).map((lev) => {
-            const group = shown.filter((w) => w.level === lev);
+            const group = sorted.filter((w) => w.level === lev);
             if (!group.length) return null;
             const a = ADVICE[lev];
             const s = LEVELS[lev];
@@ -298,37 +321,65 @@ export function WarningsPage({ bn, onOpenReport, onNavigate }: Props) {
                     <span><b className="text-rk-forest">{tr("What to do now: ", "এখন যা করবেন: ")}</b>{tr(a.todo[0], a.todo[1])}</span>
                   </p>
                 </div>
+                <div aria-hidden="true" className={`hidden border-b border-rk-line bg-rk-page px-4 py-1.5 text-[11px] font-bold uppercase tracking-wide text-rk-muted xl:grid ${ROW_COLS}`}>
+                  <span>{tr("District", "জেলা")}</span>
+                  <span>{tr("Chance", "সম্ভাবনা")}</span>
+                  <span>{tr("8-day trend", "৮ দিনের ধারা")}</span>
+                  <span>{tr("Peak", "সর্বোচ্চ")}</span>
+                  <span>{tr("Rain, 7 days", "৭ দিনের বৃষ্টি")}</span>
+                  <span>{tr("River", "নদী")}</span>
+                  <span />
+                </div>
                 <ul className="divide-y divide-rk-line bg-rk-surface">
                   {(all[lev] || group.length <= 8 || query || group.some((w) => w.pcode === district) ? group : group.slice(0, 6)).map((w) => {
                     const before = prevDay?.predictions.find((p) => p.pcode === w.pcode)?.probability ?? null;
                     const delta = before === null ? null : Math.round((w.probability - before) * 100);
                     const on = district === w.pcode;
+                    const trend = trendOf(w.pcode);
+                    const peak = trend.reduce((a, b) => ((b.row?.probability ?? -1) > (a.row?.probability ?? -1) ? b : a), trend[0]);
+                    const rain = w.features?.rain_7d;
+                    const river = w.features?.river_vs_30d_mean;
                     return (
                       <li key={w.pcode}>
-                        <article data-warning={w.pcode} aria-labelledby={`rk-w-${w.pcode}`} className={`flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5 ${on ? "bg-rk-brand-soft" : ""}`}>
-                          <div className="min-w-0 flex-1 basis-40 md:flex md:items-baseline md:gap-2">
+                        <article data-warning={w.pcode} aria-labelledby={`rk-w-${w.pcode}`} className={`flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 transition-colors hover:bg-rk-page xl:grid ${ROW_COLS} ${on ? "bg-rk-brand-soft" : ""}`}>
+                          <div className="min-w-0 flex-1 basis-40">
                             <h3 id={`rk-w-${w.pcode}`} className="truncate text-rk-body font-bold text-rk-forest">
                               <span className="sr-only">{bn ? s.bn : s.en}: </span>{name(w)}
                             </h3>
                             <p className="truncate text-rk-small text-rk-muted">{tr(`${w.division} division`, `${divName(w.division)} বিভাগ`)}</p>
                           </div>
-                          <div className="w-28 shrink-0">
-                            <p className="font-display text-rk-heading leading-tight text-rk-forest">{pct(w.probability)}</p>
-                            <div className="mt-0.5 h-1.5 w-full rounded-full bg-rk-secondary" aria-hidden="true">
-                              <div className="h-full rounded-full" style={{ width: `${Math.min(100, w.probability * 100)}%`, background: s.color }} />
-                            </div>
+                          <div>
+                            <p className="flex items-baseline gap-1.5">
+                              <span className="font-display text-rk-heading leading-tight text-rk-forest">{pct(w.probability)}</span>
+                              {delta !== null && delta !== 0 && (
+                                <span className="inline-flex items-center text-[12px] font-bold" style={{ color: delta > 0 ? LEVELS.danger.ink : LEVELS.low.ink }} title={tr("Change since the day before, in points", "আগের দিনের তুলনায় পরিবর্তন")}>
+                                  {delta > 0 ? <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" /> : <ArrowDownRight className="h-3.5 w-3.5" aria-hidden="true" />}
+                                  {num(Math.abs(delta))}
+                                </span>
+                              )}
+                            </p>
                           </div>
-                          <p className="w-36 shrink-0 text-rk-small font-semibold" style={{ color: delta && delta > 0 ? LEVELS.danger.ink : LEVELS.low.ink }}>
-                            {delta !== null && delta !== 0 ? (
-                              <span className="inline-flex items-center gap-0.5">
-                                {delta > 0 ? <ArrowUpRight className="h-4 w-4" aria-hidden="true" /> : <ArrowDownRight className="h-4 w-4" aria-hidden="true" />}
-                                {tr(`${delta > 0 ? "+" : "−"}${Math.abs(delta)} pts vs day before`, `আগের দিনের চেয়ে ${num(Math.abs(delta))} ${delta > 0 ? "বেশি" : "কম"}`)}
+                          <div className="flex h-9 w-32 items-end gap-[3px]" role="img" aria-label={tr(`Chance over eight days, highest ${peak.row?.probability != null ? Math.round(peak.row.probability * 100) : 0} percent on ${dayName(peak.date)}`, `আট দিনের ধারা, সর্বোচ্চ ${dayName(peak.date)}`)}>
+                            {trend.map((t) => (
+                              <span
+                                key={t.date}
+                                onClick={() => setDay(t.date)}
+                                title={`${dayName(t.date)}: ${t.row?.probability != null ? pct(t.row.probability) : "—"}`}
+                                className={`flex h-full flex-1 cursor-pointer items-end rounded-sm ${t.date === day ? "bg-rk-secondary ring-1 ring-rk-forest" : ""}`}
+                              >
+                                <span className="block w-full rounded-sm" style={{ height: `${Math.max(8, (t.row?.probability ?? 0) * 100)}%`, background: LEVELS[t.row?.level ?? "no_data"].color }} />
                               </span>
-                            ) : (
-                              <span className="text-rk-muted">{tr("Same as day before", "আগের দিনের মতো")}</span>
-                            )}
+                            ))}
+                          </div>
+                          <p className="text-rk-small font-semibold text-rk-ink">{peak.date === day ? tr("This day", "এই দিন") : fmt(peak.date, { weekday: "short", day: "numeric" })}</p>
+                          <p className="text-rk-small text-rk-ink">
+                            {rain != null ? <><b className="text-rk-forest">{num(Math.round(rain))}</b> {tr("mm", "মিমি")}</> : "—"}
+                            <span className="ml-1 text-rk-muted xl:hidden">{tr("rain", "বৃষ্টি")}</span>
                           </p>
-                          <div className="flex shrink-0 flex-wrap gap-1.5">
+                          <p className="text-rk-small text-rk-ink">
+                            {river != null ? <><b className="text-rk-forest">{num(river.toFixed(1))}×</b> <span className="text-rk-muted">{tr("usual", "স্বাভাবিক")}</span></> : "—"}
+                          </p>
+                          <div className="flex shrink-0 gap-1.5 xl:justify-end">
                             <CardAction icon={MapIcon} onClick={() => openOnMap(w.pcode)}>{tr("Map", "মানচিত্র")}</CardAction>
                             <CardAction icon={Building2} onClick={() => { setDistrict(w.pcode); onNavigate("shelters"); }}>{tr("Shelters", "আশ্রয়কেন্দ্র")}</CardAction>
                             <CardAction icon={FileText} onClick={() => onOpenReport(w.pcode, w.name)}>{tr("Report", "প্রতিবেদন")}</CardAction>
@@ -349,13 +400,13 @@ export function WarningsPage({ bn, onOpenReport, onNavigate }: Props) {
         </div>
       </section>
 
+      {day && <RiverWatch day={day} bn={bn} onPick={openOnMap} />}
+
       <p className="rounded-2xl border border-rk-line bg-rk-surface px-4 py-3 text-rk-small text-rk-ink">
-        <b className="text-rk-forest">{tr("Note: ", "দ্রষ্টব্য: ")}</b>
         {tr(
-          "Rokkha warnings come from a flood model run every morning on rainfall, river flow and satellite data. They help you prepare early; they are not the government's official warning. For official river levels and warnings see ",
-          "রক্ষার সতর্কবার্তা প্রতিদিন সকালে বৃষ্টি, নদীপ্রবাহ ও স্যাটেলাইট তথ্যে চালানো বন্যা মডেল থেকে আসে। এগুলো আগাম প্রস্তুতির জন্য; সরকারি সতর্কবার্তা নয়। সরকারি নদীর উচ্চতা ও সতর্কবার্তা: "
-        )}
-        <a href="https://www.ffwc.gov.bd/" target="_blank" rel="noopener noreferrer" className="font-semibold text-rk-brand-strong underline underline-offset-2">ffwc.gov.bd</a>.{" "}
+          "Rokkha updates every morning from rainfall, river flow and satellite data. It is not an official government warning.",
+          "রক্ষা প্রতিদিন সকালে বৃষ্টি, নদীপ্রবাহ ও স্যাটেলাইট তথ্যে হালনাগাদ হয়। এটি সরকারি সতর্কবার্তা নয়।"
+        )}{" "}
         <span className="inline-flex items-center gap-1 font-semibold">
           <Phone className="h-3.5 w-3.5" aria-hidden="true" />
           {tr("In danger call ", "বিপদে ফোন করুন ")}<a href="tel:999" className="underline">{num(999)}</a>

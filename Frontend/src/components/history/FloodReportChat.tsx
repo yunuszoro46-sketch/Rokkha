@@ -2,7 +2,6 @@
 import { useEffect, useRef, useState } from "react";
 import { answerQuestion, loadNarratives, type ChatAnswer } from "@/lib/ffwc/chat";
 import { FFWC_CREDIT } from "@/lib/ffwc/data";
-import { RealDataBadge } from "./AreaPanel";
 
 type Msg = { role: "user" | "bot"; answer?: ChatAnswer; text?: string };
 
@@ -33,7 +32,6 @@ export function FloodReportChat({ bn, onClose, initialQuestion }: { bn: boolean;
       <div className="flex items-center justify-between border-b border-rk-line px-3.5 py-2.5">
         <span className="flex items-center gap-2">
           <span className="text-[14px] font-bold text-rk-forest">{bn ? "বন্যা প্রতিবেদন প্রশ্নোত্তর" : "Flood report Q&A"}</span>
-          <RealDataBadge bn={bn} />
         </span>
         <button type="button" onClick={onClose} aria-label={bn ? "বন্ধ করুন" : "Close"} className="rounded-full p-1 text-rk-muted hover:bg-rk-secondary">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>

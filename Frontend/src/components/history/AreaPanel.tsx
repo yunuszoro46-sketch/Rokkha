@@ -13,15 +13,6 @@ function excerptsFor(narratives: Narrative[], districtName: string, stationNames
 
 const toBn = (v: number | string) => String(v).replace(/\d/g, (d) => "০১২৩৪৫৬৭৮৯"[+d]);
 
-/** Marks a panel whose content comes from the real FFWC annual reports. */
-export function RealDataBadge({ bn }: { bn: boolean }) {
-  return (
-    <span className="mt-0.5 inline-flex items-center rounded-full bg-[#E3F1EA] px-2 py-0.5 text-[10.5px] font-bold text-[#1F684D]">
-      {bn ? "আসল তথ্য: FFWC প্রতিবেদন" : "Real data: FFWC reports"}
-    </span>
-  );
-}
-
 export function AreaPanel({
   districtName,
   point,
@@ -62,7 +53,6 @@ export function AreaPanel({
       <div className="flex items-start justify-between gap-2">
         <div>
           <div className="text-[15px] font-bold text-rk-forest">{districtName}</div>
-          <RealDataBadge bn={bn} />
         </div>
         <button type="button" onClick={onClose} aria-label={bn ? "বন্ধ করুন" : "Close"} className="rounded-full p-1 text-rk-muted hover:bg-rk-secondary">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
