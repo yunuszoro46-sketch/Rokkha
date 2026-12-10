@@ -30,10 +30,10 @@ interface LevelStyle {
 }
 
 export const LEVELS: Record<FloodLevel, LevelStyle> = {
-  low: { en: "Low risk", bn: "কম ঝুঁকি", color: "#CFD9CC", on: "#173D32", soft: "#EEF3EE", ink: "#2F5B3A", icon: "CircleCheck" },
-  get_ready: { en: "Get ready", bn: "প্রস্তুত থাকুন", color: "#E9B949", on: "#173D32", soft: "#FBF1DC", ink: "#85540F", icon: "TriangleAlert" },
-  danger: { en: "Danger", bn: "বিপদ", color: "#B3392D", on: "#FFFFFF", soft: "#F8E9E5", ink: "#A63D32", icon: "OctagonAlert" },
-  no_data: { en: "No data", bn: "তথ্য নেই", color: "#C9C5BA", on: "#173D32", soft: "#F1EEE8", ink: "#4F5F53", icon: "CircleHelp" },
+  low: { en: "Low risk", bn: "কম ঝুঁকি", color: "#2E9E5B", on: "#FFFFFF", soft: "#EAF7EF", ink: "#156B3D", icon: "CircleCheck" },
+  get_ready: { en: "Get ready", bn: "প্রস্তুত থাকুন", color: "#F5A623", on: "#173D32", soft: "#FEF6E0", ink: "#9A6300", icon: "TriangleAlert" },
+  danger: { en: "Danger", bn: "বিপদ", color: "#DC2626", on: "#FFFFFF", soft: "#FDECEC", ink: "#B91C1C", icon: "OctagonAlert" },
+  no_data: { en: "No data", bn: "তথ্য নেই", color: "#F0E6D2", on: "#173D32", soft: "#F7F3EA", ink: "#4F5F53", icon: "CircleHelp" },
 };
 
 export const levelWord = (level: FloodLevel, bn: boolean) => (bn ? LEVELS[level].bn : LEVELS[level].en);
@@ -50,13 +50,14 @@ export function levelFromChance(p: number | null | undefined): FloodLevel {
 /** Rank for sorting (danger first). */
 export const LEVEL_RANK: Record<FloodLevel, number> = { danger: 0, get_ready: 1, low: 2, no_data: 3 };
 
-/** Colour stops by chance: pale sage -> amber at "Get ready" -> red at "Danger" -> deep red near certain. */
+/** Colour stops by chance: warm cream -> yellow -> amber/orange at "Get ready" -> vivid red at "Danger". */
 export const CHANCE_RAMP: [number, string][] = [
-  [0, "#DCE4D8"],
-  [0.1, "#CFD9CC"],
-  [THRESHOLDS.watch, "#E9B949"],
-  [THRESHOLDS.alert, "#B3392D"],
-  [0.95, "#7A2219"],
+  [0, "#F5EAD0"],
+  [0.1, "#F7DFA0"],
+  [THRESHOLDS.watch, "#F6C344"],
+  [0.28, "#F59E42"],
+  [THRESHOLDS.alert, "#E04646"],
+  [0.95, "#C82828"],
 ];
 
 /** MapLibre expression: blend the fill by a 0-1 chance (in Lab space, so the mix stays clean). */

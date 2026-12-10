@@ -856,8 +856,8 @@ const FloodMapView: React.FC<Props & { week: ScenarioWeek }> = ({ lang, week, on
             },
           },
           layers: [
-            { id: "bg", type: "background", paint: { "background-color": "#F4F0E6" } },
-            { id: "osm", type: "raster", source: "osm", paint: { "raster-saturation": -0.65, "raster-opacity": 0.82, "raster-contrast": -0.08 } },
+            { id: "bg", type: "background", paint: { "background-color": "#FAF8F2" } },
+            { id: "osm", type: "raster", source: "osm", paint: { "raster-saturation": -0.75, "raster-opacity": 0.14, "raster-contrast": -0.05 } },
             // Copernicus DEM GLO-90 colour relief + hillshade, pre-rendered for zoom 6-9 (Backend/scripts/build_map_context.py).
             { id: "terrain", type: "raster", source: "terrain", layout: { visibility: "none" }, paint: { "raster-opacity": 0.92 } },
           ],
@@ -894,7 +894,7 @@ const FloodMapView: React.FC<Props & { week: ScenarioWeek }> = ({ lang, week, on
           source: "districts",
           paint: {
             "fill-color": ["to-color", ["coalesce", ["feature-state", "color"], "#C9C5BA"]],
-            "fill-opacity": ["case", hover, 0.9, ["boolean", ["feature-state", "dim"], false], 0.28, 0.74],
+            "fill-opacity": ["case", hover, 0.96, ["boolean", ["feature-state", "dim"], false], 0.4, 0.92],
             "fill-opacity-transition": { duration: 250 },
           } as any,
         });
@@ -957,7 +957,7 @@ const FloodMapView: React.FC<Props & { week: ScenarioWeek }> = ({ lang, week, on
         map.addLayer({ id: "sel-district", type: "line", source: "districts", filter: ["==", ["get", "pcode"], ""], paint: { "line-color": "#173D32", "line-width": 3.2 } });
         map.addLayer({ id: "sel-district-fine", type: "line", source: "upazilas", filter: ["==", ["get", "outline"], true], paint: { "line-color": "#173D32", "line-width": 3.4 } });
         map.addLayer({ id: "sel-upazila", type: "line", source: "upazilas", filter: ["==", ["get", "pcode"], ""], paint: { "line-color": "#247A5B", "line-width": 3, "line-opacity": 0.95 } });
-        map.addLayer({ id: "mask-fill", type: "fill", source: "mask", paint: { "fill-color": "#F4F0E6", "fill-opacity": 1 } }); // Bangladesh only: nothing of the neighbours shows
+        map.addLayer({ id: "mask-fill", type: "fill", source: "mask", paint: { "fill-color": "#FAF8F2", "fill-opacity": 1 } }); // Bangladesh only: nothing of the neighbours shows
         map.addLayer({ id: "mask-line", type: "line", source: "mask", paint: { "line-color": "#173D32", "line-width": 2, "line-opacity": 0.85 } });
         // River-flow stations: a ring with a centre dot (never mistaken for an area), status colour inside.
         map.addSource("stations", { type: "geojson", data: EMPTY_FC, promoteId: "id" });
@@ -3223,9 +3223,9 @@ const DaySummary = () => {
   let cumulativePct = 0;
 
   return (
-    <section aria-labelledby="rk-day-summary" className="space-y-3">
-      {/* Today Summary Card */}
-      <div className="rounded-2xl border border-rk-line bg-white p-3.5 shadow-sm">
+    <section aria-labelledby="rk-day-summary" className="space-y-2.5">
+      {/* Today Summary (clean, borderless section matching reference) */}
+      <div className="px-0.5">
         <div className="flex flex-wrap items-center justify-between gap-1">
           <h2 id="rk-day-summary" className="text-[14px] font-bold text-rk-forest">
             {offsetLabel(dayData.offset)} · {shortDay(day)}
@@ -3235,25 +3235,26 @@ const DaySummary = () => {
           </span>
         </div>
 
-        <ul className="mt-2.5 grid grid-cols-3 gap-2">
+        <ul className="mt-2 grid grid-cols-3 gap-2">
           {([0, 1, 2] as Level[]).map((l) => {
             const bgMap = ["#EAF7EF", "#FEF6E0", "#FDECEC"][l];
+            const borderMap = ["#CBEAD7", "#F7E2B2", "#FAD2D2"][l];
             const inkMap = ["#156B3D", "#9A6300", "#B91C1C"][l];
             return (
-              <li key={l} className="rounded-xl px-2 py-2.5 text-center transition-colors duration-300" style={{ background: bgMap }}>
-                <span className="block text-[20px] font-extrabold leading-none" style={{ color: inkMap }}>{n(dayData.counts[l])}</span>
+              <li key={l} className="rounded-xl border px-2 py-2 text-center transition-colors duration-300" style={{ background: bgMap, borderColor: borderMap }}>
+                <span className="block text-[19px] font-extrabold leading-none" style={{ color: inkMap }}>{n(dayData.counts[l])}</span>
                 <span className="mt-1 block text-[11px] font-semibold leading-tight" style={{ color: inkMap }}>{levelName(l)}</span>
               </li>
             );
           })}
         </ul>
 
-        <p className="mt-2 flex items-center gap-1 text-[11.5px] text-rk-muted">
+        <p className="mt-1.5 flex items-center gap-1 text-[11.5px] text-rk-muted">
           <span>{tr(`${scenario.covered} districts · ${notCovered} not covered`, `${n(scenario.covered)}টি জেলা · ${n(notCovered)}টি আওতার বাইরে`)}</span>
           <Info className="w-3.5 h-3.5 text-rk-muted/70 shrink-0" aria-hidden="true" />
         </p>
 
-        <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-[11px]">
+        <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px]">
           <span className="inline-flex items-center gap-1 rounded-md bg-[#FDECEC] px-2 py-0.5 font-semibold text-[#B91C1C]">
             ▲ {n(up.length)} {tr("went up", "বেড়েছে")}
           </span>
@@ -3268,17 +3269,17 @@ const DaySummary = () => {
       </div>
 
       {/* District Status Overview */}
-      <div className="rounded-2xl border border-rk-line bg-white p-3.5 shadow-sm">
+      <div className="rounded-2xl border border-rk-line bg-white p-3 shadow-sm">
         <h3 className="text-[13px] font-bold text-rk-forest">{tr("District Status Overview", "জেলার অবস্থা বিবরণী")}</h3>
-        <div className="mt-2.5 grid grid-cols-2 gap-x-3 gap-y-1.5">
-          {overviewList.map(([pc]) => {
+        <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1">
+          {(showAllDistricts ? sortedByProb : sortedByProb.slice(0, 7)).map(([pc]) => {
             const l = levels.get(pc) ?? 0;
             return (
               <button
                 key={pc}
                 type="button"
                 onClick={() => open(pc)}
-                className="flex items-center justify-between gap-1.5 rounded-lg px-1.5 py-1 text-left hover:bg-rk-secondary/60 transition-colors min-w-0"
+                className="flex items-center justify-between gap-1.5 rounded-lg px-1 py-0.5 text-left hover:bg-rk-secondary/60 transition-colors min-w-0"
               >
                 <span className="flex items-center gap-1.5 min-w-0">
                   <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: LEVELS[l].color }} />
@@ -3288,24 +3289,35 @@ const DaySummary = () => {
               </button>
             );
           })}
+          {!showAllDistricts && (
+            <button
+              type="button"
+              onClick={() => setShowAllDistricts(true)}
+              className="flex items-center justify-end text-[11.5px] font-semibold text-[#165B43] hover:underline px-1 py-0.5"
+            >
+              {tr("View all districts →", "সব জেলা দেখুন →")}
+            </button>
+          )}
         </div>
-        <div className="mt-2 flex justify-end">
-          <button
-            type="button"
-            onClick={() => setShowAllDistricts((v) => !v)}
-            className="text-[11.5px] font-semibold text-[#165B43] hover:underline inline-flex items-center gap-1"
-          >
-            {showAllDistricts ? tr("Show fewer districts", "কম জেলা দেখুন") : tr("View all districts →", "সব জেলা দেখুন →")}
-          </button>
-        </div>
+        {showAllDistricts && (
+          <div className="mt-2 flex justify-end">
+            <button
+              type="button"
+              onClick={() => setShowAllDistricts(false)}
+              className="text-[11.5px] font-semibold text-[#165B43] hover:underline"
+            >
+              {tr("Show fewer districts", "কম জেলা দেখুন")}
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Two-column: Highest Risk Districts & Across Bangladesh Donut */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
         <div className="rounded-2xl border border-rk-line bg-white p-3 shadow-sm">
           <div className="flex items-center justify-between gap-1">
-            <h3 className="text-[10.5px] font-bold uppercase tracking-wider text-rk-muted">{tr("Highest risk districts", "সর্বোচ্চ ঝুঁকিপূর্ণ জেলা")}</h3>
-            <button type="button" onClick={() => setShowAllDistricts(true)} className="text-[10.5px] font-semibold text-[#165B43] hover:underline shrink-0">
+            <h3 className="text-[10px] font-bold uppercase tracking-wider text-rk-muted">{tr("Highest risk districts", "সর্বোচ্চ ঝুঁকিপূর্ণ জেলা")}</h3>
+            <button type="button" onClick={() => setShowAllDistricts(true)} className="rounded-md border border-rk-line px-1.5 py-0.5 text-[10px] font-semibold text-rk-forest hover:bg-rk-secondary shrink-0">
               {tr("View full list", "পূর্ণ তালিকা")}
             </button>
           </div>
@@ -3314,8 +3326,8 @@ const DaySummary = () => {
               const l = levels.get(pc) ?? 0;
               return (
                 <li key={pc}>
-                  <button type="button" onClick={() => open(pc)} className="w-full py-1 px-1 rounded-lg flex items-center gap-1.5 text-left hover:bg-rk-secondary/70 transition-colors">
-                    <span className="w-3.5 text-[11px] font-mono text-rk-muted shrink-0">{n(i + 1)}</span>
+                  <button type="button" onClick={() => open(pc)} className="w-full py-0.5 px-1 rounded-lg flex items-center gap-1.5 text-left hover:bg-rk-secondary/70 transition-colors">
+                    <span className="w-3 text-[11px] font-mono text-rk-muted shrink-0">{n(i + 1)}</span>
                     <span className="flex-1 truncate text-[12px] font-semibold text-rk-forest">{districtName(pc)}</span>
                     {levelBadge(l)}
                     <span className="text-right font-mono text-[11px] font-semibold text-rk-ink shrink-0">{chanceText(prob)}</span>
@@ -3328,9 +3340,9 @@ const DaySummary = () => {
         </div>
 
         <div className="rounded-2xl border border-rk-line bg-white p-3 shadow-sm flex flex-col justify-between">
-          <h3 className="text-[10.5px] font-bold uppercase tracking-wider text-rk-muted">{tr(`Across Bangladesh (${n(totalDist)} districts)`, `সারা বাংলাদেশে (${n(totalDist)} জেলা)`)}</h3>
-          <div className="mt-2 flex items-center gap-3">
-            <svg viewBox="0 0 80 80" className="h-20 w-20 shrink-0 -rotate-90" aria-hidden="true">
+          <h3 className="text-[10px] font-bold uppercase tracking-wider text-rk-muted">{tr(`Across Bangladesh (${n(totalDist)} districts)`, `সারা বাংলাদেশে (${n(totalDist)} জেলা)`)}</h3>
+          <div className="mt-2 flex items-center gap-2.5">
+            <svg viewBox="0 0 80 80" className="h-[72px] w-[72px] shrink-0 -rotate-90" aria-hidden="true">
               {donutSegments.map((seg, idx) => {
                 const pct = seg.count / totalDist;
                 const dashArray = `${pct * circumference} ${circumference}`;
@@ -3417,27 +3429,6 @@ const PanelBody = () => {
       {!point && !selStation && !sel.district && DaySummary()}
 
       {RegionPanel()}
-
-      {/* Check a spot (coordinates fallback) */}
-      <details className="rounded-2xl border border-rk-line bg-white px-3.5 py-2.5 shadow-sm">
-        <summary className="cursor-pointer text-[12px] font-semibold text-rk-muted flex items-center gap-1.5">
-          <MapPin className="w-3.5 h-3.5 text-rk-brand" aria-hidden="true" />
-          {tr("Check by GPS or coordinates", "জিপিএস বা স্থানাঙ্ক দিয়ে যাচাই করুন")}
-        </summary>
-        <div className="mt-2.5 space-y-2">
-          <button type="button" onClick={locateMe} disabled={locating} className="h-9 w-full rounded-xl border border-rk-line font-semibold text-[12.5px] text-rk-forest inline-flex items-center justify-center gap-2 hover:bg-rk-secondary">
-            {locating ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" /> : <Crosshair className="w-3.5 h-3.5" aria-hidden="true" />}
-            {tr("Use my location", "আমার অবস্থান ব্যবহার করুন")}
-          </button>
-          {gpsIssueBox()}
-          <form onSubmit={submitCoords} className="flex gap-2">
-            <label htmlFor="rk-coords" className="sr-only">{tr("Latitude, longitude", "অক্ষাংশ, দ্রাঘিমাংশ")}</label>
-            <input id="rk-coords" value={coordText} onChange={(e) => setCoordText(e.target.value)} placeholder="24.85, 91.14" inputMode="decimal" className="h-9 flex-1 min-w-0 rounded-xl border border-rk-line px-3 font-mono text-[13px]" aria-describedby={coordError ? "rk-coords-err" : undefined} />
-            <button type="submit" className="h-9 px-3.5 rounded-xl bg-[#165B43] text-white text-[12.5px] font-bold">{tr("Check", "যাচাই")}</button>
-          </form>
-          {coordError && <p id="rk-coords-err" className="text-[12px] text-rk-danger" role="alert">{coordError}</p>}
-        </div>
-      </details>
     </div>
   );
 
@@ -3538,7 +3529,7 @@ const placeTitle = current ? placeName(current, bn) : tr("Bangladesh", "বা�
 
 return (
   <div
-    className="rk-map-explorer relative grid lg:grid-cols-[minmax(0,1fr)_430px] lg:gap-4 lg:h-[calc(100vh-96px)] lg:min-h-[640px]"
+    className="rk-map-explorer relative grid lg:grid-cols-[minmax(0,1fr)_440px] lg:gap-4 lg:min-h-[calc(100vh-96px)]"
     // Play stops on any manual interaction except pressing Play/Pause itself.
     onPointerDownCapture={(e) => {
       if (playing && !(e.target as Element).closest?.("[data-rk-play]")) setPlaying(false);
@@ -3801,44 +3792,46 @@ return (
       </div>
     </div>
 
-    {/* PANEL — desktop side panel */}
-    <aside className="hidden lg:flex flex-col gap-2.5 min-h-0" aria-label={tr("Map details", "মানচিত্রের বিবরণ")}>
-      <div className="flex-1 min-h-0 overflow-y-auto rounded-2xl border border-rk-line bg-rk-page/60 px-3.5 py-3.5">
+    {/* PANEL — desktop side panel (clean card matching reference, no inner scrollbar) */}
+    <aside className="hidden lg:flex flex-col justify-between gap-2.5 rounded-2xl border border-rk-line bg-white/95 p-3.5 shadow-sm" aria-label={tr("Map details", "মানচিত্রের বিবরণ")}>
+      <div className="space-y-3">
         {isDesktop && PanelBody()}
       </div>
 
-      {/* External Chat with Rokkha Bot Banner (outside the scrollable box) */}
-      <div className="shrink-0 rounded-2xl border border-rk-line bg-white px-3.5 py-2.5 shadow-sm flex items-center gap-3">
-        <div className="shrink-0 flex items-center justify-center" aria-hidden="true">
-          <svg viewBox="0 0 44 44" className="h-11 w-11">
-            <rect x="8" y="12" width="28" height="22" rx="8" fill="#165B43" />
-            <rect x="12.5" y="16.5" width="19" height="11" rx="4.5" fill="#EAF7EF" />
-            <circle cx="17.5" cy="22" r="2.2" fill="#165B43" />
-            <circle cx="26.5" cy="22" r="2.2" fill="#165B43" />
-            <line x1="22" y1="6.5" x2="22" y2="12" stroke="#165B43" strokeWidth="2.5" strokeLinecap="round" />
-            <circle cx="22" cy="5.5" r="2.5" fill="#2E9E5B" />
-          </svg>
+      <div className="space-y-2 pt-1">
+        {/* Rokkha Bot Banner */}
+        <div className="rounded-2xl border border-[#CBEAD7] bg-gradient-to-r from-[#EAF7EF] via-[#F4FBF6] to-white px-3 py-2.5 flex items-center gap-2.5">
+          <div className="shrink-0 flex items-center justify-center" aria-hidden="true">
+            <svg viewBox="0 0 44 44" className="h-11 w-11">
+              <rect x="8" y="12" width="28" height="22" rx="8" fill="#165B43" />
+              <rect x="12.5" y="16.5" width="19" height="11" rx="4.5" fill="#EAF7EF" />
+              <circle cx="17.5" cy="22" r="2.2" fill="#165B43" />
+              <circle cx="26.5" cy="22" r="2.2" fill="#165B43" />
+              <line x1="22" y1="6.5" x2="22" y2="12" stroke="#165B43" strokeWidth="2.5" strokeLinecap="round" />
+              <circle cx="22" cy="5.5" r="2.5" fill="#2E9E5B" />
+            </svg>
+          </div>
+          <div className="flex-1 min-w-0">
+            <p className="text-[12.5px] font-bold text-rk-forest leading-tight">{tr("Need help understanding flood risk?", "বন্যার ঝুঁকি বুঝতে সাহায্য প্রয়োজন?")}</p>
+            <p className="text-[10.5px] text-rk-muted mt-0.5 leading-snug">{tr("I can answer your questions about your area, warnings, and what to do next.", "আপনার এলাকা, সতর্কতা ও করণীয় সম্পর্কে প্রশ্নের উত্তর দিতে পারি।")}</p>
+          </div>
+          <div className="shrink-0 flex flex-col items-end gap-1">
+            <button
+              type="button"
+              onClick={() => setFfwcChatOpen(true)}
+              className="h-8 px-3 rounded-xl bg-[#165B43] hover:bg-[#114835] text-white text-[11px] font-semibold inline-flex items-center gap-1 transition-colors whitespace-nowrap shadow-sm"
+            >
+              {tr("Chat with Rokkha Bot →", "রক্ষা বটের সাথে কথা বলুন →")}
+            </button>
+            <span className="inline-flex items-center gap-1 text-[10px] font-medium text-[#165B43]">
+              <span className="h-1.5 w-1.5 rounded-full bg-[#2E9E5B]" aria-hidden="true" />
+              {tr("Online · Always here to help", "অনলাইন · সর্বদা সহায়তায়")}
+            </span>
+          </div>
         </div>
-        <div className="flex-1 min-w-0">
-          <p className="text-[12.5px] font-bold text-rk-forest leading-tight">{tr("Need help understanding flood risk?", "বন্যার ঝুঁকি বুঝতে সাহায্য প্রয়োজন?")}</p>
-          <p className="text-[10.5px] text-rk-muted mt-0.5 leading-snug">{tr("I can answer your questions about your area, warnings, and what to do next.", "আপনার এলাকা, সতর্কতা ও করণীয় সম্পর্কে প্রশ্নের উত্তর দিতে পারি।")}</p>
-        </div>
-        <div className="shrink-0 flex flex-col items-end gap-1">
-          <button
-            type="button"
-            onClick={() => setFfwcChatOpen(true)}
-            className="h-8 px-3 rounded-xl bg-[#165B43] hover:bg-[#114835] text-white text-[11px] font-semibold inline-flex items-center gap-1 transition-colors whitespace-nowrap shadow-sm"
-          >
-            {tr("Chat with Rokkha Bot →", "রক্ষা বটের সাথে কথা বলুন →")}
-          </button>
-          <span className="inline-flex items-center gap-1 text-[10px] font-medium text-[#165B43]">
-            <span className="h-1.5 w-1.5 rounded-full bg-[#2E9E5B]" aria-hidden="true" />
-            {tr("Online · Always here to help", "অনলাইন · সর্বদা সহায়তায়")}
-          </span>
-        </div>
-      </div>
 
-      <p className="px-1 text-[10.5px] text-rk-muted">{GEO_ATTRIBUTION} · © OpenStreetMap contributors</p>
+        <p className="text-[10px] text-rk-muted">{GEO_ATTRIBUTION} · © OpenStreetMap contributors</p>
+      </div>
     </aside>
   </div>
 );
