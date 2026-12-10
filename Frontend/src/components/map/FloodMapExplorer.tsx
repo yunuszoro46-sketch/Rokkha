@@ -19,12 +19,14 @@ import {
   Activity,
   AlertTriangle,
   ArrowLeft,
+  Ban,
   Calendar as CalendarIcon,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
   ChevronUp,
   Crosshair,
+  Droplets,
   FileText,
   Home,
   Info,
@@ -35,11 +37,14 @@ import {
   Pause,
   Phone,
   Play,
+  RotateCcw,
+  Satellite,
   ShieldAlert,
   ShieldCheck,
   TrendingDown,
   TrendingUp,
   Search,
+  Waves,
   X,
 } from "lucide-react";
 import type { DistrictPrediction, PointFloodCheck } from "../../types/api";
@@ -720,6 +725,7 @@ const FloodMapView: React.FC<Props & { week: ScenarioWeek }> = ({ lang, week, on
   const [ffwcDistrict, setFfwcDistrict] = useState<{ name: string; point: LngLat } | null>(null);
   const [ffwcChatOpen, setFfwcChatOpen] = useState(false);
   const [showAllDistricts, setShowAllDistricts] = useState(false);
+  const [layerOpacity, setLayerOpacity] = useState(85);
   const [stationSeries, setStationSeries] = useState<RiverSeries[] | null>(null);
   useEffect(() => {
     getScenarioRivers().then(setStationSeries).catch(() => setStationSeries([]));
@@ -3432,69 +3438,157 @@ const PanelBody = () => {
     </div>
   );
 
+  const LAYER_META: Partial<Record<LayerId, { desc: { en: string; bn: string }; badge?: { en: string; bn: string } }>> = {
+    forecast: {
+      desc: { en: "7-day predictive inundation modeling", bn: "৭ দিনের বন্যার পূর্বাভাস মডেল" },
+      badge: { en: "LIVE MODEL", bn: "লাইভ মডেল" },
+    },
+    observed: {
+      desc: { en: "Near real-time radar flood mapping", bn: "সাম্প্রতিক রাডার বন্যা মানচিত্র" },
+    },
+    history: {
+      desc: { en: "Historical flood inundation archive", bn: "অতীতের বন্যার আর্কাইভ" },
+    },
+    hazard: {
+      desc: { en: "Hydrological floodplain hazard mapping", bn: "নদী-প্লাবনভূমির ঝুঁকি মানচিত্র" },
+    },
+    rain: {
+      desc: { en: "Accumulated rainfall observations", bn: "সঞ্চিত বৃষ্টিপাতের তথ্য" },
+    },
+    rainfc: {
+      desc: { en: "Short-range precipitation forecast", bn: "স্বল্পমেয়াদী বৃষ্টির পূর্বাভাস" },
+    },
+    river: {
+      desc: { en: "Modelled river discharge levels", bn: "মডেলভিত্তিক নদীর প্রবাহ" },
+    },
+  };
+
+  const layerIcon = (id: LayerId) => {
+    if (id === "forecast") return <TrendingUp className="w-4 h-4 text-[#165B43] shrink-0" aria-hidden="true" />;
+    if (id === "observed") return <Satellite className="w-4 h-4 text-rk-muted shrink-0" aria-hidden="true" />;
+    if (id === "history") return <CalendarIcon className="w-4 h-4 text-rk-muted shrink-0" aria-hidden="true" />;
+    if (id === "hazard" || id === "river") return <Waves className="w-4 h-4 text-rk-muted shrink-0" aria-hidden="true" />;
+    return <Droplets className="w-4 h-4 text-rk-muted shrink-0" aria-hidden="true" />;
+  };
+
   const layersContent = (
     <div className="space-y-3">
-      <label className="flex cursor-pointer items-center justify-between gap-2.5 rounded-xl border border-rk-line bg-rk-surface px-3 py-2.5">
-        <span>
-          <span className="block text-[14px] font-bold text-rk-forest">{tr("Expert view", "বিশেষজ্ঞ মোড")}</span>
-          <span className="block text-[12px] text-rk-muted">{tr("Satellite, rain, rivers and river-flow stations", "স্যাটেলাইট, বৃষ্টি, নদী ও নদী-প্রবাহ স্টেশন")}</span>
-        </span>
-        <input type="checkbox" checked={expertView} onChange={(e) => setExpertView(e.target.checked)} className="h-5 w-5 accent-[#247A5B]" />
-      </label>
-      {/* Only flood, weather and water groups; weather/water sit behind Expert view */}
+      {/* Expert View Card */}
+      <div className="rounded-2xl border border-rk-line bg-white p-3 shadow-sm">
+        <div className="flex items-start justify-between gap-2.5">
+          <div className="min-w-0">
+            <p className="text-[13.5px] font-bold text-rk-forest flex items-center gap-1.5">
+              <Satellite className="w-4 h-4 text-[#165B43] shrink-0" aria-hidden="true" />
+              {tr("Expert View", "বিশেষজ্ঞ মোড")}
+            </p>
+            <p className="text-[11.5px] text-rk-muted mt-0.5 leading-snug">
+              {tr("Satellite imagery, rainfall, river gauge & flow stations", "স্যাটেলাইট ছবি, বৃষ্টিপাত, নদী ও প্রবাহ স্টেশন")}
+            </p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={expertView}
+            aria-label={tr("Toggle Expert View", "বিশেষজ্ঞ মোড চালু/বন্ধ করুন")}
+            onClick={() => setExpertView((v) => !v)}
+            className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors ${expertView ? "bg-[#165B43]" : "bg-rk-line"}`}
+          >
+            <span className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform ${expertView ? "translate-x-5" : "translate-x-0"}`} />
+          </button>
+        </div>
+        <div className="mt-2">
+          <span className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${expertView ? "bg-[#EAF7EF] text-[#156B3D]" : "bg-rk-secondary text-rk-muted"}`}>
+            <span className={`h-1.5 w-1.5 rounded-full ${expertView ? "bg-[#2E9E5B]" : "bg-rk-muted"}`} aria-hidden="true" />
+            {tr("Live sensor data", "লাইভ সেন্সর তথ্য")}
+          </span>
+        </div>
+      </div>
+
+      {/* Layer Groups */}
       {(["flood", ...(expertView ? ["weather", "water"] : [])] as LayerGroup[]).map((g) => {
         const radios = LAYERS.filter((L) => L.group === g);
         const missing = UNAVAILABLE_LAYERS.filter((u) => u.group === g);
         const activeHere = radios.some((L) => L.id === layerId);
+        const optionCount = radios.length + (g === "flood" ? 1 : g === "water" ? 2 : 0);
         return (
-          <details key={g} open={g === "flood" || activeHere || g === "water"} className="rounded-xl border border-rk-line bg-rk-surface">
+          <details key={g} open={g === "flood" || activeHere || g === "water"} className="rounded-2xl border border-rk-line bg-white shadow-sm">
             <summary className="cursor-pointer list-none px-3 py-2.5 flex items-center justify-between text-[13px] font-bold text-rk-forest">
-              <span>{bn ? GROUP_LABEL[g].bn : GROUP_LABEL[g].en}</span>
-              <ChevronDown className="w-4 h-4 text-rk-muted" aria-hidden="true" />
+              <span className="inline-flex items-center gap-1.5">
+                <Droplets className="w-4 h-4 text-[#165B43] shrink-0" aria-hidden="true" />
+                <span>{g === "flood" ? tr("Flood Layers", "বন্যার স্তর") : (bn ? GROUP_LABEL[g].bn : GROUP_LABEL[g].en)}</span>
+                <span className="ml-1 rounded-md bg-[#F4F1EA] px-2 py-0.5 text-[10.5px] font-semibold text-rk-muted">
+                  {n(optionCount)} {tr("active options", "টি সক্রিয়")}
+                </span>
+              </span>
+              <ChevronUp className="w-4 h-4 text-rk-muted" aria-hidden="true" />
             </summary>
-            <div className="px-2 pb-2 space-y-1">
+            <div className="px-2.5 pb-2.5 space-y-1.5">
               {radios.map((L) => {
                 const v = sel.district ? L.value(sel.district.pcode, data, bn) : null;
                 const badge = v ? alertBadge(v.cls) : null;
+                const meta = LAYER_META[L.id];
+                const isSelected = layerId === L.id;
                 return (
-                  <label key={L.id} className={`flex cursor-pointer items-start gap-2.5 rounded-xl border px-3 py-2.5 ${layerId === L.id ? "border-rk-brand bg-rk-brand-soft" : "border-transparent hover:bg-rk-secondary"}`}>
-                    <input type="radio" name="rk-layer" value={L.id} checked={layerId === L.id} onChange={() => setLayerId(L.id)} className="mt-1 accent-[#247A5B]" />
-                    <span className="flex-1 min-w-0">
-                      <span className="flex flex-wrap items-center gap-1.5">
-                        <span className="text-[14px] font-semibold text-rk-forest">{bn ? L.label.bn : L.label.en}</span>
-                        {badge}
-                      </span>
-                      {v && <span className="mt-0.5 flex items-center gap-1.5 text-[13px] text-rk-muted"><span aria-hidden="true" className={`h-2.5 w-2.5 shrink-0 rounded-sm border ${isNodata(L, v.cls) ? "border-dashed" : "border-black/10"}`} style={{ background: classColor(L, v.cls) }} />{bn ? v.text.bn : v.text.en}</span>}
+                  <label key={L.id} className={`flex cursor-pointer items-center gap-2.5 rounded-xl border px-2.5 py-2 transition-colors ${isSelected ? "border-[#165B43] bg-[#EAF7EF]/70" : "border-rk-line bg-white hover:bg-rk-secondary/50"}`}>
+                    <input type="radio" name="rk-layer" value={L.id} checked={isSelected} onChange={() => setLayerId(L.id)} className="sr-only" />
+                    <span className={`h-4 w-4 shrink-0 rounded-full border flex items-center justify-center ${isSelected ? "border-[#165B43] bg-[#165B43]" : "border-rk-muted/50 bg-white"}`} aria-hidden="true">
+                      {isSelected && <span className="h-1.5 w-1.5 rounded-full bg-white" />}
                     </span>
+                    {layerIcon(L.id)}
+                    <span className="flex-1 min-w-0">
+                      <span className="block text-[12.5px] font-bold text-rk-forest leading-tight">{bn ? L.label.bn : L.label.en}</span>
+                      {meta && (
+                        <span className="block text-[11px] text-rk-muted truncate mt-0.5">{bn ? meta.desc.bn : meta.desc.en}</span>
+                      )}
+                      {v && (
+                        <span className="mt-0.5 flex items-center gap-1.5 text-[11px] text-rk-muted">
+                          <span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-sm border ${isNodata(L, v.cls) ? "border-dashed" : "border-black/10"}`} style={{ background: classColor(L, v.cls) }} />
+                          {bn ? v.text.bn : v.text.en}
+                        </span>
+                      )}
+                    </span>
+                    {badge ?? (meta?.badge && (
+                      <span className="shrink-0 rounded-md border border-[#CBEAD7] bg-white px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#156B3D]">
+                        {bn ? meta.badge.bn : meta.badge.en}
+                      </span>
+                    ))}
                   </label>
                 );
               })}
               {g === "flood" && (
-                <label className="flex cursor-pointer items-center justify-between gap-2.5 rounded-xl border border-transparent px-3 py-2 hover:bg-rk-secondary">
-                    <span className="flex items-center gap-2.5">
-                      <input type="checkbox" checked={ffwcMode} onChange={(e) => setFfwcMode(e.target.checked)} className="h-4 w-4 accent-[#247A5B]" />
-                      <span className="text-[14px] font-semibold text-rk-forest">{tr("Flood history", "বন্যার ইতিহাস")}</span>
+                <label className={`flex cursor-pointer items-center justify-between gap-2.5 rounded-xl border px-2.5 py-2 transition-colors ${ffwcMode ? "border-[#165B43] bg-[#EAF7EF]/70" : "border-rk-line bg-white hover:bg-rk-secondary/50"}`}>
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <input type="checkbox" checked={ffwcMode} onChange={(e) => setFfwcMode(e.target.checked)} className="h-4 w-4 accent-[#165B43] rounded" />
+                    <FileText className="w-4 h-4 text-rk-muted shrink-0" aria-hidden="true" />
+                    <span className="min-w-0">
+                      <span className="block text-[12.5px] font-bold text-rk-forest leading-tight">{tr("Flood History", "বন্যার ইতিহাস")}</span>
+                      <span className="block text-[11px] text-rk-muted truncate mt-0.5">{tr("Recorded major flood events database", "নথিভুক্ত প্রধান বন্যার তথ্যভাণ্ডার")}</span>
                     </span>
-                    {ffwcMode && <FfwcYearSelect year={ffwcYear} onChange={setFfwcYear} bn={bn} />}
+                  </span>
+                  {ffwcMode && <FfwcYearSelect year={ffwcYear} onChange={setFfwcYear} bn={bn} />}
                 </label>
               )}
               {g === "water" && (
                 <>
-                  <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-transparent px-3 py-2 hover:bg-rk-secondary">
-                    <input type="checkbox" checked={showStations} onChange={(e) => { setShowStations(e.target.checked); if (!e.target.checked) setSelStation(null); }} className="h-4 w-4 accent-[#247A5B]" />
-                    <span className="text-[14px] font-semibold text-rk-forest">{tr("River-flow stations", "নদী-প্রবাহ স্টেশন")}</span>
+                  <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-rk-line bg-white px-2.5 py-2 hover:bg-rk-secondary/50">
+                    <input type="checkbox" checked={showStations} onChange={(e) => { setShowStations(e.target.checked); if (!e.target.checked) setSelStation(null); }} className="h-4 w-4 accent-[#165B43]" />
+                    <span className="text-[12.5px] font-bold text-rk-forest">{tr("River-flow stations", "নদী-প্রবাহ স্টেশন")}</span>
                   </label>
-                  <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-transparent px-3 py-2 hover:bg-rk-secondary">
-                    <input type="checkbox" checked={showRivers} onChange={(e) => setShowRivers(e.target.checked)} className="h-4 w-4 accent-[#247A5B]" />
-                    <span className="flex items-center gap-2 text-[14px] font-semibold text-rk-forest"><span aria-hidden="true" className="inline-block h-0.5 w-5 rounded bg-[#4F8FA3]" /> {tr("Rivers", "নদী")}</span>
+                  <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-rk-line bg-white px-2.5 py-2 hover:bg-rk-secondary/50">
+                    <input type="checkbox" checked={showRivers} onChange={(e) => setShowRivers(e.target.checked)} className="h-4 w-4 accent-[#165B43]" />
+                    <span className="flex items-center gap-2 text-[12.5px] font-bold text-rk-forest"><span aria-hidden="true" className="inline-block h-0.5 w-5 rounded bg-[#4F8FA3]" /> {tr("Rivers", "নদী")}</span>
                   </label>
                 </>
               )}
               {missing.map((u) => (
-                <div key={u.label.en} className="rounded-lg border border-dashed border-rk-line px-3 py-1.5" aria-disabled="true">
-                  <span className="flex items-center justify-between gap-2 text-[13px] font-semibold text-rk-muted">
-                    {bn ? u.label.bn : u.label.en}
-                    <span className="shrink-0 rounded-full bg-rk-secondary px-2 py-0.5 text-[11px] font-semibold">{tr("Not available", "নেই")}</span>
+                <div key={u.label.en} className="rounded-xl border border-dashed border-rk-line bg-rk-page/40 px-2.5 py-2 flex items-center justify-between gap-2" aria-disabled="true">
+                  <span className="min-w-0">
+                    <span className="block text-[12.5px] font-bold text-rk-forest truncate">{bn ? u.label.bn : u.label.en}</span>
+                    <span className="block text-[11px] text-rk-muted truncate">{tr("High-res predictive flood depth extent", "উচ্চ-রেজল্যুশন বন্যার গভীরতার মানচিত্র")}</span>
+                  </span>
+                  <span className="shrink-0 inline-flex items-center gap-1 rounded-full bg-[#F4F1EA] px-2.5 py-0.5 text-[10.5px] font-semibold text-rk-muted">
+                    <Ban className="w-3 h-3" aria-hidden="true" />
+                    {current ? tr(`Not available in ${placeName(current, bn)}`, `${placeName(current, bn)}-এ নেই`) : tr("Not available", "নেই")}
                   </span>
                 </div>
               ))}
@@ -3502,19 +3596,70 @@ const PanelBody = () => {
           </details>
         );
       })}
+
+      {/* Bottom Layer Opacity & Reset Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-rk-line bg-white px-3 py-2 shadow-sm text-[11.5px]">
+        <label className="flex items-center gap-2 font-semibold text-rk-forest">
+          <span>{tr("Layer Opacity:", "স্বচ্ছতা:")} {n(layerOpacity)}%</span>
+          <input
+            type="range"
+            min={25}
+            max={100}
+            value={layerOpacity}
+            onChange={(e) => {
+              const val = Number(e.target.value);
+              setLayerOpacity(val);
+              const m = mapRef.current;
+              if (m && m.getLayer("districts-fill")) {
+                const op = val / 100;
+                const hov = ["boolean", ["feature-state", "hover"], false];
+                m.setPaintProperty("districts-fill", "fill-opacity", ["case", hov, Math.min(1, op + 0.08), ["boolean", ["feature-state", "dim"], false], op * 0.45, op]);
+              }
+            }}
+            className="w-20 accent-[#165B43] cursor-pointer"
+          />
+        </label>
+        <div className="flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => {
+              setLayerId("forecast");
+              setFfwcMode(false);
+              setLayerOpacity(85);
+              const m = mapRef.current;
+              if (m && m.getLayer("districts-fill")) {
+                const hov = ["boolean", ["feature-state", "hover"], false];
+                m.setPaintProperty("districts-fill", "fill-opacity", ["case", hov, 0.96, ["boolean", ["feature-state", "dim"], false], 0.4, 0.92]);
+              }
+            }}
+            className="inline-flex items-center gap-1 font-semibold text-rk-forest hover:text-[#165B43]"
+          >
+            <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+            {tr("Reset layers", "রিসেট")}
+          </button>
+          <button
+            type="button"
+            onClick={() => setPanelTab("status")}
+            className="inline-flex items-center gap-1 font-semibold text-rk-forest hover:text-[#165B43]"
+          >
+            <Info className="w-3.5 h-3.5" aria-hidden="true" />
+            {tr("Layer guide", "নির্দেশিকা")}
+          </button>
+        </div>
+      </div>
     </div>
   );
 
   return (
     <div className="flex flex-col h-full">
       {/* Tabs */}
-      <div className="flex gap-1 p-1 rounded-xl bg-rk-secondary mb-4">
+      <div className="flex gap-1 p-1 rounded-xl bg-[#F4F1EA] mb-3">
         {(["status", "layers"] as const).map((tab) => (
           <button
             key={tab}
             type="button"
             onClick={() => setPanelTab(tab)}
-            className={`flex-1 h-9 rounded-lg text-[13px] font-semibold transition-colors ${panelTab === tab ? "bg-white text-rk-forest shadow-sm" : "text-rk-muted hover:text-rk-forest"}`}
+            className={`flex-1 h-9 rounded-lg text-[13px] font-semibold transition-colors ${panelTab === tab ? "bg-[#165B43] text-white shadow-sm" : "text-rk-muted hover:text-rk-forest"}`}
           >
             {bn ? TAB_LABELS[tab].bn : TAB_LABELS[tab].en}
           </button>
