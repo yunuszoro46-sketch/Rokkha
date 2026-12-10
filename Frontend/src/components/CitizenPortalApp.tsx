@@ -1044,7 +1044,7 @@ export function CitizenPortalApp({
               {activeView !== "overview" &&
                 activeView !== "login" &&
                 activeView !== "intelligence" && (
-                  <section className={`w-full mx-auto py-2 sm:py-3 space-y-2 sm:space-y-3 ${activeView === "rescue" ? "max-w-[1840px] px-2 sm:px-3 lg:px-4" : "max-w-[1360px] px-3 sm:px-6 md:px-8"}`}>
+                  <section className={`w-full mx-auto py-2 sm:py-3 space-y-2 sm:space-y-3 ${activeView === "rescue" || activeView === "map" ? "max-w-[1840px] px-2 sm:px-3 lg:px-5" : "max-w-[1360px] px-3 sm:px-6 md:px-8"}`}>
                     {/* Page Header & Global Context Controls (hidden on Forecast & Early Warnings to avoid duplicate titles with the section header) */}
                     {activeView === "shelters" && (
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-0.5">

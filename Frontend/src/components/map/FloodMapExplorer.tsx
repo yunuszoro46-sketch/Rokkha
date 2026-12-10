@@ -3418,37 +3418,6 @@ const PanelBody = () => {
 
       {RegionPanel()}
 
-      {/* Chat with Rokkha Bot Banner */}
-      <div className="rounded-2xl border border-rk-line bg-white p-3.5 shadow-sm flex items-center gap-3">
-        <div className="h-12 w-12 shrink-0 rounded-2xl bg-[#EAF7EF] border border-[#CBEAD7] flex items-center justify-center" aria-hidden="true">
-          <svg viewBox="0 0 40 40" className="h-9 w-9">
-            <rect x="8" y="10" width="24" height="20" rx="7" fill="#165B43" />
-            <rect x="12" y="14" width="16" height="10" rx="4" fill="#EAF7EF" />
-            <circle cx="16" cy="19" r="2" fill="#165B43" />
-            <circle cx="24" cy="19" r="2" fill="#165B43" />
-            <line x1="20" y1="6" x2="20" y2="10" stroke="#165B43" strokeWidth="2.5" strokeLinecap="round" />
-            <circle cx="20" cy="5" r="2.2" fill="#2E9E5B" />
-          </svg>
-        </div>
-        <div className="flex-1 min-w-0">
-          <p className="text-[13px] font-bold text-rk-forest leading-tight">{tr("Need help understanding flood risk?", "বন্যার ঝুঁকি বুঝতে সাহায্য প্রয়োজন?")}</p>
-          <p className="text-[11px] text-rk-muted mt-0.5 leading-snug">{tr("I can answer your questions about your area, warnings, and what to do next.", "আপনার এলাকা, সতর্কতা ও করণীয় সম্পর্কে প্রশ্নের উত্তর দিতে পারি।")}</p>
-        </div>
-        <div className="shrink-0 flex flex-col items-end gap-1">
-          <button
-            type="button"
-            onClick={() => setFfwcChatOpen(true)}
-            className="h-8 px-3 rounded-xl bg-[#165B43] hover:bg-[#114835] text-white text-[11.5px] font-semibold inline-flex items-center gap-1 transition-colors whitespace-nowrap shadow-sm"
-          >
-            {tr("Chat with Rokkha Bot →", "রক্ষা বটের সাথে কথা বলুন →")}
-          </button>
-          <span className="inline-flex items-center gap-1 text-[10px] font-medium text-[#165B43]">
-            <span className="h-1.5 w-1.5 rounded-full bg-[#2E9E5B]" aria-hidden="true" />
-            {tr("Online · Always here to help", "অনলাইন · সর্বদা সহায়তায়")}
-          </span>
-        </div>
-      </div>
-
       {/* Check a spot (coordinates fallback) */}
       <details className="rounded-2xl border border-rk-line bg-white px-3.5 py-2.5 shadow-sm">
         <summary className="cursor-pointer text-[12px] font-semibold text-rk-muted flex items-center gap-1.5">
@@ -3718,9 +3687,9 @@ return (
       {/* Left floating stack: Title + Is your area safe? + Risk levels guide */}
       {!routeMode && (
         <div className="hidden lg:flex flex-col gap-2.5 absolute left-3 top-[68px] z-10 w-[248px]">
-          <div className="px-1">
+          <div className="rounded-2xl bg-white/80 backdrop-blur-sm px-3 py-2 shadow-sm">
             <p className="font-mono text-[10px] font-semibold uppercase tracking-wider text-rk-muted">{tr("Flood intelligence map", "বন্যা তথ্য মানচিত্র")}</p>
-            <h1 className="text-[26px] font-extrabold leading-tight text-rk-forest">{placeTitle}</h1>
+            <h1 className="text-[24px] font-extrabold leading-tight text-rk-forest">{placeTitle}</h1>
             <div className="mt-1">{Breadcrumbs()}</div>
           </div>
           <LegendSafetyCard />
@@ -3833,11 +3802,43 @@ return (
     </div>
 
     {/* PANEL — desktop side panel */}
-    <aside className="hidden lg:flex flex-col min-h-0 rounded-2xl border border-rk-line bg-rk-page/60" aria-label={tr("Map details", "মানচিত্রের বিবরণ")}>
-      <div className="flex-1 overflow-y-auto px-3.5 py-3.5">
+    <aside className="hidden lg:flex flex-col gap-2.5 min-h-0" aria-label={tr("Map details", "মানচিত্রের বিবরণ")}>
+      <div className="flex-1 min-h-0 overflow-y-auto rounded-2xl border border-rk-line bg-rk-page/60 px-3.5 py-3.5">
         {isDesktop && PanelBody()}
       </div>
-      <p className="border-t border-rk-line px-4 py-2 text-[10.5px] text-rk-muted">{GEO_ATTRIBUTION} · © OpenStreetMap contributors</p>
+
+      {/* External Chat with Rokkha Bot Banner (outside the scrollable box) */}
+      <div className="shrink-0 rounded-2xl border border-rk-line bg-white px-3.5 py-2.5 shadow-sm flex items-center gap-3">
+        <div className="shrink-0 flex items-center justify-center" aria-hidden="true">
+          <svg viewBox="0 0 44 44" className="h-11 w-11">
+            <rect x="8" y="12" width="28" height="22" rx="8" fill="#165B43" />
+            <rect x="12.5" y="16.5" width="19" height="11" rx="4.5" fill="#EAF7EF" />
+            <circle cx="17.5" cy="22" r="2.2" fill="#165B43" />
+            <circle cx="26.5" cy="22" r="2.2" fill="#165B43" />
+            <line x1="22" y1="6.5" x2="22" y2="12" stroke="#165B43" strokeWidth="2.5" strokeLinecap="round" />
+            <circle cx="22" cy="5.5" r="2.5" fill="#2E9E5B" />
+          </svg>
+        </div>
+        <div className="flex-1 min-w-0">
+          <p className="text-[12.5px] font-bold text-rk-forest leading-tight">{tr("Need help understanding flood risk?", "বন্যার ঝুঁকি বুঝতে সাহায্য প্রয়োজন?")}</p>
+          <p className="text-[10.5px] text-rk-muted mt-0.5 leading-snug">{tr("I can answer your questions about your area, warnings, and what to do next.", "আপনার এলাকা, সতর্কতা ও করণীয় সম্পর্কে প্রশ্নের উত্তর দিতে পারি।")}</p>
+        </div>
+        <div className="shrink-0 flex flex-col items-end gap-1">
+          <button
+            type="button"
+            onClick={() => setFfwcChatOpen(true)}
+            className="h-8 px-3 rounded-xl bg-[#165B43] hover:bg-[#114835] text-white text-[11px] font-semibold inline-flex items-center gap-1 transition-colors whitespace-nowrap shadow-sm"
+          >
+            {tr("Chat with Rokkha Bot →", "রক্ষা বটের সাথে কথা বলুন →")}
+          </button>
+          <span className="inline-flex items-center gap-1 text-[10px] font-medium text-[#165B43]">
+            <span className="h-1.5 w-1.5 rounded-full bg-[#2E9E5B]" aria-hidden="true" />
+            {tr("Online · Always here to help", "অনলাইন · সর্বদা সহায়তায়")}
+          </span>
+        </div>
+      </div>
+
+      <p className="px-1 text-[10.5px] text-rk-muted">{GEO_ATTRIBUTION} · © OpenStreetMap contributors</p>
     </aside>
   </div>
 );
