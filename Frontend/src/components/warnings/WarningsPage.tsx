@@ -124,6 +124,14 @@ export function WarningsPage({ bn, onOpenReport, onNavigate }: Props) {
     return { up, down };
   }, [prevDay, dayData]);
 
+  const topTrendDistricts = useMemo(() => {
+    const list = [...(dayData?.predictions ?? [])]
+      .filter((p): p is ScenarioPrediction & { probability: number } => p.probability !== null)
+      .sort((a, b) => b.probability - a.probability)
+      .slice(0, 6);
+    return list;
+  }, [dayData]);
+
   // A district picked elsewhere (or on the big map) scrolls its card into view.
   useEffect(() => {
     if (!district) return;
@@ -156,13 +164,6 @@ export function WarningsPage({ bn, onOpenReport, onNavigate }: Props) {
   );
 
   const hovered = hover ? byPcode.get(hover.pcode) : null;
-  const topTrendDistricts = useMemo(() => {
-    const list = [...(dayData?.predictions ?? [])]
-      .filter((p): p is ScenarioPrediction & { probability: number } => p.probability !== null)
-      .sort((a, b) => b.probability - a.probability)
-      .slice(0, 6);
-    return list;
-  }, [dayData]);
 
   return (
     <div className="space-y-4 pb-8">
