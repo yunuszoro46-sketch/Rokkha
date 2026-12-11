@@ -53,13 +53,27 @@ def _need_rules(group: dict, flood_level: str | None) -> list[dict]:
 
 
 NEED_EN = {"evacuation": "getting people out", "medical": "medical care", "food_water": "food and water", "other": "general help"}
+NEED_BN = {"evacuation": "মানুষ সরিয়ে আনা", "medical": "চিকিৎসা", "food_water": "খাবার ও পানি", "other": "সাধারণ সাহায্য"}
 CAP_SHORT = {"boat": "boat", "evacuation": "evacuation team", "swimming": "swimmers", "medical": "medical staff",
              "first_aid": "first aid", "food_water": "food and water supplies"}
 CAP_EN = {"boat": "a boat", "evacuation": "evacuation training", "swimming": "swimmers", "medical": "medical staff",
           "first_aid": "first aid", "food_water": "food and water supplies"}
+CAP_BN = {"boat": "নৌকা", "evacuation": "উদ্ধার প্রশিক্ষণ", "swimming": "সাঁতারু", "medical": "চিকিৎসাকর্মী",
+          "first_aid": "প্রাথমিক চিকিৎসা", "food_water": "খাবার ও পানির সরবরাহ"}
+WHO_EN = {"children": "children", "elderly": "elderly", "disability": "a disabled person", "pregnant": "pregnant"}
+WHO_BN = {"children": "শিশু", "elderly": "বয়স্ক", "disability": "প্রতিবন্ধী", "pregnant": "গর্ভবতী"}
+PRIORITY_BN = {"critical": "সংকটাপন্ন", "urgent": "জরুরি", "standard": "সাধারণ"}
+BN_DIGITS = str.maketrans("0123456789", "০১২৩৪৫৬৭৮৯")
+
+Msg = tuple[str, str]  # (English, Bangla)
 
 
-def _capability(team: dict, rules: list[dict]) -> tuple[float, list[str], list[str]]:
+def _bn(value) -> str:
+
+    return str(value).translate(BN_DIGITS)
+
+
+def _capability(team: dict, rules: list[dict]) -> tuple[float, list[Msg], list[Msg]]:
 
     caps = set(team.get("capabilities") or [])
     total = sum(r["weight"] for r in rules)
@@ -69,49 +83,57 @@ def _capability(team: dict, rules: list[dict]) -> tuple[float, list[str], list[s
         if rule.get("any"):
             got += rule["weight"]
             continue
+        key = rule["key"]
         full = [c for c in rule["full"] if c in caps]
         part = [c for c in rule["part"] if c in caps]
         if full:
             got += rule["weight"]
-            reasons.append(f"Has {CAP_EN[full[0]]} for {NEED_EN[rule['key']]}")
+            reasons.append((f"Has {CAP_EN[full[0]]} for {NEED_EN[key]}", f"{NEED_BN[key]}-এর জন্য {CAP_BN[full[0]]} আছে"))
         elif part:
             got += rule["weight"] * 0.5
-            reasons.append(f"Has {CAP_EN[part[0]]} (partial match for {NEED_EN[rule['key']]})")
-            warnings.append(f"No {CAP_SHORT[rule['full'][0]]} recorded for {NEED_EN[rule['key']]}")
+            reasons.append((f"Has {CAP_EN[part[0]]} (partial match for {NEED_EN[key]})",
+                            f"{CAP_BN[part[0]]} আছে ({NEED_BN[key]}-এর জন্য আংশিক)"))
+            warnings.append((f"No {CAP_SHORT[rule['full'][0]]} recorded for {NEED_EN[key]}",
+                             f"{NEED_BN[key]}-এর জন্য {CAP_BN[rule['full'][0]]} নথিভুক্ত নেই"))
         else:
-            warnings.append(f"Cannot provide {NEED_EN[rule['key']]}: no matching capability recorded")
+            warnings.append((f"Cannot provide {NEED_EN[key]}: no matching capability recorded",
+                             f"{NEED_BN[key]} দিতে পারবে না: মানানসই দক্ষতা নথিভুক্ত নেই"))
 
     return (got / total if total else 1.0), reasons, warnings
 
 
-def _capacity(team: dict, people: int) -> tuple[float, str | None, str | None]:
+def _capacity(team: dict, people: int) -> tuple[float, Msg | None, Msg | None]:
 
     size = team.get("size")
 
     if not size:
-        return 0.5, None, "Team size not recorded: capacity unknown"
+        return 0.5, None, ("Team size not recorded: capacity unknown", "দলের আকার নথিভুক্ত নেই: সামর্থ্য অজানা")
 
     can_take = size * PEOPLE_PER_RESCUER
     if can_take >= people:
-        return 1.0, f"{size} rescuers for {people} {'person' if people == 1 else 'people'}", None
+        return 1.0, (f"{size} rescuers for {people} {'person' if people == 1 else 'people'}",
+                     f"{_bn(people)} জনের জন্য {_bn(size)} জন উদ্ধারকারী"), None
 
     trips = -(-people // can_take)
-    return can_take / people, None, f"{people} people is large for {size} rescuers: about {trips} trips or a support team"
+    return can_take / people, None, (f"{people} people is large for {size} rescuers: about {trips} trips or a support team",
+                                     f"{_bn(size)} জন উদ্ধারকারীর জন্য {_bn(people)} জন অনেক: প্রায় {_bn(trips)} বার যাওয়া বা সহায়ক দল লাগবে")
 
 
-def _care(team: dict, group: dict) -> tuple[float, str | None, str | None]:
+def _care(team: dict, group: dict) -> tuple[float, Msg | None, Msg | None]:
 
-    vulnerable = [v for v in (group.get("vulnerable") or []) if v in ("children", "elderly", "disability", "pregnant")]
+    vulnerable = [v for v in (group.get("vulnerable") or []) if v in WHO_EN]
 
     if not vulnerable:
         return 1.0, None, None
 
     caps = set(team.get("capabilities") or [])
-    who = ", ".join(v.replace("disability", "a disabled person") for v in vulnerable)
+    who_en = ", ".join(WHO_EN[v] for v in vulnerable)
+    who_bn = ", ".join(WHO_BN[v] for v in vulnerable)
     if caps & {"medical", "first_aid"}:
-        return 1.0, f"Medical or first-aid skills for {who}", None
+        return 1.0, (f"Medical or first-aid skills for {who_en}", f"{who_bn}-এর জন্য চিকিৎসা বা প্রাথমিক চিকিৎসার দক্ষতা"), None
 
-    return 0.3, None, f"Group includes {who}; team has no medical or first-aid skills recorded"
+    return 0.3, None, (f"Group includes {who_en}; team has no medical or first-aid skills recorded",
+                       f"গ্রুপে {who_bn} আছেন; দলের চিকিৎসা বা প্রাথমিক চিকিৎসার দক্ষতা নথিভুক্ত নেই")
 
 
 def straight_travel(start: dict, end: dict) -> dict:
@@ -144,6 +166,11 @@ def _duration(minutes: float) -> str:
     return f"{round(minutes)} min" if minutes < 90 else f"{minutes / 60:.1f} h"
 
 
+def _duration_bn(minutes: float) -> str:
+
+    return f"{_bn(round(minutes))} মিনিট" if minutes < 90 else f"{_bn(f'{minutes / 60:.1f}')} ঘণ্টা"
+
+
 def rank(group: dict, candidates: list[dict], flood_level: str | None = None) -> list[dict]:
 
     """
@@ -173,15 +200,20 @@ def rank(group: dict, candidates: list[dict], flood_level: str | None = None) ->
         how = "by road" if travel["source"] == "road" else "estimated, straight line plus bends"
         priority = group.get("priority") or "standard"
         factor = reach(eta_min, priority)
+        how_bn = "সড়কপথে" if travel["source"] == "road" else "আনুমানিক, সোজা দূরত্ব ও বাঁক ধরে"
         reasons = reasons + [r for r in (size_reason, care_reason) if r]
-        reasons.append(f"{km:.1f} km away ({how}), about {_duration(eta_min)} at flood travel speed")
+        reasons.append((f"{km:.1f} km away ({how}), about {_duration(eta_min)} at flood travel speed",
+                        f"{_bn(f'{km:.1f}')} কিমি দূরে ({how_bn}), বন্যার গতিতে প্রায় {_duration_bn(eta_min)}"))
         warnings = warnings + [w for w in (size_warning, care_warning) if w]
         if factor < 1:
-            warnings.insert(0, f"About {_duration(eta_min)} away: longer than a {priority} group should wait "
-                               f"({LIMIT_MIN.get(priority, 180)} min)")
-        warnings.append("Route safety unverified: no live road-closure or water-depth data")
+            limit = LIMIT_MIN.get(priority, 180)
+            warnings.insert(0, (f"About {_duration(eta_min)} away: longer than a {priority} group should wait ({limit} min)",
+                                f"প্রায় {_duration_bn(eta_min)} দূরে: {PRIORITY_BN.get(priority, priority)} গ্রুপের অপেক্ষার সীমা ({_bn(limit)} মিনিট) ছাড়িয়ে যায়"))
+        warnings.append(("Route safety unverified: no live road-closure or water-depth data",
+                         "পথের নিরাপত্তা যাচাই হয়নি: রাস্তা বন্ধ বা পানির গভীরতার লাইভ তথ্য নেই"))
         if (flood_level or "") in DANGER_LEVELS:
-            warnings.append("The area is at flood danger level: roads near the group may be under water")
+            warnings.append(("The area is at flood danger level: roads near the group may be under water",
+                             "এলাকাটি বন্যার বিপদ স্তরে: গ্রুপের কাছের রাস্তা পানির নিচে থাকতে পারে"))
 
         out.append({
             "team_id": team["id"],
@@ -192,8 +224,10 @@ def rank(group: dict, candidates: list[dict], flood_level: str | None = None) ->
             "eta_s": travel["eta_s"],
             "distance_source": travel["source"],
             "route_safety": "unverified",
-            "reasons": reasons,
-            "warnings": warnings,
+            "reasons": [en for en, _ in reasons],
+            "warnings": [en for en, _ in warnings],
+            "reasons_bn": [bn for _, bn in reasons],
+            "warnings_bn": [bn for _, bn in warnings],
         })
 
     # A team that can meet none of the needs is never put above one that can.

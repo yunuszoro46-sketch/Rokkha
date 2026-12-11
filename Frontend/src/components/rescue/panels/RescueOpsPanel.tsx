@@ -47,6 +47,9 @@ const STATUS_STYLE: Record<string, { bg: string; fg: string; en: string; bn: str
   rejected: { bg: "#F2F4F7", fg: "#475467", en: "Rejected", bn: "ফিরিয়ে দিয়েছে" },
   cancelled: { bg: "#F2F4F7", fg: "#475467", en: "Cancelled", bn: "বাতিল" },
 };
+const ROLE_BN: Record<string, string> = { moderator: "মডারেটর", team: "দল", system: "সিস্টেম" };
+const UNAVAILABLE_BN = (reason: string) =>
+  reason.startsWith("Already assigned") ? "অন্য গ্রুপের দায়িত্বে" : reason.startsWith("No base") ? "ঘাঁটি বা অবস্থান নথিভুক্ত নেই" : reason.startsWith("Busy") ? "ব্যস্ত" : reason;
 const time = (iso: string | null | undefined, bn: boolean) =>
   iso ? new Date(iso).toLocaleTimeString(bn ? "bn-BD" : "en-GB", { hour: "2-digit", minute: "2-digit" }) : "—";
 const ago = (iso: string, tr: Tr, bn: boolean) => {
@@ -390,12 +393,12 @@ function RecommendationList({ group, mission, state, bn, tr, onPreview, act, say
               </p>
               {r.equipment.length > 0 && <p className="mt-1 text-[11px] text-rk-muted">{tr("Carries", "সঙ্গে")}: {r.equipment.join(", ")}</p>}
               <ul className="mt-1.5 space-y-0.5">
-                {r.reasons.slice(0, 4).map((x) => (
-                  <li key={x} className="flex gap-1 text-[11px] text-rk-ink"><CheckCircle2 className="mt-px h-3.5 w-3.5 shrink-0 text-rk-success" aria-hidden="true" />{x}</li>
+                {r.reasons.slice(0, 4).map((x, i) => (
+                  <li key={x} className="flex gap-1 text-[11px] text-rk-ink"><CheckCircle2 className="mt-px h-3.5 w-3.5 shrink-0 text-rk-success" aria-hidden="true" />{(bn && r.reasons_bn?.[i]) || x}</li>
                 ))}
-                {r.warnings.filter((w) => !w.startsWith("Route safety unverified")).map((x) => (
-                  <li key={x} className="flex gap-1 text-[11px] text-[#B54708]"><AlertTriangle className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden="true" />{x}</li>
-                ))}
+                {r.warnings.map((x, i) => (x.startsWith("Route safety unverified") ? null : (
+                  <li key={x} className="flex gap-1 text-[11px] text-[#B54708]"><AlertTriangle className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden="true" />{(bn && r.warnings_bn?.[i]) || x}</li>
+                )))}
               </ul>
               <div className="mt-2 flex items-center justify-end gap-2">
                 <button type="button" className={`${BTN_SOFT} px-2.5 py-1 text-xs`} onClick={() => void preview(r)} aria-pressed={shown === r.team_id}>
@@ -420,7 +423,7 @@ function RecommendationList({ group, mission, state, bn, tr, onPreview, act, say
           <summary className="cursor-pointer font-bold text-rk-muted">{tr(`${recs.unavailable.length} teams cannot go now`, `${n(recs.unavailable.length, bn)}টি দল এখন যেতে পারবে না`)}</summary>
           <ul className="mt-1 space-y-0.5">
             {recs.unavailable.map((u) => (
-              <li key={u.team_id} className="flex justify-between gap-2"><span className="truncate font-semibold text-rk-ink">{u.name}</span><span className="shrink-0 text-rk-muted">{u.reason}</span></li>
+              <li key={u.team_id} className="flex justify-between gap-2"><span className="truncate font-semibold text-rk-ink">{u.name}</span><span className="shrink-0 text-rk-muted">{bn ? UNAVAILABLE_BN(u.reason) : u.reason}</span></li>
             ))}
           </ul>
         </details>
@@ -544,7 +547,7 @@ function MissionCard({ m, state, bn, tr, act, say, onSelectGroup, compact }: {
         <ol className="mt-1 space-y-0.5 border-l-2 border-rk-line pl-2">
           {m.history.map((h, i) => (
             <li key={i} className="text-[11px] text-rk-muted">
-              <b className="text-rk-ink">{time(h.at, bn)}</b> · {STATUS_STYLE[h.status] ? (bn ? STATUS_STYLE[h.status].bn : STATUS_STYLE[h.status].en) : h.status} · {h.by.name} ({h.by.role})
+              <b className="text-rk-ink">{time(h.at, bn)}</b> · {STATUS_STYLE[h.status] ? (bn ? STATUS_STYLE[h.status].bn : STATUS_STYLE[h.status].en) : h.status} · {h.by.name} ({bn ? ROLE_BN[h.by.role] ?? h.by.role : h.by.role})
               {h.reason && ` · ${h.reason.replace(/_/g, " ")}`}
               {h.note && ` · “${h.note}”`}
             </li>

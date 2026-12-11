@@ -203,6 +203,8 @@ export interface Recommendation {
   route_safety: "unverified";
   reasons: string[];
   warnings: string[];
+  reasons_bn?: string[];
+  warnings_bn?: string[];
 }
 
 export interface Recommendations {

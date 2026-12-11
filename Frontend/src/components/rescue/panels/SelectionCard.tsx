@@ -173,7 +173,7 @@ function PersonFacts({ p, state, bn, tr, onChooseTeam, onAssign }: { p: OpsPerso
       {holder && <p className="text-xs font-semibold text-rk-forest">{tr(`${holder.name} is on it (${statusText(holder.status, false)}).`, `${holder.name} দায়িত্বে (${statusText(holder.status, true)})।`)}</p>}
       {onAssign && !support ? (
         <div className="flex items-center justify-end gap-2">
-          {p.assignment && <span className="text-xs font-semibold text-rk-muted">{tr(`Assignment: ${p.assignment.status}`, `দায়িত্ব: ${p.assignment.status}`)}</span>}
+          {p.assignment && <span className="text-xs font-semibold text-rk-muted">{tr(`Assignment: ${p.assignment.status}`, `দায়িত্ব: ${({ assigned: "দেওয়া হয়েছে", accepted: "গ্রহণ করেছে" } as Record<string, string>)[p.assignment.status] ?? p.assignment.status}`)}</span>}
           <button type="button" className={BTN_MAIN} onClick={onAssign}>{p.assignment ? tr("View mission", "মিশন দেখুন") : tr("Assign a team", "দল দিন")}</button>
         </div>
       ) : (

@@ -46,7 +46,7 @@ async function clickAPerson(page: Page) {
   await page.evaluate(() => (document.querySelector(".rk-cm-person") as HTMLElement).click());
 }
 
-test("demo moderator sends a demo team to a demo person and chats in the demo channel", async ({ page }) => {
+test("demo moderator sends a demo team to a demo person", async ({ page }) => {
   await enterAsDemoModerator(page);
 
   // Core first: three numbers, a one-line team summary, a chat button.
@@ -87,16 +87,38 @@ test("demo moderator sends a demo team to a demo person and chats in the demo ch
   if (!(await list.isVisible())) await page.getByRole("tab", { name: /^Teams/ }).click();
   await expect(page.locator(`[data-cc-team][data-name="${teamName}"]`)).toContainText("en route", { timeout: 15_000 });
 
-  // Chat: only the demo channel; a message posted there appears.
-  await page.getByRole("tab", { name: /^Chat/ }).click();
-  const chat = page.getByRole("region", { name: "Chat" });
-  const channel = chat.getByRole("combobox", { name: "Channel" });
-  await expect(channel.locator("option")).toHaveCount(1);
-  await expect(channel.locator("option")).toHaveText("Ops room");
-  const text = `e2e check ${Date.now()}`;
-  await chat.getByRole("textbox", { name: "Message" }).fill(text);
-  await chat.getByRole("button", { name: "Send message" }).click();
-  await expect(chat.getByText(text)).toBeVisible({ timeout: 15_000 });
+  // The moderator panel has no chat any more: rescue operations took its place.
+  await expect(page.getByRole("tab", { name: /^Chat/ })).toHaveCount(0);
+});
+
+test("rescue ops: pick a group, see ranked teams with reasons, assign the best one, see the mission", async ({ page }) => {
+  await enterAsDemoModerator(page);
+  const ops = page.getByTestId("rescue-ops");
+  await page.getByRole("tab", { name: /^Rescue ops/ }).click();
+  await expect(ops).toContainText("Unassigned groups");
+
+  // B: the unassigned groups list; picking one shows C: the ranked teams.
+  await ops.getByRole("tab", { name: "Unassigned", exact: true }).click();
+  await ops.locator("li button[aria-pressed]").first().click();
+  const best = ops.getByTestId("recommendation").first();
+  await expect(best).toBeVisible({ timeout: 30_000 });
+  await expect(best).toContainText("#1");
+  await expect(best).toContainText("Route safety unverified");
+  await expect(ops).not.toContainText(/Safe route/);
+  const teamName = (await best.locator("span.truncate").first().textContent())!.trim();
+
+  // Assign: the team is told, the mission shows as assigned (or already accepted by the simulated team).
+  await best.getByRole("button", { name: "Assign" }).click();
+  await expect(page.getByRole("status").filter({ hasText: `${teamName} assigned` })).toBeVisible({ timeout: 20_000 });
+  const mission = ops.getByTestId("mission").filter({ hasText: teamName }).first();
+  await expect(mission).toContainText(/Assigned|Accepted/, { timeout: 20_000 });
+  await mission.getByRole("button", { name: /History/ }).click();
+  await expect(mission).toContainText("(moderator)");
+
+  // D: cancel it again so the demo world is left as it was.
+  await mission.getByRole("button", { name: "Cancel" }).click();
+  await mission.getByRole("button", { name: "Cancel assignment" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "cancelled" })).toBeVisible({ timeout: 20_000 });
 });
 
 test("a team member sees the shared live map, their team card and a chat button", async ({ page }) => {
@@ -115,7 +137,7 @@ test("a team member sees the shared live map, their team card and a chat button"
   await expect(page.getByRole("tab", { name: "Moderator panel" })).toHaveCount(0);
   // Core first: the map with teams and the member's own team card.
   await expect(page.locator(".rk-cm-team").first()).toBeVisible({ timeout: 60_000 });
-  await expect(page.getByRole("region", { name: "My team" })).toContainText("Rokkha Demo Rescue Team");
+  await expect(page.getByRole("region", { name: "My team" })).toContainText("Rokkha Rapid Response Team");
   // Chat is one click away; a demo account only gets the demo channel.
   await page.getByRole("button", { name: /^Chat/ }).click();
   await expect(page.getByRole("region", { name: /Chat/ }).first()).toBeVisible();
