@@ -196,6 +196,15 @@ export function SideRail(p: RailProps) {
   ];
   return (
     <>
+      <div className="flex items-center gap-2.5 border-b border-rk-line px-3.5 py-3">
+        <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#165B43] text-white shadow-xs">
+          <ShieldAlert className="h-5 w-5" aria-hidden="true" />
+        </span>
+        <div className="min-w-0">
+          <h2 className="text-[16px] font-extrabold leading-tight text-rk-forest">{tr("Rescue panel", "উদ্ধার প্যানেল")}</h2>
+          <p className="truncate text-[11px] text-rk-muted">{tr("Direct teams, see needs, chat and AI tips", "দল পরিচালনা, প্রয়োজন, চ্যাট ও এআই পরামর্শ")}</p>
+        </div>
+      </div>
       <SideStats counts={p.counts} offline={p.offline} bn={p.bn} demoOnly={p.demoOnly} />
       <div className="px-3 pt-2.5">
         <div className="flex gap-1 rounded-xl bg-[#F4F1EA] p-1" role="tablist" aria-label={tr("Lists", "তালিকা")}>

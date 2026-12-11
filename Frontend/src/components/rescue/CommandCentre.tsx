@@ -286,8 +286,8 @@ export function CommandCentre({ bn }: { bn: boolean }) {
       </button>
     );
     return (
-      <div className="flex h-full w-full overflow-hidden bg-white">
-        <aside aria-label={tr("Districts and teams", "জেলা ও দল")} className="flex w-[300px] shrink-0 flex-col border-r border-rk-line bg-white xl:w-[340px]">
+      <div className="flex h-full w-full gap-3 overflow-hidden bg-transparent p-0.5">
+        <aside aria-label={tr("Districts and teams", "জেলা ও দল")} className="flex w-[300px] shrink-0 flex-col overflow-hidden rounded-2xl border border-rk-line bg-white shadow-sm xl:w-[340px]">
           <SideRail
             counts={state?.counts ?? null}
             offline={offline}
@@ -307,7 +307,7 @@ export function CommandCentre({ bn }: { bn: boolean }) {
           />
         </aside>
 
-        <div className="relative min-w-0 flex-1 flex flex-col bg-white">
+        <div className="relative min-w-0 flex-1 flex flex-col overflow-hidden rounded-2xl border border-rk-line bg-white shadow-sm">
           <div className="flex items-center justify-between gap-2 border-b border-rk-line bg-white px-3.5 py-2">
             <h2 className="text-[14px] font-extrabold text-rk-forest inline-flex items-center gap-1.5">
               <MapIcon className="h-4 w-4 text-[#165B43]" aria-hidden="true" />
@@ -369,7 +369,7 @@ export function CommandCentre({ bn }: { bn: boolean }) {
           {reconnecting}
         </div>
 
-        <aside aria-label={tr("Details and chat", "বিবরণ ও চ্যাট")} className="flex w-[320px] shrink-0 flex-col border-l border-rk-line bg-[#FAF8F2] xl:w-[370px]">
+        <aside aria-label={tr("Details and chat", "বিবরণ ও চ্যাট")} className="flex w-[320px] shrink-0 flex-col overflow-hidden rounded-2xl border border-rk-line bg-[#FAF8F2] shadow-sm xl:w-[370px]">
           {/* Rokkha AI Assistant Header Banner */}
           <div className="bg-[#165B43] text-white px-3.5 py-2.5 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5 min-w-0">

@@ -127,7 +127,7 @@ export function RescueConsole({ user, lang, onEntered, onOpenLogin }: Props) {
           </div>
         </div>
         {shown === "command" ? (
-          <div className="h-[calc(100dvh-210px)] min-h-[540px] overflow-hidden rounded-2xl border border-rk-line shadow-sm lg:h-[calc(100dvh-190px)] lg:min-h-[560px]">
+          <div className="h-[calc(100dvh-210px)] min-h-[540px] lg:h-[calc(100dvh-190px)] lg:min-h-[560px]">
             <CommandCentre bn={bn} />
           </div>
         ) : shown === "team" ? (
