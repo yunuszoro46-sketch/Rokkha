@@ -231,10 +231,10 @@ export const CommandMap = forwardRef<CommandMapHandle, Props>(function CommandMa
     map.on("load", () => {
       // Relief: pre-rendered colour relief + hillshade (zoom 6-9), fading out as streets take over.
       map.addSource("terrain", { type: "raster", tiles: ["/geo/terrain/{z}/{x}/{y}.png"], tileSize: 256, minzoom: 6, maxzoom: 9, bounds: [88.0, 20.5, 92.75, 26.7] });
-      map.addLayer({ id: "terrain", type: "raster", source: "terrain", paint: { "raster-opacity": ["interpolate", ["linear"], ["zoom"], 6, 0.3, 9, 0.18, 10.5, 0] } });
+      map.addLayer({ id: "terrain", type: "raster", source: "terrain", paint: { "raster-opacity": ["interpolate", ["linear"], ["zoom"], 6, 0.14, 8, 0.05, 9, 0] } });
       map.addSource("divisions", { type: "geojson", data: EMPTY_FC, promoteId: "pcode" });
       map.addSource("districts", { type: "geojson", data: EMPTY_FC, promoteId: "pcode" });
-      map.addLayer({ id: "division-tint", type: "fill", source: "divisions", paint: { "fill-color": divisionTintExpr as never, "fill-opacity": ["interpolate", ["linear"], ["zoom"], 6, 0.17, 8.5, 0.06, 10, 0] } });
+      map.addLayer({ id: "division-tint", type: "fill", source: "divisions", paint: { "fill-color": divisionTintExpr as never, "fill-opacity": ["interpolate", ["linear"], ["zoom"], 6, 0.06, 8, 0.02, 9, 0] } });
       map.addLayer({
         id: "district-hover", type: "fill", source: "districts",
         paint: { "fill-color": "#0f766e", "fill-opacity": ["case", ["boolean", ["feature-state", "hover"], false], 0.16, 0], "fill-opacity-transition": { duration: 150 } } as never,
@@ -988,7 +988,7 @@ export const CommandMap = forwardRef<CommandMapHandle, Props>(function CommandMa
   return (
     <div ref={wrapRef} className="relative h-full w-full overflow-hidden">
       <div ref={containerRef} className="h-full w-full" />
-      <div className="absolute right-2.5 top-2.5 z-10 flex flex-col gap-1.5" role="toolbar" aria-label={t2("Map controls", "মানচিত্র নিয়ন্ত্রণ")}>
+      <div className="absolute left-3 top-3 z-10 flex flex-col gap-1.5" role="toolbar" aria-label={t2("Map controls", "মানচিত্র নিয়ন্ত্রণ")}>
         <div className="flex flex-col overflow-hidden rounded-xl bg-white shadow-md ring-1 ring-black/5">
           <MapButton label={t2("Zoom in", "কাছে আনুন")} onClick={() => zoomBy(1)}><Plus className="h-4 w-4" /></MapButton>
           <MapButton label={t2("Zoom out", "দূরে নিন")} onClick={() => zoomBy(-1)} divider><Minus className="h-4 w-4" /></MapButton>
@@ -1008,14 +1008,14 @@ export const CommandMap = forwardRef<CommandMapHandle, Props>(function CommandMa
           </MapButton>
         </div>
       </div>
-      {/* Google Maps-style Map / Satellite Toggle */}
-      <div className="pointer-events-auto absolute left-3 top-3 z-10 inline-flex rounded-xl border border-slate-200 bg-white p-0.5 shadow-md">
+      {/* Google Maps-style Map / Satellite Toggle (top-right matching reference) */}
+      <div className="pointer-events-auto absolute right-3 top-3 z-10 inline-flex rounded-xl border border-slate-200 bg-white p-0.5 shadow-md">
         {(["map", "satellite"] as const).map((t) => (
           <button
             key={t}
             type="button"
             onClick={() => setMapType(t)}
-            className={`rounded-lg px-2.5 py-1 text-xs font-bold transition ${mapType === t ? "bg-[#165B43] text-white shadow-xs" : "text-slate-600 hover:bg-slate-100"}`}
+            className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${mapType === t ? "bg-[#165B43] text-white shadow-xs" : "text-slate-600 hover:bg-slate-100"}`}
           >
             {t === "map" ? (bn ? "মানচিত্র" : "Map") : (bn ? "স্যাটেলাইট" : "Satellite")}
           </button>
