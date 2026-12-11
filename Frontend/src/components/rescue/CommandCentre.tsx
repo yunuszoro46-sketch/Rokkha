@@ -8,7 +8,7 @@
 // with the tabs Teams / Chat / AI. Every write goes through `act`.
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Eye, MessageSquare, MousePointerClick, UserPlus, Users } from "lucide-react";
+import { Eye, Lightbulb, Map as MapIcon, MessageSquare, MousePointerClick, UserPlus, Users } from "lucide-react";
 import { listPending, recallTeam, sendTeam, type LngLatPoint, type OpsState, type OpsSuggestion, type OpsTeam, type PendingAccount } from "@/services/operations";
 import { roadRoute } from "@/services/routing";
 import { CommandMap, FocusBar, type CommandMapHandle, type Hover, type MapFocus, type Selection } from "./CommandMap";
@@ -307,20 +307,31 @@ export function CommandCentre({ bn }: { bn: boolean }) {
           />
         </aside>
 
-        <div className="relative min-w-0 flex-1">
-          <CommandMap
-            ref={mapRef}
-            mode="moderator"
-            selected={selected}
-            onSelect={select}
-            onPickPoint={onPickPoint}
-            bn={bn}
-            onFocusChange={setFocus}
-            preview={sending ? preview : null}
-            hot={hot}
-            onHover={setHot}
-            clean
-          />
+        <div className="relative min-w-0 flex-1 flex flex-col bg-white">
+          <div className="flex items-center justify-between gap-2 border-b border-rk-line bg-white px-3.5 py-2">
+            <h2 className="text-[14px] font-extrabold text-rk-forest inline-flex items-center gap-1.5">
+              <MapIcon className="h-4 w-4 text-[#165B43]" aria-hidden="true" />
+              {tr("Bangladesh Map", "বাংলাদেশ মানচিত্র")}
+            </h2>
+            <span className="rounded-lg border border-rk-line bg-[#FAF8F2] px-2.5 py-1 text-[11px] font-medium text-rk-muted">
+              {tr("Drag to move · Click a district to focus on it", "সরাতে টানুন · জেলায় ক্লিক করুন")}
+            </span>
+          </div>
+          <div className="relative min-h-0 flex-1">
+            <CommandMap
+              ref={mapRef}
+              mode="moderator"
+              selected={selected}
+              onSelect={select}
+              onPickPoint={onPickPoint}
+              bn={bn}
+              onFocusChange={setFocus}
+              preview={sending ? preview : null}
+              hot={hot}
+              onHover={setHot}
+              clean
+            />
+          </div>
           {(hint || notice) && (
             <div className="pointer-events-none absolute inset-x-0 top-14 z-20 flex flex-col items-center gap-1.5 px-14">
               {hint && (
@@ -358,7 +369,31 @@ export function CommandCentre({ bn }: { bn: boolean }) {
           {reconnecting}
         </div>
 
-        <aside aria-label={tr("Details and chat", "বিবরণ ও চ্যাট")} className="flex w-[320px] shrink-0 flex-col border-l border-rk-line bg-rk-page xl:w-[370px]">
+        <aside aria-label={tr("Details and chat", "বিবরণ ও চ্যাট")} className="flex w-[320px] shrink-0 flex-col border-l border-rk-line bg-[#FAF8F2] xl:w-[370px]">
+          {/* Rokkha AI Assistant Header Banner */}
+          <div className="bg-[#165B43] text-white px-3.5 py-2.5 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="h-9 w-9 shrink-0 rounded-xl bg-white/15 flex items-center justify-center" aria-hidden="true">
+                <svg viewBox="0 0 40 40" className="h-7 w-7">
+                  <rect x="8" y="10" width="24" height="20" rx="7" fill="#FFFFFF" />
+                  <rect x="12" y="14" width="16" height="10" rx="4" fill="#165B43" />
+                  <circle cx="16" cy="19" r="2" fill="#4ADE80" />
+                  <circle cx="24" cy="19" r="2" fill="#4ADE80" />
+                  <line x1="20" y1="6" x2="20" y2="10" stroke="#FFFFFF" strokeWidth="2.5" strokeLinecap="round" />
+                  <circle cx="20" cy="5" r="2.2" fill="#4ADE80" />
+                </svg>
+              </div>
+              <div className="min-w-0">
+                <p className="text-[13.5px] font-extrabold leading-tight truncate">{tr("Rokkha AI Assistant", "রক্ষা এআই সহকারী")}</p>
+                <p className="text-[11px] text-white/80 truncate">{tr("Smart suggestions for efficient rescue", "দ্রুত উদ্ধারের জন্য স্মার্ট পরামর্শ")}</p>
+              </div>
+            </div>
+            <span className="shrink-0 inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-0.5 text-[10.5px] font-semibold">
+              <span className="h-1.5 w-1.5 rounded-full bg-[#4ADE80]" aria-hidden="true" />
+              {tr("Online", "অনলাইন")}
+            </span>
+          </div>
+
           <div className="flex items-center gap-1 border-b border-rk-line bg-white px-2">
             <div role="tablist" aria-label={tr("Right panel", "ডান প্যানেল")} className="flex">
               {tabBtn("details", tr("Details", "বিবরণ"))}
@@ -401,17 +436,18 @@ export function CommandCentre({ bn }: { bn: boolean }) {
                 )}
                 {card ?? (
                   <>
-                    <p className="rounded-xl bg-white px-3 py-2.5 text-sm text-rk-muted">
-                      {tr(
-                        "Click a district, team or person on the map or in the lists on the left. Its details and the one main button show up here.",
-                        "মানচিত্রে বা বাঁ দিকের তালিকায় জেলা, দল বা মানুষের ওপর ক্লিক করুন। বিবরণ ও প্রধান বোতাম এখানে আসবে।"
-                      )}
-                    </p>
+                    <div className="rounded-xl border border-[#CBEAD7] bg-[#EAF7EF]/80 px-3 py-2 text-xs text-rk-forest flex items-start gap-2">
+                      <Lightbulb className="h-4 w-4 text-[#165B43] shrink-0 mt-0.5" aria-hidden="true" />
+                      <p>
+                        {tr(
+                          "Click a district, team or person on the map or in the lists on the left. Its details and action plans show up here.",
+                          "মানচিত্রে বা বাঁ দিকের তালিকায় জেলা, দল বা মানুষের ওপর ক্লিক করুন। বিবরণ ও কর্মপরিকল্পনা এখানে আসবে।"
+                        )}
+                      </p>
+                    </div>
                     <div>
                       <h3 className="mb-1.5 px-1 text-[11px] font-bold uppercase tracking-wide text-rk-muted">{tr("AI suggestions", "এআই পরামর্শ")}</h3>
-                      <div className={`${PANEL} overflow-hidden`}>
-                        <SuggestionBar suggestions={suggestions} bn={bn} canSend={canSendSuggestion} onSend={sendSuggestion} embedded />
-                      </div>
+                      <SuggestionBar suggestions={suggestions} bn={bn} canSend={canSendSuggestion} onSend={sendSuggestion} embedded />
                     </div>
                   </>
                 )}

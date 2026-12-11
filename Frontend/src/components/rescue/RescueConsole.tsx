@@ -101,6 +101,15 @@ export function RescueConsole({ user, lang, onEntered, onOpenLogin }: Props) {
     <OpsStateProvider mode={opsMode}>
       <div className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5">
+            <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#165B43] text-white shadow-xs">
+              <ShieldCheck className="h-5 w-5" aria-hidden="true" />
+            </span>
+            <div>
+              <h1 className="text-lg font-extrabold leading-tight text-rk-forest">{tr("Rescue panel", "উদ্ধার প্যানেল")}</h1>
+              {current && <p className="text-[11.5px] text-rk-muted">{current.hint}</p>}
+            </div>
+          </div>
           <div className="inline-flex max-w-full overflow-x-auto rounded-xl border border-rk-line bg-white p-1 shadow-xs [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="tablist" aria-label={tr("Rescue panel", "উদ্ধার প্যানেল")}>
             {tabs.map((t) => (
               <button
@@ -109,14 +118,13 @@ export function RescueConsole({ user, lang, onEntered, onOpenLogin }: Props) {
                 role="tab"
                 aria-selected={shown === t.id}
                 onClick={() => setView(t.id)}
-                className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-2 text-[13px] font-bold transition sm:px-3.5 sm:text-sm ${shown === t.id ? "bg-rk-forest text-white" : "text-rk-muted hover:bg-rk-page"}`}
+                className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-[13px] font-bold transition sm:px-3.5 sm:text-sm ${shown === t.id ? "bg-[#165B43] text-white" : "text-rk-muted hover:bg-rk-page"}`}
               >
                 <t.Icon className="hidden h-4 w-4 sm:block" aria-hidden="true" />
                 {t.label}
               </button>
             ))}
           </div>
-          {current && <span className="text-xs text-rk-muted">{current.hint}</span>}
         </div>
         {shown === "command" ? (
           <div className="h-[calc(100dvh-210px)] min-h-[540px] overflow-hidden rounded-2xl border border-rk-line shadow-sm lg:h-[calc(100dvh-190px)] lg:min-h-[560px]">

@@ -6,7 +6,7 @@
 // flies there. Nothing sits on top of the map any more.
 
 import React, { useEffect, useMemo, useState } from "react";
-import { Search, WifiOff } from "lucide-react";
+import { Home, Search, ShieldAlert, Users, WifiOff } from "lucide-react";
 import type { OpsCounts, OpsTeam } from "@/services/operations";
 import type { DistrictForecast } from "@/lib/routeSafety";
 import { districtRisk } from "@/lib/routeSafety";
@@ -27,9 +27,9 @@ type AreaRow = AreaLike & { district_pcode?: string | null; teams_on_site?: stri
 export function SideStats({ counts, offline, bn, demoOnly }: { counts: OpsCounts | null; offline: boolean; bn: boolean; demoOnly?: boolean }) {
   const tr = makeTr(bn);
   const items = [
-    { key: "under_served" as const, label: tr("areas need help", "এলাকায় সাহায্য দরকার"), color: STATE_COLOR.red },
-    { key: "people_waiting" as const, label: tr("people waiting", "জন অপেক্ষায়"), color: STATE_COLOR.amber },
-    { key: "teams_active" as const, label: tr("teams active", "দল কাজে"), color: STATE_COLOR.green },
+    { key: "under_served" as const, label: tr("areas need help", "এলাকায় সাহায্য দরকার"), color: STATE_COLOR.red, Icon: Users },
+    { key: "people_waiting" as const, label: tr("people waiting", "জন অপেক্ষায়"), color: STATE_COLOR.amber, Icon: Home },
+    { key: "teams_active" as const, label: tr("teams active", "দল কাজে"), color: STATE_COLOR.green, Icon: ShieldAlert },
   ];
   return (
     <section aria-label={tr("Live numbers", "লাইভ সংখ্যা")} className="border-b border-rk-line px-3 py-3">
@@ -38,13 +38,13 @@ export function SideStats({ counts, offline, bn, demoOnly }: { counts: OpsCounts
           const v = counts?.[it.key];
           const main = demoOnly ? v?.demo ?? 0 : (v?.real ?? 0) + (v?.demo ?? 0);
           return (
-            <StatTile
-              key={it.key}
-              value={counts ? n(main, bn) : "–"}
-              label={it.label}
-              mark={it.color}
-              className="px-2.5"
-            />
+            <div key={it.key} className="rounded-xl border border-rk-line bg-[#FAF8F2] px-2 py-2.5 text-center">
+              <div className="inline-flex items-center justify-center gap-1">
+                <it.Icon className="h-4 w-4 shrink-0" style={{ color: it.color }} aria-hidden="true" />
+                <b className="text-[18px] font-extrabold leading-none text-rk-forest">{counts ? n(main, bn) : "–"}</b>
+              </div>
+              <p className="mt-1 text-[10.5px] font-medium leading-tight text-rk-muted">{it.label}</p>
+            </div>
           );
         })}
       </div>
@@ -197,20 +197,22 @@ export function SideRail(p: RailProps) {
   return (
     <>
       <SideStats counts={p.counts} offline={p.offline} bn={p.bn} demoOnly={p.demoOnly} />
-      <div className="flex gap-1 border-b border-rk-line px-3 pt-2" role="tablist" aria-label={tr("Lists", "তালিকা")}>
-        {tabs.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            role="tab"
-            aria-selected={tab === t.id}
-            onClick={() => setTab(t.id)}
-            className={`relative -mb-px rounded-t-lg border-b-2 px-3 py-2 text-sm font-bold ${tab === t.id ? "border-rk-forest text-rk-forest" : "border-transparent text-rk-muted hover:text-rk-forest"}`}
-          >
-            {t.label}
-            {t.id === "teams" && !!p.pending && <span className="ml-1.5 rounded-full bg-rk-danger px-1.5 text-[11px] text-white">{n(p.pending, p.bn)}</span>}
-          </button>
-        ))}
+      <div className="px-3 pt-2.5">
+        <div className="flex gap-1 rounded-xl bg-[#F4F1EA] p-1" role="tablist" aria-label={tr("Lists", "তালিকা")}>
+          {tabs.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={tab === t.id}
+              onClick={() => setTab(t.id)}
+              className={`flex-1 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors ${tab === t.id ? "bg-[#165B43] text-white shadow-sm" : "text-rk-muted hover:text-rk-forest"}`}
+            >
+              {t.label}
+              {t.id === "teams" && !!p.pending && <span className="ml-1.5 rounded-full bg-rk-danger px-1.5 text-[10px] text-white">{n(p.pending, p.bn)}</span>}
+            </button>
+          ))}
+        </div>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto pt-3">
         {tab === "districts" ? (
