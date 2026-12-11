@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 
 from app.modules.operations import geo
 
-TEAM_DEFAULTS = {"color": None, "capabilities": [], "base": None, "status": "available", "position": None, "order": None, "demo": False}
+TEAM_DEFAULTS = {"color": None, "capabilities": [], "equipment": [], "size": None, "base": None, "status": "available", "position": None, "order": None, "demo": False}
 
 
 def _aware(moment: datetime) -> datetime:

@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 
 from app.core.config import settings
 from app.core.database import get_db
-from app.modules.operations import access, coverage, demo_world, repository, teams
+from app.modules.operations import access, assignments, coverage, demo_world, repository, teams
 from app.modules.operations import people as persons_view
 from app.modules.scenario import service as scenario_service
 from app.modules.rescue import repository as rescue_repository
@@ -60,7 +60,7 @@ async def version(now: datetime | None = None) -> str:
     """Changes whenever any SOS, team, chat message or setting changes, and every 30 s (positions and waiting times move with time)."""
 
     now = now or rescue_repository.now()
-    stamps = [await repository.latest_update(c) for c in (rescue_repository.REQUESTS, rescue_repository.TEAMS, CHAT)]
+    stamps = [await repository.latest_update(c) for c in (rescue_repository.REQUESTS, rescue_repository.TEAMS, CHAT, assignments.ASSIGNMENTS)]
     latest, demo_on = await _settings()
 
     return _compose(stamps + [latest], demo_on, now)
@@ -84,7 +84,9 @@ async def _risk(now: datetime, demo_on: bool) -> dict[str, float]:
 async def _current(now: datetime) -> tuple[str, bool, list[dict]]:
 
     # The version, whether the demo world is on, and every team (one query per collection).
+    await assignments.tick(now)  # closed requests and simulated teams' answers, before the version is read
     sos_latest = await repository.latest_update(rescue_repository.REQUESTS)
+    assignments_latest = await assignments.latest_update()
     chat_latest = await repository.latest_update(CHAT)
     settings_latest, demo_on = await _settings()
 
@@ -92,7 +94,7 @@ async def _current(now: datetime) -> tuple[str, bool, list[dict]]:
         await demo_world.ensure_demo_teams()  # once per process
 
     all_teams = await repository.list_teams()
-    stamps = [sos_latest, chat_latest, settings_latest] + [t.get("updated_at") for t in all_teams]
+    stamps = [sos_latest, chat_latest, settings_latest, assignments_latest] + [t.get("updated_at") for t in all_teams]
 
     return _compose(stamps, demo_on, now), demo_on, all_teams
 
@@ -109,10 +111,13 @@ async def _build(now: datetime, current: str, demo_on: bool, all_teams: list[dic
     requests = await rescue_repository.list_requests({"status": {"$in": rescue_service.OPEN}}, MAX_REQUESTS)
     risk = await _risk(now, demo_on)
 
+    missions = await assignments.for_picture()
     simulated, persons, served = [], [], set()
     if demo_on:
-        persons = demo_world.people(demo_world.DAY)
-        simulated, served = demo_world.advance([t for t in all_teams if _simulated(t) and t.get("base")], persons, now)
+        rescued = await assignments.rescued_demo_groups()
+        persons = [p for p in demo_world.people(demo_world.DAY) if p["id"] not in rescued]
+        simulated, served = demo_world.advance([t for t in all_teams if _simulated(t) and t.get("base")],
+                                               demo_world.cycling(persons), now)
 
     team_views = [teams.view(t, now) for t in simulated + [t for t in all_teams if not _simulated(t)]]
     helped = persons_view.helped(team_views)
@@ -131,7 +136,11 @@ async def _build(now: datetime, current: str, demo_on: bool, all_teams: list[dic
             sources[person["id"]] = person
 
     areas = coverage.areas(people, team_views, risk, now)
-    shown = [persons_view.shown(p) for p in people]
+    # Each group and team linked to its active assignment, so every screen can tie them together.
+    active = {m["group"]["id"]: m for m in missions if m["status"] in assignments.ACTIVE}
+    by_team = {m["team"]["id"]: m for m in active.values()}
+    shown = [{**persons_view.shown(p), "assignment": _link(active.get(p["id"]))} for p in people]
+    team_views = [{**t, "assignment": _link(by_team.get(t["id"]))} for t in team_views]
 
     return {
         "version": current,
@@ -140,6 +149,7 @@ async def _build(now: datetime, current: str, demo_on: bool, all_teams: list[dic
         "sources": sources,
         "areas": areas,
         "suggestions": coverage.suggest(areas, team_views, now),
+        "assignments": missions,
         "demo_world": demo_on,
         # Real and demo apart, so made-up need never looks like real totals.
         "counts": {
@@ -151,6 +161,12 @@ async def _build(now: datetime, current: str, demo_on: bool, all_teams: list[dic
                                "demo": sum(p.get("people", 1) for p in people if p["demo"] and p["status"] == "available")},
         },
     }
+
+
+def _link(mission: dict | None) -> dict | None:
+
+    return None if mission is None else {"id": mission["id"], "status": mission["status"], "team_id": mission["team"]["id"],
+                                         "group_id": mission["group"]["id"], "color": mission["team"].get("color")}
 
 
 _built: dict = {"key": None, "picture": None}  # the latest picture only: repeated polls of one version reuse it
@@ -173,6 +189,13 @@ async def _picture(since: str | None) -> dict | None:
     return _built["picture"]
 
 
+async def current_picture() -> dict:
+
+    """The latest shared picture (teams, people with their source records, areas), for the assignment service."""
+
+    return await _picture(None)
+
+
 async def state(user: dict, since: str | None = None) -> dict | None:
 
     """The member / moderator view; None when `since` is still the current version (answer 304)."""
@@ -187,15 +210,18 @@ async def state(user: dict, since: str | None = None) -> dict | None:
     sources = picture["sources"]
     shown_people = [{**p, **(persons_view.demo_details(sources[p["id"]]) if p["demo"]
                              else persons_view.real_details(sources[p["id"]], user, kind))} for p in picture["people"]]
-    team_views, suggestions = picture["teams"], picture["suggestions"]
+    team_views, suggestions, missions = picture["teams"], picture["suggestions"], picture["assignments"]
 
     if kind == "demo_moderator":  # it can only act on the demo world, and sees real SOS anonymously
         suggestions = [s for s in suggestions if s["demo"]]
         team_views = [persons_view.anonymous_order(t) for t in team_views]
+        missions = [m for m in missions if m["demo"]]
+    elif kind == "member":  # a team sees its own assignments only
+        missions = [m for m in missions if m["team"]["id"] == team["id"]]
 
     return {"version": picture["version"], "viewer": {"kind": kind, "team_id": team["id"] if team else None},
             "teams": team_views, "people": shown_people, "areas": picture["areas"], "suggestions": suggestions,
-            "demo_world": picture["demo_world"], "counts": picture["counts"]}
+            "assignments": missions, "demo_world": picture["demo_world"], "counts": picture["counts"]}
 
 
 async def public(since: str | None = None) -> dict | None:

@@ -124,6 +124,21 @@ class Database:
         await cls.db["ops_chat"].create_index([("channel", ASCENDING), ("at", ASCENDING)], name="channel_at")
         await cls.db["ops_chat"].create_index([("updated_at", DESCENDING)], name="updated_at")
 
+        # Rescue assignments: the database refuses a second active assignment for one team or one group.
+        assignments = cls.db["ops_assignments"]
+        await assignments.create_index([("active_team", ASCENDING)], name="active_team_unique", unique=True,
+                                       partialFilterExpression={"active_team": {"$type": "string"}})
+        await assignments.create_index([("active_group", ASCENDING)], name="active_group_unique", unique=True,
+                                       partialFilterExpression={"active_group": {"$type": "string"}})
+        await assignments.create_index([("status", ASCENDING), ("updated_at", DESCENDING)], name="status_updated")
+        await assignments.create_index([("team.id", ASCENDING), ("updated_at", DESCENDING)], name="team_updated")
+        await assignments.create_index([("closed_at", DESCENDING)], name="closed_at")
+        await assignments.create_index([("updated_at", DESCENDING)], name="updated_at")
+        # One notification per assignment, event and recipient (retries never notify twice).
+        notes = cls.db["ops_notifications"]
+        await notes.create_index([("key", ASCENDING)], name="key_unique", unique=True)
+        await notes.create_index([("recipient", ASCENDING), ("created_at", DESCENDING)], name="recipient_created")
+
     @classmethod
     async def disconnect(cls):
 

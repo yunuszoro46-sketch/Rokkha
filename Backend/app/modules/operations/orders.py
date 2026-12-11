@@ -384,3 +384,35 @@ async def set_status(actor: dict, status: str, location: dict | None, outcome: d
         raise await _undone(error, undo) from error
 
     return await _save(team, fields, undo, now)
+
+
+# ==========================================
+# ASSIGNMENTS: FINISH A MISSION
+# ==========================================
+
+async def finish(team_id: str, actor: dict, outcome: dict | None) -> dict:
+
+    """The team's mission is complete (confirmed by the team, or by the moderator on the team's word):
+    close the linked SOS as completed and send the team home. The same steps as the team's "done" button."""
+
+    now = rescue_repository.now()
+    team = await repository.find_team(team_id)
+
+    if team is None:
+        raise OrderError(404, "Team not found")
+
+    order = team.get("order")
+    linked = _linked_sos(team)
+    target = (order or {}).get("target") or {}
+    at_target = {"lng": target["lng"], "lat": target["lat"]} if target.get("lng") is not None else None
+    undo: list = []
+
+    try:
+        if linked and await _sos_still_ours(linked, team):
+            await _move_sos(linked, team, actor, "completed", outcome or {"people_helped": 0}, undo)
+        position = at_target or await _position(team, now)
+        fields = _homeward(team, position, now, actor)
+    except Exception as error:
+        raise await _undone(error, undo) from error
+
+    return await _save(team, fields, undo, now)

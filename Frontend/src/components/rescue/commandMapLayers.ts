@@ -127,7 +127,8 @@ export function peopleFeatures(people: OpsPerson[]): GeoJSON.FeatureCollection {
     features: people.map((p) => ({
       type: "Feature",
       geometry: { type: "Point", coordinates: [p.lng, p.lat] },
-      properties: { id: p.id, priority: p.priority, people: p.people, demo: p.demo, approximate: p.approximate },
+      // asg / tc: the group's active assignment and its team colour (assigned groups are drawn muted, ringed in that colour).
+      properties: { id: p.id, priority: p.priority, people: p.people, demo: p.demo, approximate: p.approximate, asg: p.assignment?.status ?? "", tc: p.assignment?.color ?? "" },
     })),
   };
 }
@@ -222,6 +223,10 @@ const CSS = `
 .rk-cm-person.approx .dot{background:rgba(255,255,255,.75)!important;border:3px solid var(--c);color:var(--c);box-shadow:0 0 0 2px #fff,0 2px 6px rgba(15,23,42,.3)}
 .rk-cm-person.is-sel .dot{box-shadow:0 0 0 4px #0f172a,0 3px 10px rgba(15,23,42,.5)}
 .rk-cm-person.is-sel .dot{inset:-4px}
+.rk-cm-person.assigned .dot{opacity:.5;filter:saturate(.45);border-color:var(--tc);box-shadow:0 0 0 2px var(--tc),0 1px 3px rgba(15,23,42,.25)}
+.rk-cm-person.assigned:hover .dot,.rk-cm-person.assigned.is-sel .dot{opacity:1;filter:none}
+.rk-cm-team.is-assigned .disc{opacity:.55;filter:saturate(.55)}
+.rk-cm-team.is-assigned:hover .disc,.rk-cm-team.is-assigned.is-sel .disc,.rk-cm-team.is-assigned.is-hot .disc{opacity:1;filter:none}
 .rk-cm-pulse{position:absolute;inset:-3px;border-radius:9999px;border:3px solid var(--c);pointer-events:none;animation:rk-cm-pulse 1.6s ease-out infinite}
 .maplibregl-popup.rk-cm-tip{z-index:20;pointer-events:none}
 @keyframes rk-cm-pulse{0%{transform:scale(1);opacity:.85}100%{transform:scale(2.1);opacity:0}}
@@ -243,6 +248,8 @@ export interface TeamLook {
   color: string | null;
   status: string;
   demo: boolean;
+  /** Held by an active assignment: drawn muted so free teams stand out. */
+  assignment?: { status: string } | null;
 }
 
 export const teamLabel = (t: TeamLook, bn: boolean) =>
@@ -253,9 +260,10 @@ export function paintTeamBadge(el: HTMLElement, t: TeamLook, selected: boolean, 
   // classList, not className: MapLibre's own marker classes on this element must stay.
   el.classList.add("rk-cm-btn", "rk-cm-team");
   el.classList.toggle("is-sel", selected);
+  el.classList.toggle("is-assigned", !!t.assignment);
   el.style.setProperty("--ring", STATUS_RING[t.status] || "#cbd5e1");
   el.style.zIndex = selected ? "8" : "6";
-  const label = teamLabel(t, bn);
+  const label = `${teamLabel(t, bn)}${t.assignment ? (bn ? ", দায়িত্ব দেওয়া" : `, ${t.assignment.status}`) : ""}`;
   el.setAttribute("aria-label", label);
   el.setAttribute("aria-pressed", String(selected));
   el.innerHTML = "";
@@ -269,14 +277,17 @@ export function paintTeamBadge(el: HTMLElement, t: TeamLook, selected: boolean, 
   el.append(disc, name);
 }
 
-export function personPin(p: { priority: Priority; people: number; demo: boolean; approximate: boolean }, selected: boolean, bn: boolean, motion: boolean): HTMLButtonElement {
+export function personPin(p: { priority: Priority; people: number; demo: boolean; approximate: boolean; asg?: string; tc?: string }, selected: boolean, bn: boolean, motion: boolean): HTMLButtonElement {
   const el = document.createElement("button");
   el.type = "button";
   const color = PRIORITY_STYLE[p.priority]?.color || PRIORITY_STYLE.standard.color;
-  el.className = `rk-cm-btn rk-cm-person${p.approximate ? " approx" : ""}${selected ? " is-sel" : ""}`;
+  const assigned = !!p.asg;
+  el.className = `rk-cm-btn rk-cm-person${p.approximate ? " approx" : ""}${selected ? " is-sel" : ""}${assigned ? " assigned" : ""}`;
   el.style.setProperty("--c", color);
-  el.style.zIndex = selected ? "7" : p.priority === "critical" ? "5" : p.priority === "urgent" ? "4" : "3";
-  if (p.priority === "critical" && motion) {
+  el.style.setProperty("--tc", p.tc || TEAM_FALLBACK_COLOR);
+  // Waiting groups above assigned ones; the most urgent on top.
+  el.style.zIndex = selected ? "7" : assigned ? "2" : p.priority === "critical" ? "5" : p.priority === "urgent" ? "4" : "3";
+  if (p.priority === "critical" && motion && !assigned) {
     const ring = document.createElement("span");
     ring.className = "rk-cm-pulse";
     el.append(ring);
@@ -289,7 +300,7 @@ export function personPin(p: { priority: Priority; people: number; demo: boolean
   const pr = PRIORITY_STYLE[p.priority] || PRIORITY_STYLE.standard;
   el.setAttribute(
     "aria-label",
-    `${bn ? pr.bn : pr.en}: ${num(p.people, bn)} ${bn ? "জন" : p.people === 1 ? "person" : "people"}${p.approximate ? (bn ? ", আনুমানিক অবস্থান" : ", approximate location") : ""}${p.demo ? "" : bn ? ", লাইভ এসওএস" : ", live SOS"}`
+    `${bn ? pr.bn : pr.en}: ${num(p.people, bn)} ${bn ? "জন" : p.people === 1 ? "person" : "people"}${p.approximate ? (bn ? ", আনুমানিক অবস্থান" : ", approximate location") : ""}${p.demo ? "" : bn ? ", লাইভ এসওএস" : ", live SOS"}${assigned ? (bn ? ", দল দেওয়া হয়েছে" : `, ${p.asg}`) : ""}`
   );
   el.setAttribute("aria-pressed", String(selected));
   return el;

@@ -28,7 +28,7 @@ import { POLL_MS, useOpsState, type OpsMode } from "./useOpsState";
 import { useHazards } from "./useHazards";
 import { CommandMapLegend } from "./CommandMapLegend";
 import {
-  AREA_FILL_PAINT, AREA_LINE_PAINT, BASE_STYLE, DASH_STEPS, EMPTY_FC, STATE_COLOR, STATE_TEXT,
+  AREA_FILL_PAINT, AREA_LINE_PAINT, BASE_STYLE, DASH_STEPS, EMPTY_FC, STATE_COLOR, STATE_TEXT, TEAM_FALLBACK_COLOR,
   areaFeatures, areaTip, clusterBubble, districtOf, ensureStyles, geometryBounds, initials, paintTeamBadge, peopleFeatures, teamLabel,
   personPin, remainingRoute, teamFraction, type AreaLike, type Selection,
 } from "./commandMapLayers";
@@ -270,6 +270,10 @@ export const CommandMap = forwardRef<CommandMapHandle, Props>(function CommandMa
       // Nearest-team lines.
       map.addSource("links", { type: "geojson", data: EMPTY_FC });
       map.addLayer({ id: "links", type: "line", source: "links", layout: { "line-cap": "round" }, paint: { "line-color": "#1e293b", "line-width": 1.6, "line-opacity": 0.7, "line-dasharray": [1, 2] } });
+      // Each team to the group it is assigned to, in the team's colour (dashed until the team accepts).
+      map.addSource("asg-links", { type: "geojson", data: EMPTY_FC });
+      map.addLayer({ id: "asg-links-casing", type: "line", source: "asg-links", layout: { "line-cap": "round" }, paint: { "line-color": "#fff", "line-width": 5, "line-opacity": 0.8 } });
+      map.addLayer({ id: "asg-links", type: "line", source: "asg-links", layout: { "line-cap": "round" }, paint: { "line-color": ["get", "color"], "line-width": 2.4, "line-dasharray": [2, 1.5] } });
       // A selected person's road route from the nearest team, and the send card's route: safe / risky / blocked stretches.
       for (const id of ["selroute", "preview"]) {
         map.addSource(id, { type: "geojson", data: EMPTY_FC });
@@ -534,7 +538,7 @@ export const CommandMap = forwardRef<CommandMapHandle, Props>(function CommandMa
       const out = f0 ? !f0.inside(at[0], at[1]) : false;
       const key = p.cluster
         ? `c:${p.cluster_id}:${p.point_count}:${p.crit}:${b}:${out}`
-        : `p:${p.id}:${p.priority}:${p.people}:${p.approximate}:${sel?.kind === "person" && sel.id === p.id}:${b}:${out}`;
+        : `p:${p.id}:${p.priority}:${p.people}:${p.approximate}:${p.asg}:${p.tc}:${sel?.kind === "person" && sel.id === p.id}:${b}:${out}`;
       want.set(key, f);
     }
     peopleMarkers.current.forEach((m, key) => {
@@ -611,7 +615,7 @@ export const CommandMap = forwardRef<CommandMapHandle, Props>(function CommandMa
       }
       const pos = teamPos(t, now);
       const isSel = selected?.kind === "team" && selected.id === t.id;
-      const look = `${t.name}|${t.color}|${t.status}|${t.demo}|${isSel}|${bn}`;
+      const look = `${t.name}|${t.color}|${t.status}|${t.demo}|${"assignment" in t ? t.assignment?.status : ""}|${isSel}|${bn}`;
       let m = teamMarkers.current.get(t.id);
       if (!m) {
         const el = document.createElement("button");
@@ -679,6 +683,7 @@ export const CommandMap = forwardRef<CommandMapHandle, Props>(function CommandMa
     let step = 0;
     let drawn = true; // routes on the map: skip the work while no team is moving
     let linksDrawn = true;
+    let asgDrawn = true;
     const frame = () => {
       const now = Date.now();
       for (const t of teamsRef.current) {
@@ -722,6 +727,16 @@ export const CommandMap = forwardRef<CommandMapHandle, Props>(function CommandMa
       }
       if (now - lastLinks > 1000) {
         lastLinks = now;
+        // Waiting-for-answer assignments: a dashed line from the team to its group in the team's colour.
+        const asgFeatures: GeoJSON.Feature[] = [];
+        for (const p of live.current.people) {
+          if (p.assignment?.status !== "assigned") continue;
+          const team = teamsRef.current.find((t) => t.id === p.assignment?.team_id);
+          const at = team ? teamPos(team, now) : null;
+          if (at) asgFeatures.push({ type: "Feature", properties: { color: p.assignment.color || TEAM_FALLBACK_COLOR }, geometry: { type: "LineString", coordinates: [at, [p.lng, p.lat]] } });
+        }
+        if (asgFeatures.length || asgDrawn) (map.getSource("asg-links") as maplibregl.GeoJSONSource | undefined)?.setData({ type: "FeatureCollection", features: asgFeatures });
+        asgDrawn = asgFeatures.length > 0;
         const { showLinks: on, people: ppl, bn: b } = live.current;
         const f0 = focusRef.current;
         const links = on && ppl.length

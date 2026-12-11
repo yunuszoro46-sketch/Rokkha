@@ -3,12 +3,13 @@
 // The moderator's Command centre (spec 6.2 layout A, 6.11 core first): a
 // full-size map with floating panels. Always visible: the map, three numbers,
 // the top AI suggestion, the card of what is selected (one main button), the
-// chat button and the pending badge. One click away: team list, chat, other
-// suggestions, team settings, the ⋯ menu. Phones (< 768 px): a bottom sheet
-// with the tabs Teams / Chat / AI. Every write goes through `act`.
+// rescue assignments button and the pending badge. One click away: team list,
+// rescue operations (overview, groups, AI team recommendations, missions),
+// team settings, the ⋯ menu. Phones (< 768 px): a bottom sheet with the tabs
+// Teams / Assign / AI. Every write goes through `act`.
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Eye, MessageSquare, MousePointerClick, UserPlus, Users } from "lucide-react";
+import { Eye, MousePointerClick, Sparkles, UserPlus, Users } from "lucide-react";
 import { listPending, recallTeam, sendTeam, type LngLatPoint, type OpsState, type OpsSuggestion, type OpsTeam, type PendingAccount } from "@/services/operations";
 import { roadRoute } from "@/services/routing";
 import { CommandMap, FocusBar, type CommandMapHandle, type Hover, type MapFocus, type Selection } from "./CommandMap";
@@ -18,7 +19,7 @@ import { useHazards } from "./useHazards";
 import { SideRail } from "./SideRail";
 import { StatsBar } from "./panels/StatsBar";
 import { TeamsPanel, teamSummary } from "./panels/TeamsPanel";
-import { ChatPanel, chatChannels, useChatUnread } from "./panels/ChatPanel";
+import { RescueOpsPanel } from "./panels/RescueOpsPanel";
 import { SuggestionBar, visibleSuggestions } from "./panels/SuggestionBar";
 import { SelectionCard } from "./panels/SelectionCard";
 import { SendTeamCard } from "./panels/SendTeamCard";
@@ -35,7 +36,7 @@ const PANELS_KEY = "rk.cc.panels";
 const PENDING_POLL_MS = 30_000;
 type Notice = { kind: "ok" | "error"; text: string } | null;
 type Pick = { purpose: "base" | "facility"; done: (p: LngLatPoint) => void } | null;
-type SheetTab = "teams" | "chat" | "ai" | null;
+type SheetTab = "teams" | "ops" | "ai" | null;
 
 function useIsPhone(): boolean {
   const [phone, setPhone] = useState(false);
@@ -60,7 +61,7 @@ export function CommandCentre({ bn }: { bn: boolean }) {
   const wide = useMedia("(min-width: 1024px)");
   const { forecast } = useHazards();
   const [hot, setHot] = useState<Hover | null>(null);
-  const [rightTab, setRightTab] = useState<"details" | "chat">("details");
+  const [rightTab, setRightTab] = useState<"details" | "ops">("ops");
   const mapRef = useRef<CommandMapHandle>(null);
 
   const [selected, setSelected] = useState<Selection | null>(null);
@@ -68,7 +69,7 @@ export function CommandCentre({ bn }: { bn: boolean }) {
   const [sending, setSending] = useState<{ teamId: string; dest: Destination } | null>(null);
   const [settingsFor, setSettingsFor] = useState<string | null>(null);
   const [pick, setPick] = useState<Pick>(null);
-  const [panels, setPanels] = useState({ teams: false, chat: false });
+  const [panels, setPanels] = useState({ teams: false, ops: false });
   const [facilities, setFacilities] = useState(false);
   const [sheet, setSheet] = useState<SheetTab>(null);
   const [notice, setNotice] = useState<Notice>(null);
@@ -79,16 +80,19 @@ export function CommandCentre({ bn }: { bn: boolean }) {
   const [preview, setPreview] = useState<[number, number][] | null>(null);
 
   useEffect(() => setPanels((p) => ({ ...p, ...readStore(PANELS_KEY, {}) })), []);
-  const setPanel = (name: "teams" | "chat", open: boolean) =>
+  const setPanel = (name: "teams" | "ops", open: boolean) =>
     setPanels((p) => {
       const next = { ...p, [name]: open };
       writeStore(PANELS_KEY, next);
       return next;
     });
 
-  // Picking, sending or setting up something brings the details tab forward.
+  // A group of people opens the rescue operations tab (its AI recommendations);
+  // a team, an area, sending or settings bring the details tab forward.
   useEffect(() => {
-    if (selected || sending || settingsFor) setRightTab("details");
+    if (sending || settingsFor) setRightTab("details");
+    else if (selected?.kind === "person") setRightTab("ops");
+    else if (selected) setRightTab("details");
   }, [selected, sending, settingsFor]);
 
   // Any finished action (save, recall, send, close) ends "pick a place to send this team".
@@ -122,9 +126,21 @@ export function CommandCentre({ bn }: { bn: boolean }) {
     return () => clearInterval(timer);
   }, [realModerator, loadPending]);
 
-  const channels = state ? chatChannels(kind, state.teams, state.viewer.team_id, bn) : [];
-  const chatOpen = phone ? sheet === "chat" : wide ? rightTab === "chat" : panels.chat;
-  const unread = useChatUnread(channels.map((c) => c.id), chatOpen || !state);
+  const opsOpen = phone ? sheet === "ops" : wide ? rightTab === "ops" : panels.ops;
+  // The badge on the assignments button: critical groups that no team has yet.
+  const unread = state ? state.people.filter((p) => !p.assignment && p.status === "available" && p.priority === "critical").length : 0;
+  const groupId = selected?.kind === "person" ? selected.id : null;
+  const opsPanel = state ? (
+    <RescueOpsPanel
+      state={state}
+      bn={bn}
+      groupId={groupId}
+      onSelectGroup={(id) => (id ? select({ kind: "person", id }) : setSelected(null))}
+      onPreview={setPreview}
+      act={(write) => act(write)}
+      say={say}
+    />
+  ) : <p className="p-4 text-sm text-rk-muted">{tr("Loading the live picture…", "লাইভ চিত্র লোড হচ্ছে…")}</p>;
 
   const teamById = (id: string | null) => (id && state ? state.teams.find((t) => t.id === id) ?? null : null);
   const armedTeam = teamById(armed);
@@ -224,6 +240,7 @@ export function CommandCentre({ bn }: { bn: boolean }) {
       onRecall={recall}
       onChooseTeam={(t, dest) => setSending({ teamId: t.id, dest })}
       onSettings={(t) => { setArmed(null); setSettingsFor(t.id); }}
+      onAssign={() => (phone ? setSheet("ops") : wide ? setRightTab("ops") : setPanel("ops", true))}
     />
   ) : null;
 
@@ -273,7 +290,7 @@ export function CommandCentre({ bn }: { bn: boolean }) {
   ) : null;
 
   if (wide) {
-    const tabBtn = (id: "details" | "chat", label: React.ReactNode) => (
+    const tabBtn = (id: "details" | "ops", label: React.ReactNode) => (
       <button
         key={id}
         type="button"
@@ -316,7 +333,7 @@ export function CommandCentre({ bn }: { bn: boolean }) {
             onPickPoint={onPickPoint}
             bn={bn}
             onFocusChange={setFocus}
-            preview={sending ? preview : null}
+            preview={sending || rightTab === "ops" ? preview : null}
             hot={hot}
             onHover={setHot}
             clean
@@ -358,18 +375,18 @@ export function CommandCentre({ bn }: { bn: boolean }) {
           {reconnecting}
         </div>
 
-        <aside aria-label={tr("Details and chat", "বিবরণ ও চ্যাট")} className="flex w-[320px] shrink-0 flex-col border-l border-rk-line bg-rk-page xl:w-[370px]">
+        <aside aria-label={tr("Rescue operations and details", "উদ্ধার কাজ ও বিবরণ")} className="flex w-[340px] shrink-0 flex-col border-l border-rk-line bg-rk-page xl:w-[400px]">
           <div className="flex items-center gap-1 border-b border-rk-line bg-white px-2">
             <div role="tablist" aria-label={tr("Right panel", "ডান প্যানেল")} className="flex">
-              {tabBtn("details", tr("Details", "বিবরণ"))}
               {tabBtn(
-                "chat",
+                "ops",
                 <span className="inline-flex items-center gap-1.5">
-                  <MessageSquare className="h-4 w-4" aria-hidden="true" />
-                  {tr("Chat", "চ্যাট")}
-                  {unread > 0 && <span className="rounded-full bg-rk-danger px-1.5 text-[11px] leading-[18px] text-white">{n(unread, bn)}</span>}
+                  <Sparkles className="h-4 w-4" aria-hidden="true" />
+                  {tr("Rescue ops", "উদ্ধার কাজ")}
+                  {unread > 0 && <span className="rounded-full bg-rk-danger px-1.5 text-[11px] leading-[18px] text-white" title={tr("Critical groups without a team", "দলহীন সংকটাপন্ন গ্রুপ")}>{n(unread, bn)}</span>}
                 </span>
               )}
+              {tabBtn("details", tr("Details", "বিবরণ"))}
             </div>
             <div className="ml-auto flex items-center gap-1.5 py-1.5">
               {pending.length > 0 && realModerator && (
@@ -392,8 +409,8 @@ export function CommandCentre({ bn }: { bn: boolean }) {
             </div>
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto">
-            {rightTab === "chat" ? (
-              state ? <ChatPanel channels={channels} bn={bn} embedded /> : <p className="p-4 text-sm text-rk-muted">{tr("Loading the live picture…", "লাইভ চিত্র লোড হচ্ছে…")}</p>
+            {rightTab === "ops" ? (
+              opsPanel
             ) : (
               <div className="space-y-3 p-3">
                 {facilities && realModerator && (
@@ -438,8 +455,8 @@ export function CommandCentre({ bn }: { bn: boolean }) {
             pending={pending.length}
             onOpenPending={realModerator ? () => setApproveOpen(true) : undefined}
             unread={unread}
-            chatOpen={chatOpen}
-            onToggleChat={() => (phone ? setSheet(sheet === "chat" ? null : "chat") : setPanel("chat", !panels.chat))}
+            chatOpen={opsOpen}
+            onToggleChat={() => (phone ? setSheet(sheet === "ops" ? null : "ops") : setPanel("ops", !panels.ops))}
             menu={menu}
             compact={phone}
             demoOnly={kind === "demo_moderator"}
@@ -474,7 +491,15 @@ export function CommandCentre({ bn }: { bn: boolean }) {
           <div className="flex min-h-0 flex-1 items-start justify-between gap-3 pr-12">
             <div className="flex max-h-full flex-col gap-2">{teamsPanel(false)}</div>
             <div className="flex max-h-full min-h-0 w-[340px] flex-col gap-2">
-              {panels.chat && state && <ChatPanel channels={channels} bn={bn} onClose={() => setPanel("chat", false)} />}
+              {panels.ops && state && (
+                <div className={`${PANEL} pointer-events-auto max-h-full min-h-0 overflow-y-auto`}>
+                  <div className="flex items-center justify-between border-b border-rk-line px-3 py-2">
+                    <span className="text-sm font-extrabold text-rk-forest">{tr("Rescue operations", "উদ্ধার কাজ")}</span>
+                    <button type="button" className="text-xs underline" onClick={() => setPanel("ops", false)}>{tr("Close", "বন্ধ")}</button>
+                  </div>
+                  {opsPanel}
+                </div>
+              )}
               {facilities && realModerator && (
                 <FacilitiesPanel bn={bn} onClose={() => setFacilities(false)} picking={pick?.purpose === "facility"} onPickPoint={(done) => setPick({ purpose: "facility", done })} />
               )}
@@ -505,7 +530,7 @@ export function CommandCentre({ bn }: { bn: boolean }) {
         {phone && state && (
           <div className={`${PANEL} pointer-events-auto overflow-hidden`}>
             <div className="flex border-b border-rk-line text-xs font-bold" role="tablist">
-              {(["teams", "chat", "ai"] as const).map((t) => (
+              {(["teams", "ops", "ai"] as const).map((t) => (
                 <button
                   key={t}
                   type="button"
@@ -514,7 +539,7 @@ export function CommandCentre({ bn }: { bn: boolean }) {
                   onClick={() => setSheet(sheet === t ? null : t)}
                   className={`flex-1 px-2 py-2.5 ${sheet === t ? "bg-rk-forest text-white" : "text-rk-forest"}`}
                 >
-                  {t === "teams" ? tr("Teams", "দল") : t === "chat" ? `${tr("Chat", "চ্যাট")}${unread ? ` (${n(unread, bn)})` : ""}` : `${tr("AI", "এআই")} (${n(visibleSuggestions(suggestions).length, bn)})`}
+                  {t === "teams" ? tr("Teams", "দল") : t === "ops" ? `${tr("Assign", "দায়িত্ব")}${unread ? ` (${n(unread, bn)})` : ""}` : `${tr("AI", "এআই")} (${n(visibleSuggestions(suggestions).length, bn)})`}
                 </button>
               ))}
             </div>
@@ -522,7 +547,7 @@ export function CommandCentre({ bn }: { bn: boolean }) {
             {sheet && (
               <div className="h-[42vh] overflow-y-auto">
                 {sheet === "teams" && <div className="pt-2.5">{teamsPanel(true)}</div>}
-                {sheet === "chat" && <ChatPanel channels={channels} bn={bn} embedded />}
+                {sheet === "ops" && opsPanel}
                 {sheet === "ai" && <SuggestionBar suggestions={suggestions} bn={bn} canSend={canSendSuggestion} onSend={sendSuggestion} embedded />}
               </div>
             )}

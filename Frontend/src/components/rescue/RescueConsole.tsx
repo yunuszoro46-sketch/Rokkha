@@ -88,7 +88,7 @@ export function RescueConsole({ user, lang, onEntered, onOpenLogin }: Props) {
   const opsMode = moderator ? "moderator" : "member";
   const tabs: { id: View; label: string; hint: string; Icon: typeof MapIcon }[] = [
     moderator
-      ? { id: "command", label: tr("Moderator panel", "মডারেটর প্যানেল"), hint: tr("Direct teams, see needs, chat and AI tips", "দল পরিচালনা, প্রয়োজন, চ্যাট ও এআই পরামর্শ"), Icon: LayoutDashboard }
+      ? { id: "command", label: tr("Moderator panel", "মডারেটর প্যানেল"), hint: tr("Assign teams with AI recommendations and track every mission", "এআই পরামর্শে দল দিন, প্রতিটি মিশন অনুসরণ করুন"), Icon: LayoutDashboard }
       : { id: "team", label: tr("My team", "আমার দল"), hint: tr("Your team's order, route and chat", "আপনার দলের নির্দেশ, পথ ও চ্যাট"), Icon: MapIcon },
     { id: "live", label: tr("Live missions map", "লাইভ মিশন মানচিত্র"), hint: tr("Every team and mission, read-only", "সব দল ও মিশন, শুধু দেখার জন্য"), Icon: Radar },
     { id: "board", label: tr("SOS board", "SOS বোর্ড"), hint: tr("Real requests sent with the SOS button", "SOS বোতামে পাঠানো আসল অনুরোধ"), Icon: ListChecks },
