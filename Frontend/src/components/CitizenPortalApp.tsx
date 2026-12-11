@@ -1177,13 +1177,6 @@ export function CitizenPortalApp({
                       </div>
                     )}
 
-                    {/* Staff pages: their own title, no citizen controls. */}
-                    {activeView === "rescue" && (
-                      <h1 className="pt-2 text-2xl sm:text-[28px] font-extrabold text-rk-ink tracking-tight">
-                        {PAGE_METADATA[lang][activeView].title}
-                      </h1>
-                    )}
-
                     {/* Rescuers: requests for help */}
                     {activeView === "rescue" && (
                       <RescueConsole

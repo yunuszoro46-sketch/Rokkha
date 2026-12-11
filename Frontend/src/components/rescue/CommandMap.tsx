@@ -951,7 +951,7 @@ export const CommandMap = forwardRef<CommandMapHandle, Props>(function CommandMa
           </MapButton>
         </div>
       </div>
-      {!externalFocusBar && (
+      {!externalFocusBar && (!clean || focus) && (
         <div className="pointer-events-none absolute inset-x-0 top-3 z-10 flex justify-center px-14">
           <FocusBar focus={focus} bn={bn} waiting={focusStats?.waiting ?? 0} red={focusStats?.red ?? 0} onExit={() => focusDistrict(null)} />
         </div>
