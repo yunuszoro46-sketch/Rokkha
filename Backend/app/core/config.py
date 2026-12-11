@@ -38,11 +38,6 @@ class Settings(BaseSettings):
     # stranger from deleting assets or using up the Open-Meteo call budget.
     PUBLIC_READ_ONLY: bool = False
 
-    # One-click demo entry (POST /api/v1/auth/demo): ready-made demo accounts
-    # for judges and the team, no password. Real accounts are unaffected.
-    # Set to false to switch the demo buttons off.
-    DEMO_LOGIN_ENABLED: bool = True
-
     # The Command centre's simulated people in need and moving demo teams.
     # A real moderator can also switch them off at run time (PUT /ops/demo-world).
     DEMO_WORLD_ENABLED: bool = True

@@ -79,8 +79,8 @@ export function QuickEntry({ lang, roles = ["rescuer", "admin", "citizen"], onEn
       setProblem(
         error instanceof AuthError && error.status === 404
           ? bn
-            ? "এই সার্ভারে এক-ক্লিক প্রবেশ বন্ধ। নিচে ইমেইল দিয়ে লগ ইন করুন।"
-            : "One-click entry is switched off on this server. Sign in with email below."
+            ? "এই সার্ভারে এক-ক্লিক প্রবেশের সুবিধাটি এখনও পাওয়া যাচ্ছে না। নিচে ইমেইল দিয়ে লগ ইন করুন।"
+            : "One-click entry is not available on this server yet. Sign in with email below."
           : localError((error as Error).message, lang)
       );
     } finally {

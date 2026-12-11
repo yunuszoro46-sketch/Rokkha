@@ -204,7 +204,7 @@ async def login(email: str, password: str) -> dict:
 
 # One fixed account per role. Their stored "password hash" is not a valid
 # hash, so nobody can log in to them with a password: only through demo_login,
-# which the server can switch off (DEMO_LOGIN_ENABLED).
+# which is always enabled on the server.
 DEMO_ACCOUNTS = {
     "rescuer": ("Rescue team member", "rescue-team@ops.rokkha.app"),
     "admin": ("Duty officer", "duty-officer@ops.rokkha.app"),

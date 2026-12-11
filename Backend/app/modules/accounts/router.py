@@ -185,10 +185,7 @@ async def demo_login(data: DemoLoginRequest):
 
     # One-click entry for demos and judging: a session for a ready-made demo
     # account of the chosen role (the rescuer one is in a demo team). No
-    # password. Switched off with DEMO_LOGIN_ENABLED=false.
-    if not settings.DEMO_LOGIN_ENABLED:
-        raise HTTPException(status_code=404, detail="Demo entry is switched off on this server.")
-
+    # password. Always switched on.
     return await service.demo_login(data.role)
 
 
