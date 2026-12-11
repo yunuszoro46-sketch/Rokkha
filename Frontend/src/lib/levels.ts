@@ -30,7 +30,7 @@ interface LevelStyle {
 }
 
 export const LEVELS: Record<FloodLevel, LevelStyle> = {
-  low: { en: "Low risk", bn: "কম ঝুঁকি", color: "#2E9E5B", on: "#FFFFFF", soft: "#EAF7EF", ink: "#156B3D", icon: "CircleCheck" },
+  low: { en: "Low risk", bn: "কম ঝুঁকি", color: "#1E7A44", on: "#FFFFFF", soft: "#EAF7EF", ink: "#156B3D", icon: "CircleCheck" },
   get_ready: { en: "Get ready", bn: "প্রস্তুত থাকুন", color: "#F5A623", on: "#173D32", soft: "#FEF6E0", ink: "#9A6300", icon: "TriangleAlert" },
   danger: { en: "Danger", bn: "বিপদ", color: "#DC2626", on: "#FFFFFF", soft: "#FDECEC", ink: "#B91C1C", icon: "OctagonAlert" },
   no_data: { en: "No data", bn: "তথ্য নেই", color: "#F0E6D2", on: "#173D32", soft: "#F7F3EA", ink: "#4F5F53", icon: "CircleHelp" },
@@ -54,10 +54,10 @@ export const LEVEL_RANK: Record<FloodLevel, number> = { danger: 0, get_ready: 1,
 export const CHANCE_RAMP: [number, string][] = [
   [0, "#F5EAD0"],
   [0.1, "#F7DFA0"],
-  [THRESHOLDS.watch, "#F6C344"],
-  [0.28, "#F59E42"],
-  [THRESHOLDS.alert, "#E04646"],
-  [0.95, "#C82828"],
+  [THRESHOLDS.watch, "#F5A623"],
+  [0.28, "#EC7C24"],
+  [THRESHOLDS.alert, "#DC2626"],
+  [0.95, "#B91C1C"],
 ];
 
 /** MapLibre expression: blend the fill by a 0-1 chance (in Lab space, so the mix stays clean). */
