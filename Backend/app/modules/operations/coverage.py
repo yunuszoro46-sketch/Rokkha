@@ -17,9 +17,13 @@ COVERS = {
     "medical": {"medical"},
     "evacuation": {"evacuation", "house_danger"},
     "boat": {"evacuation", "house_danger"},
+    "swimming": {"evacuation"},
+    "first_aid": {"medical"},
 }
-CAPABILITY_EN = {"boat": "a boat", "medical": "medical help", "food_water": "food and water", "evacuation": "evacuation"}
-CAPABILITY_BN = {"boat": "নৌকা", "medical": "চিকিৎসা", "food_water": "খাবার ও পানি", "evacuation": "উদ্ধার"}
+CAPABILITY_EN = {"boat": "a boat", "medical": "medical help", "food_water": "food and water", "evacuation": "evacuation",
+                 "swimming": "swimmers", "first_aid": "first aid"}
+CAPABILITY_BN = {"boat": "নৌকা", "medical": "চিকিৎসা", "food_water": "খাবার ও পানি", "evacuation": "উদ্ধার",
+                 "swimming": "সাঁতারু", "first_aid": "প্রাথমিক চিকিৎসা"}
 BN_DIGITS = str.maketrans("0123456789", "০১২৩৪৫৬৭৮৯")
 
 

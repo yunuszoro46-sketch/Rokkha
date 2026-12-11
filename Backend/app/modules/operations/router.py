@@ -4,9 +4,10 @@ from app.modules.accounts import repository as accounts_repository
 from app.modules.accounts.schemas import UserResponse
 from app.modules.admin import audit
 from app.modules.operations import access, repository
-from app.modules.operations import chat, orders, snapshot, teams
+from app.modules.operations import assignments, chat, orders, snapshot, teams
 from app.modules.accounts.router import current_user
 from app.modules.operations.schemas import (
+    AssignmentCancel, AssignmentComplete, AssignmentCreate, AssignmentReassign, AssignmentReject,
     ApproveRequest, ChatMessage, ChatMessages, ChatPost, DemoWorldToggle, OrderRequest, PendingAccountsResponse, PublicState, TeamPatch, TeamStatusUpdate,
 )
 from app.modules.rescue import repository as rescue_repository
@@ -185,3 +186,106 @@ async def chat_post(data: ChatPost, user: dict = Depends(access.member_or_modera
         return await chat.post(user, data.channel, data.text)
     except chat.ChatError as error:
         raise HTTPException(status_code=error.status_code, detail=error.detail)
+
+
+# ==========================================
+# RESCUE ASSIGNMENTS (docs/RESCUE_ASSIGNMENTS_API.md)
+# ==========================================
+
+async def _assignment(action):
+
+    try:
+        return await action
+    except assignments.AssignmentError as error:
+        raise HTTPException(status_code=error.status_code, detail=error.detail)
+
+
+@router.get("/recommendations")
+async def recommendations(group_id: str = Query(min_length=1, max_length=100), user: dict = Depends(access.moderator)):
+
+    """Ranked teams for one group of people, with the reasons and the warnings for each."""
+
+    return await _assignment(assignments.recommendations(user, group_id))
+
+
+@router.get("/assignments")
+async def list_assignments(status: str | None = Query(default=None, max_length=80, pattern=r"^[a-z,]+$"),
+                           team_id: str | None = Query(default=None, max_length=100),
+                           user: dict = Depends(access.member_or_moderator)):
+
+    """Moderators: every assignment (active, and closed in the last 24 h unless `status` is given). Members: their team's."""
+
+    return {"assignments": await assignments.listing(user, status, team_id)}
+
+
+@router.get("/assignments/mine")
+async def my_assignments(user: dict = Depends(access.member_or_moderator)):
+
+    """The team app's list: this team's active assignments and those closed in the last 24 h."""
+
+    if access.viewer_kind(user) != "member":
+        raise HTTPException(status_code=403, detail="Only a team member has assignments of their own.")
+
+    return {"assignments": await assignments.listing(user)}
+
+
+@router.get("/assignments/{assignment_id}")
+async def get_assignment(assignment_id: str, user: dict = Depends(access.member_or_moderator)):
+
+    return await _assignment(assignments.get(user, assignment_id))
+
+
+@router.post("/assignments", status_code=201)
+async def create_assignment(data: AssignmentCreate, user: dict = Depends(access.moderator)):
+
+    route = data.route.model_dump() if data.route else None
+
+    return await _assignment(assignments.create(user, data.team_id, data.group_id, route, data.note))
+
+
+@router.post("/assignments/{assignment_id}/accept")
+async def accept_assignment(assignment_id: str, user: dict = Depends(access.member_or_moderator)):
+
+    return await _assignment(assignments.accept(user, assignment_id))
+
+
+@router.post("/assignments/{assignment_id}/reject")
+async def reject_assignment(assignment_id: str, data: AssignmentReject, user: dict = Depends(access.member_or_moderator)):
+
+    return await _assignment(assignments.reject(user, assignment_id, data.reason, data.note))
+
+
+@router.post("/assignments/{assignment_id}/complete")
+async def complete_assignment(assignment_id: str, data: AssignmentComplete, user: dict = Depends(access.member_or_moderator)):
+
+    return await _assignment(assignments.complete(user, assignment_id, data.people_helped, data.note))
+
+
+@router.post("/assignments/{assignment_id}/cancel")
+async def cancel_assignment(assignment_id: str, data: AssignmentCancel, user: dict = Depends(access.moderator)):
+
+    return await _assignment(assignments.cancel(user, assignment_id, data.reason, data.note))
+
+
+@router.post("/assignments/{assignment_id}/reassign", status_code=201)
+async def reassign_assignment(assignment_id: str, data: AssignmentReassign, user: dict = Depends(access.moderator)):
+
+    route = data.route.model_dump() if data.route else None
+
+    return await _assignment(assignments.reassign(user, assignment_id, data.team_id, route, data.note))
+
+
+@router.get("/notifications")
+async def list_notifications(unread: bool = False, user: dict = Depends(access.member_or_moderator)):
+
+    """Members: their team's (new assignment, cancelled). Moderators: accepted / rejected / rescued."""
+
+    return {"notifications": await assignments.notifications(user, unread)}
+
+
+@router.post("/notifications/{notification_id}/read", status_code=204)
+async def read_notification(notification_id: str, user: dict = Depends(access.member_or_moderator)):
+
+    await _assignment(assignments.mark_read(user, notification_id))
+
+    return Response(status_code=204)

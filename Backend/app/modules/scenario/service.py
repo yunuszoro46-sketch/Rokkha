@@ -128,7 +128,7 @@ async def probabilities(demo_on: bool, now=None) -> dict[str, float]:
     """District chance for the scenario's today: what the rescue panel colours its areas by."""
 
     if demo_on:
-        today = clock.DEMO_DAY
+        today = clock.dhaka_today(now)
         rows = world(today).days[today]["predictions"]
     else:
         stored = await stored_predictions(clock.dhaka_today(now))

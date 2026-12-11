@@ -3,9 +3,6 @@ One-click demo entry: POST /api/v1/auth/demo gives a session for a ready-made
 demo account, without a password (local test database, see conftest.py).
 """
 
-from app.core.config import settings
-
-
 AUTH = "/api/v1/auth"
 
 
@@ -77,9 +74,11 @@ def test_unknown_role_is_refused(client):
     assert client.post(f"{AUTH}/demo", json={"role": "superuser"}).status_code == 422
 
 
-def test_switched_off(client, monkeypatch):
+def test_demo_login_always_enabled(client, monkeypatch):
 
-    monkeypatch.setattr(settings, "DEMO_LOGIN_ENABLED", False)
+    monkeypatch.setenv("DEMO_LOGIN_ENABLED", "false")
+    from app.core.config import Settings
+    assert not hasattr(Settings(), "DEMO_LOGIN_ENABLED")
 
     response = client.post(f"{AUTH}/demo", json={"role": "rescuer"})
-    assert response.status_code == 404
+    assert response.status_code == 200, response.text

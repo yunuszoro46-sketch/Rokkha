@@ -12,7 +12,7 @@ async def list_pending() -> list[dict]:
     return await accounts.list_pending()
 
 
-TEAM_FIELDS = ("color", "capabilities", "base")
+TEAM_FIELDS = ("color", "capabilities", "equipment", "size", "base")
 
 
 def _merged(document: dict) -> dict:

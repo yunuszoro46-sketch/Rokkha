@@ -46,15 +46,26 @@ NOTES = {
 }
 
 TEAM_NAMES = [
-    ("Jaago Boat Unit", "#0ea5e9", ["boat", "evacuation"]),
+    ("Jaago Boat Unit", "#0ea5e9", ["boat", "evacuation", "swimming"]),
     ("Haor Relief Squad", "#f97316", ["food_water", "boat"]),
-    ("Medic Mercy Team", "#ef4444", ["medical"]),
-    ("Sylhet Flood Watch", "#8b5cf6", ["evacuation", "food_water"]),
-    ("Northern Char Rescue", "#10b981", ["boat", "medical"]),
+    ("Medic Mercy Team", "#ef4444", ["medical", "first_aid"]),
+    ("Sylhet Flood Watch", "#8b5cf6", ["evacuation", "food_water", "first_aid"]),
+    ("Northern Char Rescue", "#10b981", ["boat", "medical", "swimming"]),
     ("Brahmaputra Response", "#eab308", ["evacuation", "boat"]),
     ("Riverbank Aid Corps", "#ec4899", ["food_water", "medical"]),
-    ("Delta Quick Response", "#14b8a6", ["evacuation", "medical", "food_water"]),
+    ("Delta Quick Response", "#14b8a6", ["evacuation", "medical", "food_water", "first_aid"]),
 ]
+# Each demo team's roster: rescuers on duty and what they carry.
+ROSTER = {
+    "Jaago Boat Unit": (6, ["2 country boats", "life jackets x12", "throw ropes"]),
+    "Haor Relief Squad": (5, ["engine boat", "dry food for 60", "water purification tablets"]),
+    "Medic Mercy Team": (4, ["trauma kit", "stretcher", "oxygen cylinder"]),
+    "Sylhet Flood Watch": (8, ["pickup truck", "life jackets x20", "first-aid kits"]),
+    "Northern Char Rescue": (7, ["speed boat", "medical kit", "life jackets x15"]),
+    "Brahmaputra Response": (6, ["2 engine boats", "life rings", "rescue ropes"]),
+    "Riverbank Aid Corps": (5, ["relief van", "medical kit", "water for 80"]),
+    "Delta Quick Response": (9, ["engine boat", "ambulance", "first-aid kits", "relief packs"]),
+}
 
 SPEED_MS = 15_000 / 3600  # 15 km/h
 DETOUR = 1.3
@@ -163,6 +174,10 @@ async def ensure_demo_teams() -> None:
         })
         # Bases follow the scenario's areas (teams made before the scenario existed are moved once).
         await db[repository.TEAMS].update_one({"_id": ID_PREFIX + name}, {"$set": {"base": {"lng": area["lng"], "lat": area["lat"]}}})
+        # Roster and capabilities for teams made before they were recorded (an edited roster is kept).
+        size, equipment = ROSTER[name]
+        await db[repository.TEAMS].update_one({"_id": ID_PREFIX + name, "size": {"$exists": False}},
+                                              {"$set": {"size": size, "equipment": equipment, "capabilities": capabilities}})
 
     _ensured_for = db
 
@@ -281,6 +296,13 @@ async def snapshot(now: datetime) -> dict:
 
     await ensure_demo_teams()
     persons = people(DAY)
-    teams, served = advance(await repository.list_demo_teams(ID_PREFIX), persons, now)
+    teams, served = advance(await repository.list_demo_teams(ID_PREFIX), cycling(persons), now)
 
     return {"teams": teams, "people": [p for p in persons if p["id"] not in served], "served": served}
+
+
+def cycling(persons: list[dict]) -> list[dict]:
+
+    """The people demo teams go to on their own: none unless self-dispatch is on (then moderators assign)."""
+
+    return persons if settings.DEMO_TEAMS_SELF_DISPATCH else []

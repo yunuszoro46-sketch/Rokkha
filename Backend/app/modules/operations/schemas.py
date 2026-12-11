@@ -37,7 +37,8 @@ class ApproveRequest(BaseModel):
 # Bangladesh and its waters, as used by the rest of the product.
 MIN_LNG, MIN_LAT, MAX_LNG, MAX_LAT = 87.4, 20.3, 93.3, 26.9
 
-Capability = Literal["boat", "medical", "food_water", "evacuation"]
+Capability = Literal["boat", "medical", "food_water", "evacuation", "first_aid", "swimming"]
+Equipment = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
 
 
 class Point(BaseModel):
@@ -50,6 +51,9 @@ class TeamPatch(BaseModel):
 
     color: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
     capabilities: list[Capability] | None = None
+    # Rescuers on duty and what they carry, as the team reports them (left unknown when not given).
+    size: int | None = Field(default=None, ge=1, le=200)
+    equipment: list[Equipment] | None = Field(default=None, max_length=20)
     base: Point | None = None
 
 
@@ -208,3 +212,66 @@ class ChatMessage(BaseModel):
 class ChatMessages(BaseModel):
 
     messages: list[ChatMessage]
+
+
+# ==========================================
+# RESCUE ASSIGNMENTS (docs/RESCUE_ASSIGNMENTS_API.md)
+# ==========================================
+
+class AssignmentRoute(BaseModel):
+
+    # The road route the moderator saw ([[lng, lat], ...]); without it the team's order is a straight-line estimate.
+    coordinates: list[list[float]] = Field(min_length=2, max_length=MAX_ROUTE_POINTS)
+    distance_m: float = Field(ge=0)
+    eta_s: float = Field(ge=0)
+
+    @model_validator(mode="after")
+    def in_bangladesh(self):
+
+        for point in self.coordinates:
+            if len(point) != 2 or not inside_bangladesh(point[0], point[1]):
+                raise ValueError("Every route point must be [lng, lat] inside Bangladesh.")
+
+        return self
+
+
+Note = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
+
+
+class AssignmentCreate(BaseModel):
+
+    team_id: str = Field(min_length=1, max_length=100)
+    # The id of the group as GET /ops/state lists it in "people" (an SOS id or a demo person id).
+    group_id: str = Field(min_length=1, max_length=100)
+    route: AssignmentRoute | None = None
+    note: Note | None = None
+
+
+class AssignmentReassign(BaseModel):
+
+    team_id: str = Field(min_length=1, max_length=100)
+    route: AssignmentRoute | None = None
+    note: Note | None = None
+
+
+RejectReason = Literal["team_unavailable", "cannot_reach", "lacks_equipment", "unsafe_route", "other"]
+CancelReason = Literal["no_longer_needed", "duplicate", "wrong_team", "unsafe", "other"]
+
+
+class AssignmentReject(BaseModel):
+
+    reason: RejectReason
+    note: Note | None = None
+
+
+class AssignmentCancel(BaseModel):
+
+    reason: CancelReason
+    note: Note | None = None
+
+
+class AssignmentComplete(BaseModel):
+
+    people_helped: int = Field(ge=0, le=1000)
+    # Required when a moderator records the team's confirmation (how and when it came in).
+    note: Note | None = None
