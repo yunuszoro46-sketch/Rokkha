@@ -101,6 +101,7 @@ export async function travelMatrix(points: LngLat[], signal?: AbortSignal): Prom
 }
 
 const routeCache = new Map<string, RoadRoute>();
+const multiRouteCache = new Map<string, RoadRoute[]>();
 
 /** The road route between two points; a straight line when OSRM cannot answer. */
 export async function roadRoute(a: LngLat, b: LngLat, signal?: AbortSignal): Promise<RoadRoute> {
@@ -118,6 +119,74 @@ export async function roadRoute(a: LngLat, b: LngLat, signal?: AbortSignal): Pro
     const t = estimateTravel(a, b);
     return { coords: [[a.lng, a.lat], [b.lng, b.lat]], km: t.km, min: t.min, estimated: true };
   }
+}
+
+/**
+ * Discover up to `maxPaths` (default 6) distinct road routes between `a` and `b`.
+ * Uses OSRM `alternatives=3` and, if fewer than `maxPaths` are returned, probes
+ * perpendicular midpoint detours so broken/blocked paths have viable alternatives.
+ */
+export async function roadRoutes(a: LngLat, b: LngLat, maxPaths = 6, signal?: AbortSignal): Promise<RoadRoute[]> {
+  const key = `${fmt(a)};${fmt(b)}:${maxPaths}`;
+  const hit = multiRouteCache.get(key);
+  if (hit) return hit;
+
+  const collected: RoadRoute[] = [];
+  const seen = new Set<string>();
+  const addUnique = (r: RoadRoute) => {
+    const sig = `${Math.round(r.km * 20)}:${r.coords.length}`;
+    if (seen.has(sig)) return;
+    seen.add(sig);
+    collected.push(r);
+  };
+
+  try {
+    const body = await getJson(`${OSRM}/route/v1/driving/${fmt(a)};${fmt(b)}?overview=full&geometries=geojson&alternatives=3`, signal);
+    for (const r of body.routes ?? []) {
+      addUnique({ coords: r.geometry.coordinates, km: r.distance / 1000, min: r.duration / 60, estimated: false });
+    }
+  } catch (error) {
+    if (signal?.aborted) throw error;
+  }
+
+  // Probe perpendicular midpoint detours if we still have fewer than maxPaths routes
+  const straightKm = distKm([a.lng, a.lat], [b.lng, b.lat]);
+  if (collected.length < maxPaths && straightKm > 0.4 && !signal?.aborted) {
+    const dLng = b.lng - a.lng;
+    const dLat = b.lat - a.lat;
+    const len = Math.hypot(dLng, dLat) || 1;
+    const perpLng = -dLat / len;
+    const perpLat = dLng / len;
+    const midLng = (a.lng + b.lng) / 2;
+    const midLat = (a.lat + b.lat) / 2;
+    const step = Math.min(0.035, Math.max(0.006, len * 0.25));
+    const offsets = [step, -step, step * 2, -step * 2];
+
+    const detourResults = await Promise.allSettled(
+      offsets.map((off) => {
+        const via: LngLat = { lng: midLng + perpLng * off, lat: midLat + perpLat * off };
+        return getJson(`${OSRM}/route/v1/driving/${fmt(a)};${fmt(via)};${fmt(b)}?overview=full&geometries=geojson`, signal);
+      })
+    );
+    for (const res of detourResults) {
+      if (res.status === "fulfilled") {
+        const r = res.value?.routes?.[0];
+        if (r) {
+          addUnique({ coords: r.geometry.coordinates, km: r.distance / 1000, min: r.duration / 60, estimated: false });
+        }
+      }
+      if (collected.length >= maxPaths) break;
+    }
+  }
+
+  if (collected.length === 0) {
+    const t = estimateTravel(a, b);
+    collected.push({ coords: [[a.lng, a.lat], [b.lng, b.lat]], km: t.km, min: t.min, estimated: true });
+  }
+
+  const out = collected.slice(0, maxPaths);
+  multiRouteCache.set(key, out);
+  return out;
 }
 
 /** Opens turn-by-turn directions in Google Maps (works in the app on phones). */

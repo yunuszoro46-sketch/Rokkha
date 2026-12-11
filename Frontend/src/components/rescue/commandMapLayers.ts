@@ -177,11 +177,18 @@ export const BASE_STYLE: StyleSpecification = {
       maxzoom: 19,
       attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors',
     },
+    satellite: {
+      type: "raster",
+      tiles: ["https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"],
+      tileSize: 256,
+      maxzoom: 19,
+      attribution: "Imagery © Esri",
+    },
   },
   layers: [
-    { id: "bg", type: "background", paint: { "background-color": "#EDF0EA" } },
-    // Cooler and calmer than "Check your safety": the coverage colours carry the meaning.
-    { id: "osm", type: "raster", source: "osm", paint: { "raster-saturation": -0.8, "raster-opacity": 0.9, "raster-contrast": -0.12, "raster-brightness-min": 0.08 } },
+    { id: "bg", type: "background", paint: { "background-color": "#F3F6EE" } },
+    { id: "osm", type: "raster", source: "osm", paint: { "raster-saturation": -0.05, "raster-opacity": 1, "raster-contrast": 0.04, "raster-brightness-min": 0 } },
+    { id: "satellite", type: "raster", source: "satellite", layout: { visibility: "none" }, paint: { "raster-opacity": 1 } },
   ],
 };
 

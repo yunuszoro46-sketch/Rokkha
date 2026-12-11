@@ -20,7 +20,7 @@ import { teamPositionAt } from "@/lib/opsGeo";
 import { distKm, kmText } from "@/lib/geo";
 import { classifyRoute, segmentsAhead, zoneRing, SAFETY_COLOR, SAFETY_TEXT, type RouteSafety } from "@/lib/routeSafety";
 import type { OpsPerson, OpsTeam, PublicState } from "@/services/operations";
-import { roadRoute } from "@/services/routing";
+import { roadRoutes, type RoadRoute } from "@/services/routing";
 import { getScenarioShelters, type ScenarioShelter } from "@/services/scenario";
 import { DIVISIONS_BN, toBnNum } from "@/lib/translations";
 import { BANGLADESH_BBOX, loadDistricts, loadDivisions, loadIndex, loadMask, loadUpazilas, placeName, type Place } from "../map/geoData";
@@ -106,6 +106,10 @@ export const CommandMap = forwardRef<CommandMapHandle, Props>(function CommandMa
   const linkLabels = useRef(new Map<string, { marker: maplibregl.Marker; el: HTMLElement }>());
   const routeCard = useRef<maplibregl.Marker | null>(null);
   const safetyCache = useRef(new Map<string, RouteSafety>());
+  const [mapType, setMapType] = useState<"map" | "satellite">("map");
+  const [altRoutes, setAltRoutes] = useState<{ route: RoadRoute; safety: RouteSafety; teamName: string }[]>([]);
+  const [activeRouteIdx, setActiveRouteIdx] = useState(0);
+  const [autoRerouted, setAutoRerouted] = useState(false);
   const [focus, setFocus] = useState<MapFocus | null>(null);
   const focusRef = useRef<{ info: MapFocus; inside: (lng: number, lat: number) => boolean } | null>(null);
   const [showLinks, setShowLinks] = useState(false);
@@ -270,6 +274,10 @@ export const CommandMap = forwardRef<CommandMapHandle, Props>(function CommandMa
       // Nearest-team lines.
       map.addSource("links", { type: "geojson", data: EMPTY_FC });
       map.addLayer({ id: "links", type: "line", source: "links", layout: { "line-cap": "round" }, paint: { "line-color": "#1e293b", "line-width": 1.6, "line-opacity": 0.7, "line-dasharray": [1, 2] } });
+      // Alternative routes (up to 6 paths) underneath the selected primary route
+      map.addSource("altroutes", { type: "geojson", data: EMPTY_FC });
+      map.addLayer({ id: "altroutes-casing", type: "line", source: "altroutes", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": "#fff", "line-width": 8, "line-opacity": 0.9 } });
+      map.addLayer({ id: "altroutes-line", type: "line", source: "altroutes", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": "#94A3B8", "line-width": 4.5, "line-opacity": 0.85, "line-dasharray": [2, 1.5] } });
       // A selected person's road route from the nearest team, and the send card's route: safe / risky / blocked stretches.
       for (const id of ["selroute", "preview"]) {
         map.addSource(id, { type: "geojson", data: EMPTY_FC });
@@ -780,7 +788,12 @@ export const CommandMap = forwardRef<CommandMapHandle, Props>(function CommandMa
     const map = mapRef.current;
     const clear = () => {
       // The map may already be removed (unmount): then there is nothing to clear.
-      if (map && map.getStyle()) (map.getSource("selroute") as maplibregl.GeoJSONSource | undefined)?.setData(EMPTY_FC);
+      if (map && map.getStyle()) {
+        (map.getSource("selroute") as maplibregl.GeoJSONSource | undefined)?.setData(EMPTY_FC);
+        (map.getSource("altroutes") as maplibregl.GeoJSONSource | undefined)?.setData(EMPTY_FC);
+      }
+      setAltRoutes([]);
+      setAutoRerouted(false);
       routeCard.current?.remove();
       routeCard.current = null;
     };
@@ -799,28 +812,29 @@ export const CommandMap = forwardRef<CommandMapHandle, Props>(function CommandMa
     if (!best) return clear();
     const from = best;
     const ctrl = new AbortController();
-    roadRoute({ lng: from.at[0], lat: from.at[1] }, { lng: p.lng, lat: p.lat }, ctrl.signal)
-      .then((r) => {
-        if (ctrl.signal.aborted) return;
-        const safety = classifyRoute(r.coords, live.current.zones);
-        (map.getSource("selroute") as maplibregl.GeoJSONSource | undefined)?.setData({
-          type: "FeatureCollection",
-          features: safety.segments.map((sg) => ({ type: "Feature", properties: { color: SAFETY_COLOR[sg.safety] }, geometry: { type: "LineString", coordinates: sg.coords } })),
-        });
-        // Show the whole way, clear of the card on the left and the bar at the bottom.
+    roadRoutes({ lng: from.at[0], lat: from.at[1] }, { lng: p.lng, lat: p.lat }, 6, ctrl.signal)
+      .then((routes) => {
+        if (ctrl.signal.aborted || !routes.length) return;
+        const evaluated = routes.map((route) => ({
+          route,
+          safety: classifyRoute(route.coords, live.current.zones),
+          teamName: from.t.name,
+        }));
+        // Automatically pick the safest available path if the primary/shortest path is blocked or broken
+        const rankWorst = (w: RouteSafety["worst"]) => (w === "safe" ? 0 : w === "risky" ? 1 : 2);
+        let bestIdx = 0;
+        for (let i = 1; i < evaluated.length; i++) {
+          if (rankWorst(evaluated[i].safety.worst) < rankWorst(evaluated[bestIdx].safety.worst)) {
+            bestIdx = i;
+          }
+        }
+        setAltRoutes(evaluated);
+        setActiveRouteIdx(bestIdx);
+        setAutoRerouted(bestIdx > 0 && evaluated[0].safety.worst === "blocked");
+
         const bounds = new maplibregl.LngLatBounds();
-        r.coords.forEach((c) => bounds.extend(c as [number, number]));
-        map.fitBounds(bounds, { padding: pad(live.current.clean, { top: 120, bottom: 150, left: 420, right: 90 }), maxZoom: 14, duration: 900 });
-        const mid = r.coords[Math.floor(r.coords.length / 2)];
-        const el = document.createElement("div");
-        el.className = "rk-route-card";
-        el.style.setProperty("--c", SAFETY_COLOR[safety.worst]);
-        const b = live.current.bn;
-        el.innerHTML = `<b></b><br/><span></span>`;
-        el.querySelector("b")!.textContent = `${b ? "নিকটতম দল" : "Nearest team"}: ${from.t.name} · ${kmText(r.km, b)} · ${b ? toBnNum(String(Math.max(1, Math.round(r.min)))) : Math.max(1, Math.round(r.min))} ${b ? "মিনিট" : "min"}${r.estimated ? (b ? " (আনুমানিক)" : " (approx.)") : ""}`;
-        el.querySelector("span")!.textContent = b ? SAFETY_TEXT[safety.worst].bn : SAFETY_TEXT[safety.worst].en;
-        routeCard.current?.remove();
-        routeCard.current = new maplibregl.Marker({ element: el, anchor: "bottom", offset: [0, -10] }).setLngLat(mid).addTo(map);
+        evaluated.forEach((e) => e.route.coords.forEach((c) => bounds.extend(c as [number, number])));
+        map.fitBounds(bounds, { padding: pad(live.current.clean, { top: 120, bottom: 160, left: 420, right: 90 }), maxZoom: 14, duration: 900 });
       })
       .catch(() => {});
     return () => {
@@ -830,6 +844,49 @@ export const CommandMap = forwardRef<CommandMapHandle, Props>(function CommandMa
     // zonesKey: recolour when the zones change; people/teams polls must not refetch the route
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, mode, selected?.kind, selected?.id, !!preview, zonesKey, bn]);
+
+  // Draw the active route + up to 5 alternative routes whenever activeRouteIdx or altRoutes changes
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !map || !altRoutes.length) return;
+    const chosen = altRoutes[activeRouteIdx] ?? altRoutes[0];
+    const others = altRoutes.filter((_, i) => i !== activeRouteIdx);
+
+    (map.getSource("altroutes") as maplibregl.GeoJSONSource | undefined)?.setData({
+      type: "FeatureCollection",
+      features: others.map((o) => ({ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: o.route.coords } })),
+    });
+    (map.getSource("selroute") as maplibregl.GeoJSONSource | undefined)?.setData({
+      type: "FeatureCollection",
+      features: chosen.safety.segments.map((sg) => ({
+        type: "Feature",
+        properties: { color: sg.safety === "safe" ? "#1A73E8" : SAFETY_COLOR[sg.safety] },
+        geometry: { type: "LineString", coordinates: sg.coords },
+      })),
+    });
+
+    const mid = chosen.route.coords[Math.floor(chosen.route.coords.length / 2)];
+    const el = document.createElement("div");
+    el.className = "rk-route-card";
+    el.style.setProperty("--c", chosen.safety.worst === "safe" ? "#1A73E8" : SAFETY_COLOR[chosen.safety.worst]);
+    const b = live.current.bn;
+    const mins = Math.max(1, Math.round(chosen.route.min));
+    el.innerHTML = `<b></b><br/><span></span>`;
+    el.querySelector("b")!.textContent = `${chosen.teamName} · ${kmText(chosen.route.km, b)} · ${b ? toBnNum(String(mins)) : mins} ${b ? "মিনিট" : "min"}`;
+    el.querySelector("span")!.textContent = autoRerouted
+      ? (b ? "বিকল্প নিরাপদ পথ নির্বাচিত" : "Auto-rerouted · Blocked path avoided")
+      : (b ? SAFETY_TEXT[chosen.safety.worst].bn : SAFETY_TEXT[chosen.safety.worst].en);
+    routeCard.current?.remove();
+    routeCard.current = new maplibregl.Marker({ element: el, anchor: "bottom", offset: [0, -10] }).setLngLat(mid).addTo(map);
+  }, [ready, altRoutes, activeRouteIdx, autoRerouted, bn]);
+
+  // Toggle Map / Satellite base layer
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !map) return;
+    if (map.getLayer("osm")) map.setLayoutProperty("osm", "visibility", mapType === "map" ? "visible" : "none");
+    if (map.getLayer("satellite")) map.setLayoutProperty("satellite", "visibility", mapType === "satellite" ? "visible" : "none");
+  }, [ready, mapType]);
 
   // ---------- the send card's route ----------
   useEffect(() => {
@@ -951,6 +1008,58 @@ export const CommandMap = forwardRef<CommandMapHandle, Props>(function CommandMa
           </MapButton>
         </div>
       </div>
+      {/* Google Maps-style Map / Satellite Toggle */}
+      <div className="pointer-events-auto absolute left-3 top-3 z-10 inline-flex rounded-xl border border-slate-200 bg-white p-0.5 shadow-md">
+        {(["map", "satellite"] as const).map((t) => (
+          <button
+            key={t}
+            type="button"
+            onClick={() => setMapType(t)}
+            className={`rounded-lg px-2.5 py-1 text-xs font-bold transition ${mapType === t ? "bg-[#165B43] text-white shadow-xs" : "text-slate-600 hover:bg-slate-100"}`}
+          >
+            {t === "map" ? (bn ? "মানচিত্র" : "Map") : (bn ? "স্যাটেলাইট" : "Satellite")}
+          </button>
+        ))}
+      </div>
+
+      {/* Multi-Route Selector Pills (up to 6 paths) */}
+      {altRoutes.length > 0 && (
+        <div className="pointer-events-auto absolute left-3 bottom-12 z-10 flex max-w-[calc(100%-120px)] flex-wrap items-center gap-1.5 rounded-2xl border border-slate-200 bg-white/95 p-2 shadow-lg backdrop-blur">
+          <span className="text-[11px] font-bold text-slate-500 mr-1">
+            {bn ? `সম্ভাব্য পথ (${toBnNum(String(altRoutes.length))}):` : `Routes (${altRoutes.length}/6):`}
+          </span>
+          {altRoutes.map((item, idx) => {
+            const isSel = idx === activeRouteIdx;
+            const mins = Math.max(1, Math.round(item.route.min));
+            const isBlocked = item.safety.worst === "blocked";
+            return (
+              <button
+                key={idx}
+                type="button"
+                onClick={() => setActiveRouteIdx(idx)}
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11.5px] font-bold transition ${
+                  isSel
+                    ? "border-[#1A73E8] bg-[#EEF4FF] text-[#1A73E8]"
+                    : isBlocked
+                      ? "border-[#F5B7B1] bg-[#FEF6F6] text-[#B91C1C]"
+                      : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                }`}
+              >
+                <span
+                  className="h-2 w-2 rounded-full shrink-0"
+                  style={{ background: isBlocked ? "#DC2626" : isSel ? "#1A73E8" : "#94A3B8" }}
+                  aria-hidden="true"
+                />
+                <span>{bn ? `পথ ${toBnNum(String(idx + 1))}` : `Route ${idx + 1}`}</span>
+                <span className="font-mono text-[10.5px] opacity-80">
+                  {kmText(item.route.km, bn)} · {bn ? toBnNum(String(mins)) : mins}m
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       {!externalFocusBar && (!clean || focus) && (
         <div className="pointer-events-none absolute inset-x-0 top-3 z-10 flex justify-center px-14">
           <FocusBar focus={focus} bn={bn} waiting={focusStats?.waiting ?? 0} red={focusStats?.red ?? 0} onExit={() => focusDistrict(null)} />
