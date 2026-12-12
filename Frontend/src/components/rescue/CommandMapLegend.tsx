@@ -94,6 +94,12 @@ export function CommandMapLegend({ mode, bn }: { mode: OpsMode; bn: boolean }) {
             <Row mark={<span className="h-3.5 w-3.5 rounded-full border-[3px] bg-white" style={{ borderColor: PRIORITY_STYLE.urgent.color }} />}>
               {bn ? "আনুমানিক অবস্থান" : "Approximate location"}
             </Row>
+            <Row mark={<span className="h-3.5 w-3.5 rounded-full border-2 border-white opacity-50" style={{ background: PRIORITY_STYLE.critical.color, boxShadow: "0 0 0 2px #0ea5e9" }} />}>
+              {bn ? "দল দেওয়া হয়েছে (হালকা, দলের রঙের রিং)" : "Team assigned (muted, ringed in the team's colour)"}
+            </Row>
+            <Row mark={<span className="h-0 w-5 border-t-[3px] border-dashed border-sky-500" />}>
+              {bn ? "দল থেকে গ্রুপ: সাড়ার অপেক্ষায়" : "Team to group: waiting for the team to accept"}
+            </Row>
             <Row mark={<span className="flex h-4 w-4 items-center justify-center rounded-full text-[8px] font-extrabold text-white" style={{ background: PRIORITY_STYLE.urgent.color }}>9</span>}>
               {bn ? "একসাথে কয়েকটি অনুরোধ (চাপলে কাছে যায়)" : "Several requests (click to zoom in)"}
             </Row>

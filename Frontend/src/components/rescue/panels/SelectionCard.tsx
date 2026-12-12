@@ -27,12 +27,14 @@ interface Props {
   onRecall: (team: OpsTeam) => Promise<void>;
   onChooseTeam: (team: OpsTeam, dest: Destination) => void;
   onSettings: (team: OpsTeam) => void;
+  /** A group of people: open the rescue operations panel (AI-ranked teams, assignment). */
+  onAssign?: () => void;
 }
 
 const word = (map: Record<string, { en: string; bn: string }>, key: string, bn: boolean) =>
   map[key] ? (bn ? map[key].bn : map[key].en) : key.replace(/_/g, " ");
 
-export function SelectionCard({ selection, state, bn, onClose, onArm, onRecall, onChooseTeam, onSettings }: Props) {
+export function SelectionCard({ selection, state, bn, onClose, onArm, onRecall, onChooseTeam, onSettings, onAssign }: Props) {
   const tr = makeTr(bn);
   let body: React.ReactNode = null;
   let title = "";
@@ -46,7 +48,7 @@ export function SelectionCard({ selection, state, bn, onClose, onArm, onRecall, 
     const p = state.people.find((x) => x.id === selection.id);
     if (!p) return null;
     title = personLabel(p, tr);
-    body = <PersonFacts p={p} state={state} bn={bn} tr={tr} onChooseTeam={onChooseTeam} />;
+    body = <PersonFacts p={p} state={state} bn={bn} tr={tr} onChooseTeam={onChooseTeam} onAssign={onAssign} />;
   } else {
     const a = state.areas.find((x) => x.pcode === selection.id);
     if (!a) return null;
@@ -141,9 +143,11 @@ export const CAPABILITY_TEXT: Record<string, { en: string; bn: string }> = {
   medical: { en: "Medical", bn: "চিকিৎসা" },
   food_water: { en: "Food & water", bn: "খাবার ও পানি" },
   evacuation: { en: "Evacuation", bn: "উদ্ধার" },
+  first_aid: { en: "First aid", bn: "প্রাথমিক চিকিৎসা" },
+  swimming: { en: "Swimmers", bn: "সাঁতারু" },
 };
 
-function PersonFacts({ p, state, bn, tr, onChooseTeam }: { p: OpsPerson; state: OpsState; bn: boolean; tr: Tr; onChooseTeam: Props["onChooseTeam"] }) {
+function PersonFacts({ p, state, bn, tr, onChooseTeam, onAssign }: { p: OpsPerson; state: OpsState; bn: boolean; tr: Tr; onChooseTeam: Props["onChooseTeam"]; onAssign?: () => void }) {
   const pr = PRIORITY_STYLE[p.priority];
   const holder = p.team_id ? state.teams.find((t) => t.id === p.team_id) : null;
   let dest = personDestination(p, tr);
@@ -167,7 +171,14 @@ function PersonFacts({ p, state, bn, tr, onChooseTeam }: { p: OpsPerson; state: 
         <p className="text-xs text-rk-muted">{[place, p.phone, p.note].filter(Boolean).join(" · ")}</p>
       )}
       {holder && <p className="text-xs font-semibold text-rk-forest">{tr(`${holder.name} is on it (${statusText(holder.status, false)}).`, `${holder.name} দায়িত্বে (${statusText(holder.status, true)})।`)}</p>}
-      <TeamPicker dest={dest} state={state} bn={bn} tr={tr} label={support ? tr("Send support", "সহায়তা পাঠান") : tr("Send a team", "দল পাঠান")} exclude={p.team_id} onChooseTeam={onChooseTeam} />
+      {onAssign && !support ? (
+        <div className="flex items-center justify-end gap-2">
+          {p.assignment && <span className="text-xs font-semibold text-rk-muted">{tr(`Assignment: ${p.assignment.status}`, `দায়িত্ব: ${({ assigned: "দেওয়া হয়েছে", accepted: "গ্রহণ করেছে" } as Record<string, string>)[p.assignment.status] ?? p.assignment.status}`)}</span>}
+          <button type="button" className={BTN_MAIN} onClick={onAssign}>{p.assignment ? tr("View mission", "মিশন দেখুন") : tr("Assign a team", "দল দিন")}</button>
+        </div>
+      ) : (
+        <TeamPicker dest={dest} state={state} bn={bn} tr={tr} label={support ? tr("Send support", "সহায়তা পাঠান") : tr("Send a team", "দল পাঠান")} exclude={p.team_id} onChooseTeam={onChooseTeam} />
+      )}
     </>
   );
 }

@@ -84,7 +84,7 @@ export function answerQuestion(question: string): ChatAnswer {
   }
   const lower = q.toLowerCase();
   if (/\b(predict|forecast|will it flood|tomorrow|today|right now|currently flooding|next week)\b/.test(lower)) {
-    return { text: "This tool only reports what annual reports say. See ffwc.gov.bd. Emergency: 999", citations: [] };
+    return { text: "This tool only reports what annual reports say. Emergency: 999", citations: [] };
   }
 
   const yearMatch = lower.match(YEAR_RE);

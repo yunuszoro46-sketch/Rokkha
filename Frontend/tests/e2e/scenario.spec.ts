@@ -6,7 +6,7 @@ import { test, expect } from "@playwright/test";
 
 const BASE = process.env.E2E_CC_BASE_URL || "http://localhost:3300";
 const API = process.env.E2E_CC_API_URL || "http://127.0.0.1:8002/api/v1";
-const DAY = "2026-07-17"; // demo today + 3: water still rising
+const DAY = new Date(Date.now() + (6 + 72) * 3600_000).toISOString().slice(0, 10); // today + 3: water still rising
 const NETRAKONA = "BD4572";
 
 test.use({

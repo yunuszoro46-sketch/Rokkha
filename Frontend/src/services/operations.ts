@@ -5,7 +5,7 @@ import { AccountUser, call, callAllowNotModified } from "./auth";
 import type { RoadRoute } from "./routing";
 import { decimateRoute } from "@/lib/opsGeo";
 
-export type Capability = "boat" | "medical" | "food_water" | "evacuation";
+export type Capability = "boat" | "medical" | "food_water" | "evacuation" | "first_aid" | "swimming";
 export type TeamStatus = "available" | "en_route" | "on_site" | "returning";
 export type ViewerKind = "member" | "moderator" | "demo_moderator";
 export type Need = string;
@@ -54,6 +54,11 @@ export interface OpsTeam {
   rev?: number;
   members?: number;
   created_at?: string;
+  /** Rescuers on duty and what they carry, as recorded (null / empty when not recorded). */
+  size?: number | null;
+  equipment?: string[];
+  /** The active assignment holding this team, if any. */
+  assignment?: AssignmentLink | null;
 }
 
 export interface OpsPerson {
@@ -70,6 +75,8 @@ export interface OpsPerson {
   area_pcode: string | null;
   team_id: string | null;
   demo: boolean;
+  /** The active assignment for this group, if any. */
+  assignment?: AssignmentLink | null;
   // Only for viewers with rights (absent or null otherwise).
   name?: string | null;
   phone?: string | null;
@@ -129,8 +136,85 @@ export interface OpsState {
   people: OpsPerson[];
   areas: OpsArea[];
   suggestions: OpsSuggestion[];
+  /** Active assignments and those closed in the last 24 h. */
+  assignments?: Assignment[];
   demo_world: boolean;
   counts: OpsCounts;
+}
+
+// ---------- rescue assignments (docs/RESCUE_ASSIGNMENTS_API.md) ----------
+
+export type AssignmentStatus = "assigned" | "accepted" | "rescued" | "rejected" | "cancelled";
+
+export interface AssignmentLink {
+  id: string;
+  status: AssignmentStatus;
+  team_id: string;
+  group_id: string;
+  color: string | null;
+}
+
+export interface AssignmentStep {
+  status: AssignmentStatus;
+  at: string;
+  by: { id: string; name: string; role: "moderator" | "team" | "system" };
+  note: string | null;
+  reason: string | null;
+}
+
+export interface Assignment {
+  id: string;
+  reference: string;
+  status: AssignmentStatus;
+  demo: boolean;
+  team: { id: string; name: string; color: string | null };
+  group: { id: string; kind: "sos" | "demo"; people: number; priority: Priority; needs: string[]; vulnerable: string[]; lng: number; lat: number; area_pcode: string | null; label: string | null };
+  route: { coordinates: [number, number][] | null; distance_m: number; eta_s: number; source: "road" | "estimated"; safety: "unverified" };
+  recommendation: { rank: number; score: number; reasons: string[]; warnings: string[] } | null;
+  override: boolean;
+  replaces: string | null;
+  replaced_by: string | null;
+  outcome: { people_helped: number; note: string | null } | null;
+  order?: { started_at: string; eta_s: number; distance_m: number; estimated: boolean } | null;
+  note: string | null;
+  history: AssignmentStep[];
+  created_at: string;
+  updated_at: string;
+  assigned_at: string;
+  accepted_at: string | null;
+  closed_at: string | null;
+}
+
+export interface Recommendation {
+  rank: number;
+  team_id: string;
+  name: string;
+  color: string | null;
+  capabilities: Capability[];
+  equipment: string[];
+  size: number | null;
+  position: LngLatPoint | null;
+  score: number;
+  parts: { capability: number; travel: number; capacity: number; care: number; reach: number };
+  capability_match: number;
+  distance_m: number;
+  eta_s: number;
+  distance_source: "road" | "estimated";
+  route_safety: "unverified";
+  reasons: string[];
+  warnings: string[];
+  reasons_bn?: string[];
+  warnings_bn?: string[];
+}
+
+export interface Recommendations {
+  group_id: string;
+  flood_level: string | null;
+  active_assignment_id: string | null;
+  recommendations: Recommendation[];
+  other_free: Recommendation[];
+  unavailable: { team_id: string; name: string; status: string; reason: string }[];
+  method: string;
 }
 
 export interface PublicState {
@@ -204,7 +288,7 @@ export function setMyStatus(
 
 export function patchTeam(
   teamId: string,
-  changes: { color?: string; capabilities?: Capability[]; base?: LngLatPoint }
+  changes: { color?: string; capabilities?: Capability[]; base?: LngLatPoint; size?: number; equipment?: string[] }
 ): Promise<OpsTeam> {
   return call<OpsTeam>(`/ops/teams/${encodeURIComponent(teamId)}`, { method: "PATCH", body: JSON.stringify(changes) });
 }
@@ -238,4 +322,33 @@ export async function getChat(channel: string, after?: string): Promise<ChatMess
 
 export function postChat(channel: string, text: string): Promise<ChatMessage> {
   return call<ChatMessage>("/ops/chat", post({ channel, text }));
+}
+
+// ---------- rescue assignments ----------
+
+type RouteBody = { coordinates: [number, number][]; distance_m: number; eta_s: number };
+
+function routeBody(route?: RoadRoute): RouteBody | undefined {
+  const coords = route && !route.estimated ? decimateRoute(route.coords) : [];
+  return route && coords.length >= 2 ? { coordinates: coords, distance_m: Math.round(route.km * 1000), eta_s: Math.round(route.min * 60) } : undefined;
+}
+
+export function getRecommendations(groupId: string): Promise<Recommendations> {
+  return call<Recommendations>(`/ops/recommendations?group_id=${encodeURIComponent(groupId)}`);
+}
+
+export function createAssignment(teamId: string, groupId: string, route?: RoadRoute, note?: string): Promise<Assignment> {
+  return call<Assignment>("/ops/assignments", post({ team_id: teamId, group_id: groupId, route: routeBody(route), note: note || undefined }));
+}
+
+export function cancelAssignment(id: string, reason: "no_longer_needed" | "duplicate" | "wrong_team" | "unsafe" | "other", note?: string): Promise<Assignment> {
+  return call<Assignment>(`/ops/assignments/${encodeURIComponent(id)}/cancel`, post({ reason, note: note || undefined }));
+}
+
+export function reassignAssignment(id: string, teamId: string, route?: RoadRoute, note?: string): Promise<Assignment> {
+  return call<Assignment>(`/ops/assignments/${encodeURIComponent(id)}/reassign`, post({ team_id: teamId, route: routeBody(route), note: note || undefined }));
+}
+
+export function completeAssignment(id: string, peopleHelped: number, note?: string): Promise<Assignment> {
+  return call<Assignment>(`/ops/assignments/${encodeURIComponent(id)}/complete`, post({ people_helped: peopleHelped, note: note || undefined }));
 }

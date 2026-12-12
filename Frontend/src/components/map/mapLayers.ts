@@ -116,7 +116,7 @@ export const LAYERS: LayerDef[] = [
       "Chance that satellites see flooding in the district on the chosen day, from Rokkha's machine-learning model. Watch and Alert are the model's warning levels.",
       "বেছে নেওয়া দিনে জেলায় স্যাটেলাইটে বন্যা দেখা যাওয়ার সম্ভাবনা, রক্ষার মেশিন-লার্নিং মডেল থেকে। নজরদারি ও সতর্কতা হলো মডেলের নিজস্ব স্তর।"
     ),
-    source: W("Rokkha XGBoost model · district level · not an official warning (ffwc.gov.bd)", "রক্ষা XGBoost মডেল · জেলা স্তর · সরকারি সতর্কবার্তা নয় (ffwc.gov.bd)"),
+    source: W("Rokkha XGBoost model · district level · not an official warning", "রক্ষা XGBoost মডেল · জেলা স্তর · সরকারি সতর্কবার্তা নয়"),
     dateDependent: true,
     needs: "predictions",
     classes: [
@@ -327,11 +327,6 @@ export const UNAVAILABLE_LAYERS: { group: LayerGroup; label: Words; why: Words }
     group: "flood",
     label: W("Forecast flood extent (inundation map)", "পূর্বাভাসের প্লাবন-মানচিত্র"),
     why: W("The model gives one chance per district, not a map of where water will be. A district value is not turned into a flood map.", "মডেল প্রতি জেলায় একটি সম্ভাবনা দেয়, পানি কোথায় যাবে তার মানচিত্র নয়।"),
-  },
-  {
-    group: "water",
-    label: W("Official gauge water levels and danger levels (FFWC)", "সরকারি গেজের পানির উচ্চতা ও বিপদসীমা (FFWC)"),
-    why: W("No documented public data access. See ffwc.gov.bd.", "প্রকাশ্য তথ্য-সংযোগ নেই। ffwc.gov.bd দেখুন।"),
   },
   {
     group: "impact",

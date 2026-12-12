@@ -1229,8 +1229,8 @@ export function CitizenPortalApp({
                       aria-hidden="true"
                     />
                     {aboutLang === "bn"
-                      ? "সরকারি সতর্কবার্তা নয়: সতর্কবার্তা ও বিপদসীমা দেয় FFWC (BWDB)।"
-                      : "Not an official warning: warnings and danger levels come from FFWC (BWDB)."}
+                      ? "সরকারি সতর্কবার্তা নয়।"
+                      : "Not an official government warning."}
                   </li>
                   <li className="flex gap-2">
                     <CheckCircle2

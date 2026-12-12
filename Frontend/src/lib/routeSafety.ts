@@ -264,9 +264,11 @@ export function segmentsAhead(segments: SafetySegment[], travelledM: number): Sa
   return out;
 }
 
-export const SAFETY_COLOR: Record<Safety, string> = { safe: "#16a34a", risky: "#f59e0b", blocked: "#dc2626" };
+// "safe" only means no forecast flood zone was found on the route: there is no road-closure feed, so it is
+// shown as unverified (neutral blue), never as safe.
+export const SAFETY_COLOR: Record<Safety, string> = { safe: "#2563eb", risky: "#f59e0b", blocked: "#dc2626" };
 export const SAFETY_TEXT: Record<Safety, { en: string; bn: string }> = {
-  safe: { en: "Safe route", bn: "নিরাপদ পথ" },
+  safe: { en: "No flood zone forecast on this route (unverified)", bn: "এই পথে বন্যার পূর্বাভাস অঞ্চল নেই (যাচাই হয়নি)" },
   risky: { en: "Risky: water on the road likely", bn: "ঝুঁকিপূর্ণ: রাস্তায় পানি থাকতে পারে" },
   blocked: { en: "Blocked: road likely under water", bn: "বন্ধ: রাস্তা পানির নিচে থাকতে পারে" },
 };

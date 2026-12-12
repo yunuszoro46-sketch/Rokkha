@@ -32,6 +32,7 @@ import { ChanceLegend } from "../rk/ChanceLegend";
 import { PageHeader } from "../rk/PageHeader";
 import { StatTile } from "../rk/StatTile";
 import { EmptyState, ErrorState, Skeleton } from "../rk/States";
+import { RiverWatch } from "./RiverWatch";
 import { DistrictMiniMap, VIEW_BOX, fillFor, useShapes, type DistrictShape } from "./DistrictMiniMap";
 
 type View = "map" | "shelters";
@@ -56,11 +57,13 @@ const ADVICE: Record<"danger" | "get_ready", { head: [string, string]; what: [st
     head: ["Flooding possible", "বন্যা হতে পারে"],
     what: ["Rivers may rise; low areas near rivers could flood.", "নদীর পানি বাড়তে পারে; নদীর কাছের নিচু এলাকা প্লাবিত হতে পারে।"],
     todo: [
-      "Pack an emergency bag (water, dry food, medicine, papers). Know your nearest shelter and the way there. Follow FFWC and local announcements.",
-      "জরুরি ব্যাগ গুছিয়ে রাখুন (পানি, শুকনো খাবার, ওষুধ, কাগজপত্র)। নিকটতম আশ্রয়কেন্দ্র ও সেখানে যাওয়ার পথ জেনে রাখুন। FFWC ও স্থানীয় ঘোষণা অনুসরণ করুন।",
+      "Pack an emergency bag (water, dry food, medicine, papers). Know your nearest shelter and the way there. Follow local announcements.",
+      "জরুরি ব্যাগ গুছিয়ে রাখুন (পানি, শুকনো খাবার, ওষুধ, কাগজপত্র)। নিকটতম আশ্রয়কেন্দ্র ও সেখানে যাওয়ার পথ জেনে রাখুন। স্থানীয় ঘোষণা অনুসরণ করুন।",
     ],
   },
 };
+
+const ROW_COLS = "xl:grid-cols-[minmax(0,1fr)_92px_128px_64px_88px_84px_330px] xl:items-center xl:gap-x-4";
 
 export function WarningsPage({ bn, onOpenReport, onNavigate }: Props) {
   const tr = (en: string, b: string) => (bn ? b : en);
@@ -73,6 +76,7 @@ export function WarningsPage({ bn, onOpenReport, onNavigate }: Props) {
   const [trendRange, setTrendRange] = useState<"7d" | "30d" | "90d">("7d");
   const [mapZoom, setMapZoom] = useState(1);
   const [all, setAll] = useState<Record<string, boolean>>({});
+  const [sort, setSort] = useState<"chance" | "rain" | "river" | "name">("chance");
   const [hover, setHover] = useState<{ pcode: string; x: number; y: number } | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
@@ -131,6 +135,10 @@ export function WarningsPage({ bn, onOpenReport, onNavigate }: Props) {
       .slice(0, 6);
     return list;
   }, [dayData]);
+
+  const sorted = [...shown].sort((a, b) =>
+    sortBy === "name" ? name(a).localeCompare(name(b), bn ? "bn" : "en") : b.probability - a.probability
+  );
 
   // A district picked elsewhere (or on the big map) scrolls its card into view.
   useEffect(() => {
@@ -343,12 +351,12 @@ export function WarningsPage({ bn, onOpenReport, onNavigate }: Props) {
           {!dayData && <Skeleton className="h-40 w-full" label={tr("Loading warnings…", "সতর্কবার্তা লোড হচ্ছে…")} />}
           {dayData && warnings.length === 0 && (
             <EmptyState title={tr("No district is at Danger or Get ready on this day.", "এই দিনে কোনো জেলা বিপদ বা প্রস্তুতি স্তরে নেই।")}>
-              {tr("Low risk is not the same as safe. Keep following FFWC and local announcements.", "কম ঝুঁকি মানেই নিরাপদ নয়। FFWC ও স্থানীয় ঘোষণা অনুসরণ করুন।")}
+              {tr("Low risk is not the same as safe. Keep following local announcements.", "কম ঝুঁকি মানেই নিরাপদ নয়। স্থানীয় ঘোষণা অনুসরণ করুন।")}
             </EmptyState>
           )}
           {dayData && warnings.length > 0 && shown.length === 0 && <EmptyState title={tr("No warning matches this search.", "এই খোঁজে কোনো সতর্কবার্তা নেই।")} />}
           {(["danger", "get_ready"] as const).map((lev) => {
-            const group = shown.filter((w) => w.level === lev);
+            const group = sorted.filter((w) => w.level === lev);
             if (!group.length) return null;
             const isDanger = lev === "danger";
             const visibleRows = all[lev] || group.length <= 6 || query || group.some((w) => w.pcode === district) ? group : group.slice(0, 5);
@@ -367,7 +375,6 @@ export function WarningsPage({ bn, onOpenReport, onNavigate }: Props) {
                       : tr("Flooding possible today. Stay alert.", "আজ বন্যা হতে পারে। সতর্ক থাকুন।")}
                   </p>
                 </div>
-
                 <div className="overflow-x-auto rounded-xl border border-black/5 bg-white">
                   <table className="w-full text-left border-collapse">
                     <thead>
@@ -512,14 +519,13 @@ export function WarningsPage({ bn, onOpenReport, onNavigate }: Props) {
           </div>
         </section>
       )}
+      {day && <RiverWatch day={day} bn={bn} onPick={openOnMap} />}
 
       <p className="rounded-2xl border border-rk-line bg-rk-surface px-4 py-3 text-rk-small text-rk-ink">
-        <b className="text-rk-forest">{tr("Note: ", "দ্রষ্টব্য: ")}</b>
         {tr(
-          "Rokkha warnings come from a flood model run every morning on rainfall, river flow and satellite data. They help you prepare early; they are not the government's official warning. For official river levels and warnings see ",
-          "রক্ষার সতর্কবার্তা প্রতিদিন সকালে বৃষ্টি, নদীপ্রবাহ ও স্যাটেলাইট তথ্যে চালানো বন্যা মডেল থেকে আসে। এগুলো আগাম প্রস্তুতির জন্য; সরকারি সতর্কবার্তা নয়। সরকারি নদীর উচ্চতা ও সতর্কবার্তা: "
-        )}
-        <a href="https://www.ffwc.gov.bd/" target="_blank" rel="noopener noreferrer" className="font-semibold text-rk-brand-strong underline underline-offset-2">ffwc.gov.bd</a>.{" "}
+          "Rokkha updates every morning from rainfall, river flow and satellite data. It is not an official government warning.",
+          "রক্ষা প্রতিদিন সকালে বৃষ্টি, নদীপ্রবাহ ও স্যাটেলাইট তথ্যে হালনাগাদ হয়। এটি সরকারি সতর্কবার্তা নয়।"
+        )}{" "}
         <span className="inline-flex items-center gap-1 font-semibold">
           <Phone className="h-3.5 w-3.5" aria-hidden="true" />
           {tr("In danger call ", "বিপদে ফোন করুন ")}<a href="tel:999" className="underline">{num(999)}</a>

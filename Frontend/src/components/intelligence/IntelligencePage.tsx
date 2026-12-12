@@ -884,8 +884,8 @@ export const IntelligencePage: React.FC<Props> = ({ lang, onAction }) => {
                     icon: Shield,
                     t: tr("Not an Official Warning (Regulatory Precedence)", "সরকারি সতর্কবার্তা নয় (আইনি মর্যাদা)"),
                     d: tr(
-                      "Rokkha is a community preparedness and early anticipation tool. Official flood warnings and danger levels in Bangladesh are legally issued solely by FFWC (BWDB, ffwc.gov.bd). Evacuation orders are issued by national and local government authorities.",
-                      "রক্ষা একটি আগাম প্রস্তুতিমূলক প্রযুক্তি। বাংলাদেশে সরকারি বন্যার সতর্কবার্তা এবং বিপদসীমা কেবলমাত্র বন্যা পূর্বাভাস ও সতর্কীকরণ কেন্দ্র (FFWC/BWDB) প্রদান করে থাকে।"
+                      "Rokkha is a community preparedness and early anticipation tool. Official flood warnings and evacuation orders are issued by national and local government authorities.",
+                      "রক্ষা একটি আগাম প্রস্তুতিমূলক প্রযুক্তি। সরকারি বন্যা সতর্কবার্তা ও সরে যাওয়ার নির্দেশ দেয় সরকারি কর্তৃপক্ষ।"
                     ),
                   },
                   {
@@ -934,15 +934,6 @@ export const IntelligencePage: React.FC<Props> = ({ lang, onAction }) => {
                 >
                   <MapIcon className="h-4 w-4" aria-hidden="true" /> {tr("Explore the Live Flood Map →", "লাইভ বন্যার মানচিত্র দেখুন →")}
                 </button>
-                <a
-                  href="https://www.ffwc.gov.bd/"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="w-full sm:w-auto inline-flex min-h-[48px] items-center justify-center gap-1.5 rounded-xl border border-rk-line bg-rk-surface px-6 text-[15px] font-bold text-rk-forest hover:bg-rk-secondary transition-colors"
-                >
-                  <span>{tr("Official FFWC Bulletins (ffwc.gov.bd)", "সরকারি বুলেটিন: ffwc.gov.bd")}</span>
-                  <ExternalLink className="h-4 w-4 text-rk-muted" aria-hidden="true" />
-                </a>
               </div>
             </div>
           </section>

@@ -1,10 +1,10 @@
 "use client";
 
 // Top bar of the Command centre (spec 6.11): three numbers only, then the small
-// always-there buttons: reconnecting badge, pending approvals, chat, settings.
+// always-there buttons: reconnecting badge, pending approvals, rescue assignments, settings.
 
 import React from "react";
-import { Eye, MessageSquare, UserPlus, WifiOff } from "lucide-react";
+import { Eye, Sparkles, UserPlus, WifiOff } from "lucide-react";
 import type { OpsCounts } from "@/services/operations";
 import { STATE_COLOR } from "../commandMapLayers";
 import { makeTr, n, showLiveMissions } from "./ccShared";
@@ -75,10 +75,10 @@ export function StatsBar({ counts, offline, bn, pending, onOpenPending, unread, 
           onClick={onToggleChat}
           aria-expanded={chatOpen}
           className={`relative inline-flex h-9 items-center gap-1.5 rounded-xl border border-rk-line px-2.5 text-xs font-bold shadow-md ${chatOpen ? "bg-rk-forest text-white" : "bg-white/95 text-rk-forest hover:bg-rk-page"}`}
-          aria-label={unread > 0 ? tr(`Chat, ${unread} new`, `চ্যাট, ${n(unread, bn)}টি নতুন`) : tr("Chat", "চ্যাট")}
+          aria-label={unread > 0 ? tr(`Rescue assignments, ${unread} groups waiting`, `উদ্ধার দায়িত্ব, ${n(unread, bn)}টি দল অপেক্ষায়`) : tr("Rescue assignments", "উদ্ধার দায়িত্ব")}
         >
-          <MessageSquare className="h-4 w-4" aria-hidden="true" />
-          {!compact && tr("Chat", "চ্যাট")}
+          <Sparkles className="h-4 w-4" aria-hidden="true" />
+          {!compact && tr("Assign", "দায়িত্ব")}
           {unread > 0 && (
             <span className="absolute -right-1.5 -top-1.5 min-w-[18px] rounded-full bg-rk-danger px-1 text-center text-[11px] leading-[18px] text-white">
               {n(unread > 99 ? "99+" : unread, bn)}

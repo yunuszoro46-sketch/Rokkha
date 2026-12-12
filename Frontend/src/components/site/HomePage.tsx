@@ -360,21 +360,6 @@ export const HomePage: React.FC<HomePageProps> = ({
             </div>
 
             <div className="mt-6 pt-5 border-t border-rk-line flex flex-wrap items-center justify-between gap-4 text-xs sm:text-sm text-rk-muted">
-              <a
-                href="https://www.ffwc.gov.bd/"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 font-semibold text-rk-forest hover:text-rk-brand transition-colors"
-              >
-                <span>
-                  {tr(
-                    "Official Flood Warnings: FFWC (ffwc.gov.bd)",
-                    "সরকারি বন্যা সতর্কবার্তা: এফএফডব্লিউসি (ffwc.gov.bd)",
-                  )}
-                </span>
-                <ExternalLink className="h-3.5 w-3.5" />
-              </a>
-
               <div className="flex items-center gap-4">
                 <button
                   type="button"
