@@ -49,6 +49,9 @@ jobs:
     env:
       MONGODB_URI: ${{ secrets.MONGODB_URI }}
       MONGODB_DATABASE: climate_shield
+      # The backend this job starts listens only on the runner (127.0.0.1). Without this it would treat
+      # the Atlas database as a public server and refuse the update's writes (403 read-only).
+      PUBLIC_READ_ONLY: "false"
 
     steps:
       # Several starts a day are expected (outside timer + GitHub backups). The update
