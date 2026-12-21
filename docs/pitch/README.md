@@ -4,6 +4,7 @@ Rokkha forecasts district flooding in Bangladesh, then helps rescuers reach the 
 
 - **Live platform:** https://rokkha-app.vercel.app
 - **Full pitch report:** [rokkha-pitch-report.html](rokkha-pitch-report.html). Download it and open it in a browser: what is live, model results against simple rules, responsible-AI safeguards, architecture, engineering scale, limits, the next steps and a three-minute demo.
+- **Mind map of decisions:** [mindmap.png](mindmap.png).
 - **Architecture diagram:** [architecture.png](architecture.png) for slides, [architecture.svg](architecture.svg) for any size.
 
 ## System architecture
@@ -14,6 +15,12 @@ Two journeys, one backend. The model estimates flood risk; only a person dispatc
 
 1. **Forecast:** every morning at 09:30 Bangladesh time, cron-job.org starts a GitHub Actions job. It collects rain (ERA5, GFS), river flow (GloFAS) and satellite flood observations (Copernicus GFM), scores 56 districts with the XGBoost model, and stores the forecast in MongoDB with its issue time. The web app shows the level, its source and its date.
 2. **Rescue:** a citizen sends an SOS with no account. It is saved at once. An optional AI briefing, with personal details removed, summarises it for moderators. Teams are ranked by rules (distance, skills, urgency), and a moderator confirms every assignment.
+
+## Why we built it this way
+
+![Mind map of Rokkha's design decisions and the reason behind each](mindmap.png)
+
+Every major decision follows from three goals: reach people early, never mislead them, keep people in charge. Full size: [mindmap.svg](mindmap.svg).
 
 ## Key figures (18 December 2026)
 
