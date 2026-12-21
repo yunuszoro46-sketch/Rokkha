@@ -16,8 +16,10 @@ import time
 from datetime import date, datetime, timedelta, timezone
 
 import httpx
+from pymongo.errors import PyMongoError
 
 from app.core.config import settings
+from app.core.database import get_db
 from app.modules.hydro import stations as S
 
 OBSERVED_URL = "http://old.ffwc.gov.bd/ffwc_charts/waterlevelobs.php"
@@ -139,6 +141,28 @@ def _present(now: datetime) -> dict:
     }
 
 
+# The last good table is also kept in MongoDB, so a server that cannot reach FFWC (or has just restarted) still shows
+# the last copy, with its date, instead of nothing. The daily update job refreshes it from a machine that can.
+SAVED = "ffwc_levels_saved"
+
+
+async def _save(data: dict) -> None:
+    try:
+        await get_db()[SAVED].replace_one({"_id": "latest"}, {**data, "_id": "latest"}, upsert=True)
+    except (RuntimeError, PyMongoError):
+        pass  # no database (or it is down): the in-memory copy still works
+
+
+async def _saved() -> dict | None:
+    try:
+        doc = await get_db()[SAVED].find_one({"_id": "latest"})
+    except (RuntimeError, PyMongoError):
+        return None
+    if doc:
+        doc.pop("_id", None)
+    return doc
+
+
 async def levels(now: datetime | None = None) -> dict:
     now = now or datetime.now(timezone.utc)
     if not settings.FFWC_PUBLIC_TABLES:
@@ -151,6 +175,9 @@ async def levels(now: datetime | None = None) -> dict:
             _cache["tried_at"] = clock
             try:
                 _cache["data"], _cache["error"] = await _fetch(), False
+                await _save(_cache["data"])
             except (httpx.HTTPError, S.SourceFormatError, ValueError):
                 _cache["error"] = True
+                if _cache["data"] is None:
+                    _cache["data"] = await _saved()
     return _present(now)

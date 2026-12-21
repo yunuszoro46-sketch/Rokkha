@@ -155,3 +155,39 @@ def test_levels_endpoint(client, monkeypatch):
 def test_a_shelter_recorded_as_under_construction_is_flagged(monkeypatch, year, expected):
     monkeypatch.setattr(D, "_transport", ddm([{**row(1), "construction_year": year}]))
     assert asyncio.run(D.search(23.1, 90.2, 5))["shelters"][0]["under_construction"] is expected
+
+
+def down():
+    return httpx.MockTransport(lambda r: httpx.Response(503, text="unavailable"))
+
+
+def restart(monkeypatch):
+    monkeypatch.setattr(F, "_cache", {"data": None, "good_at": 0.0, "tried_at": None, "error": False})
+
+
+def test_a_good_read_survives_a_restart_when_ffwc_is_unreachable(client, monkeypatch):
+    monkeypatch.setattr(F, "_transport", source())
+    first = client.get("/api/v1/hydro/ffwc/levels").json()
+    restart(monkeypatch)
+    monkeypatch.setattr(F, "_transport", down())
+    out = client.get("/api/v1/hydro/ffwc/levels").json()
+    assert out["counts"]["stations"] == 2 and out["served_from_cache"] is True
+    assert out["fetched_at"] == first["fetched_at"] and out["table_date"] == "2024-08-23"
+
+
+def test_with_no_saved_copy_and_ffwc_unreachable_it_says_unavailable(client, monkeypatch):
+    monkeypatch.setattr(F, "_transport", down())
+    out = client.get("/api/v1/hydro/ffwc/levels").json()
+    assert out["status"] == "unavailable" and out["stations"] == []
+
+
+def test_a_later_good_read_replaces_the_saved_copy(client, monkeypatch):
+    monkeypatch.setattr(F, "_transport", source(observed(v2="17.05")))
+    client.get("/api/v1/hydro/ffwc/levels")
+    restart(monkeypatch)
+    monkeypatch.setattr(F, "_transport", source(observed(v2="18.40")))
+    client.get("/api/v1/hydro/ffwc/levels")
+    restart(monkeypatch)
+    monkeypatch.setattr(F, "_transport", down())
+    out = client.get("/api/v1/hydro/ffwc/levels").json()
+    assert next(s for s in out["stations"] if s["station"] == "Bahadurabad")["latest"]["level_m"] == 18.40

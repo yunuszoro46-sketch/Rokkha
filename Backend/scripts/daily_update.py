@@ -10,8 +10,10 @@ Talks to the running backend over its own API, in this order:
     6. GET  /alerts      for today
     7. river_forecast  river flow for today and the next 6 days       (GloFAS forecast, 9 river sites)
     8. rain_forecast   hourly rain from 00:00 UTC for 4 days, so the next 72 h are covered (GFS, 64 district sites)
+    9. GET  /hydro/ffwc/levels  reads FFWC's public water-level table; the backend saves the last good copy, so the
+                         live site can show it (dated) when it cannot reach FFWC itself
 
-Steps 7-8 feed the map (river charts, rain-forecast layer), not today's prediction, so they run after it and a
+Steps 7-9 feed the map (river charts, rain-forecast layer), not today's prediction, so they run after it and a
 failure there is reported but does not fail the update.
 
 About 310 Open-Meteo calls per day (235 + 9 + 64), far inside the free budget (10,000 a day).
@@ -168,8 +170,20 @@ def daily_update(client, today=None, wait_seconds=5, log=print, refresh_satellit
         except StepFailed as error:
             log(f"{body['kind']} NOT refreshed ({error}); the map shows the last stored forecast or none")
 
+    ffwc_refreshed = False
+
+    try:
+        levels = client.get(f"{V1}/hydro/ffwc/levels").json()
+        if levels.get("served_from_cache") or levels.get("status") in ("unavailable", "disabled"):
+            raise StepFailed(f"FFWC {levels.get('status')}")
+        log(f"FFWC river levels: {levels['counts']['stations']} stations, table dated {levels['table_date']}")
+        ffwc_refreshed = True
+    except (StepFailed, httpx.HTTPError, ValueError, KeyError) as error:
+        log(f"FFWC river levels NOT refreshed ({error}); the site shows the last saved copy or none")
+
     return {
         "target_date": today.isoformat(),
+        "ffwc_refreshed": ffwc_refreshed,
         "predicted": predictions["count_predicted"],
         "alerts": alerts["alerts"],
         "satellite_refreshed": satellite_refreshed,
