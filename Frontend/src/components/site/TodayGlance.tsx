@@ -114,7 +114,9 @@ export function TodayGlance({ bn }: { bn: boolean }) {
           {tr(`Rising at ${rising} of ${known.length} river points`, `${n(known.length)}টি নদী-বিন্দুর ${n(rising)}টিতে প্রবাহ বাড়ছে`)}
         </strong>
         <span className="mt-0.5 block text-rk-small">
-          {tr(`Higher than their last 30 days at ${above}`, `${n(above)}টিতে গত ৩০ দিনের চেয়ে বেশি`)}
+          {above === 0
+            ? tr("None is well above its 30-day average", "কোনোটিতেই প্রবাহ গত ৩০ দিনের গড়ের চেয়ে অনেক বেশি নয়")
+            : tr(`${above} of ${rivers.data.length} well above their 30-day average`, `${n(rivers.data.length)}টির মধ্যে ${n(above)}টিতে প্রবাহ গত ৩০ দিনের গড়ের চেয়ে অনেক বেশি`)}
         </span>
       </>
     );
