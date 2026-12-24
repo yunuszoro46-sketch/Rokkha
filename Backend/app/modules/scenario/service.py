@@ -60,7 +60,8 @@ async def window() -> dict:
     else:
         days = [await _live_day(shift(today, o), today) for o in OFFSETS]
         before = await _live_day(shift(today, OFFSETS[0] - 1), today)
-        issued = next((p.get("issued_at") for d in days for p in d["predictions"] if p.get("issued_at")), None)
+        # The newest run in the week: that is the picture people are looking at.
+        issued = max((p["issued_at"] for d in days for p in d["predictions"] if p.get("issued_at")), default=None)
 
     return {**_meta(mode, today), "issued_at": issued, "days": days, "before": before}
 

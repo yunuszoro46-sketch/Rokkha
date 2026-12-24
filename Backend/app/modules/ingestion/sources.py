@@ -20,6 +20,8 @@ from datetime import date
 
 import httpx
 
+from app.modules.day_calendar import observed_timezone
+
 
 ARCHIVE_API = "https://archive-api.open-meteo.com/v1/archive"
 GFS_API = "https://api.open-meteo.com/v1/gfs"
@@ -115,7 +117,7 @@ async def fetch_era5_daily_rain(points: list[list[float]], start: str, end: str)
         **_coords(points),
         "daily": "precipitation_sum",
         "models": "era5",
-        "timezone": "UTC",
+        "timezone": observed_timezone(),
         "start_date": start,
         "end_date": end,
     })
@@ -126,6 +128,7 @@ async def fetch_glofas_daily_discharge(points: list[list[float]], start: str, en
     return await _get(FLOOD_API, {
         **_coords(points),
         "daily": "river_discharge",
+        "timezone": observed_timezone(),
         "start_date": start,
         "end_date": end,
     })
@@ -150,7 +153,7 @@ async def fetch_gfs_recent_daily_rain(points: list[list[float]], past_days: int)
         "daily": "precipitation_sum",
         "past_days": past_days,
         "forecast_days": 1,
-        "timezone": "UTC",
+        "timezone": observed_timezone(),
     })
 
 

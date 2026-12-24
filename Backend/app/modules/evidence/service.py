@@ -17,6 +17,7 @@ from datetime import date, datetime, timedelta, timezone
 
 from app.modules.alerts import history as alert_history
 from app.modules.alerts import policy
+from app.modules.day_calendar import observed_collection
 from app.modules.geospatial import river_links
 from app.modules.geospatial.repository import get_district_hazard_shares, get_satellite_observations
 from app.modules.ingestion import freshness
@@ -255,8 +256,8 @@ async def district_evidence(pcode: str, target: date, now: datetime | None = Non
 
     rain_window = None
     if prediction is None or not prediction.get("features"):
-        rain_window = (await daily_values("rain_daily", "precipitation_mm", [static["rain_site_id"]], target - timedelta(days=31), target - timedelta(days=1))).get(static["rain_site_id"])
-        recent = (await daily_values("rain_recent_daily", "precipitation_mm", [static["rain_site_id"]], target - timedelta(days=31), target - timedelta(days=1))).get(static["rain_site_id"], {})
+        rain_window = (await daily_values(observed_collection("rain_history"), "precipitation_mm", [static["rain_site_id"]], target - timedelta(days=31), target - timedelta(days=1))).get(static["rain_site_id"])
+        recent = (await daily_values(observed_collection("rain_recent"), "precipitation_mm", [static["rain_site_id"]], target - timedelta(days=31), target - timedelta(days=1))).get(static["rain_site_id"], {})
         merged = {**{d: v for d, v in recent.items() if v is not None}, **{d: v for d, v in (rain_window or {}).items() if v is not None}}
         rain_window = merged or None
 

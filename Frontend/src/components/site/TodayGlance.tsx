@@ -6,6 +6,7 @@
 // Each card names its kind (forecast / modelled), its source and its age. Missing is shown as missing, never as zero.
 
 import React, { useEffect, useState } from "react";
+import { RIVER_PAUSED_TEXT, riverComparisonPaused } from "@/lib/riverBreak";
 import Link from "next/link";
 import { ArrowRight, CloudRain, Waves } from "lucide-react";
 import { rainSummary, type RainSummary } from "@/services/hydroData";
@@ -114,7 +115,9 @@ export function TodayGlance({ bn }: { bn: boolean }) {
           {tr(`Rising at ${rising} of ${known.length} river points`, `${n(known.length)}টি নদী-বিন্দুর ${n(rising)}টিতে প্রবাহ বাড়ছে`)}
         </strong>
         <span className="mt-0.5 block text-rk-small">
-          {above === 0
+          {riverComparisonPaused(newest?.slice(0, 10))
+            ? tr(RIVER_PAUSED_TEXT.en, RIVER_PAUSED_TEXT.bn)
+            : above === 0
             ? tr("None is well above its 30-day average", "কোনোটিতেই প্রবাহ গত ৩০ দিনের গড়ের চেয়ে অনেক বেশি নয়")
             : tr(`${above} of ${rivers.data.length} well above their 30-day average`, `${n(rivers.data.length)}টির মধ্যে ${n(above)}টিতে প্রবাহ গত ৩০ দিনের গড়ের চেয়ে অনেক বেশি`)}
         </span>

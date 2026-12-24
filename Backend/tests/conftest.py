@@ -162,7 +162,8 @@ def write_test_model_meta(directory, **changes):
         "alert_thresholds": TEST_MODEL_THRESHOLDS,
         **changes,
     }
-    (directory / "flood_model.meta.json").write_text(json.dumps(meta))
+    from app.modules.day_calendar import observed_model_stem
+    (directory / f"{observed_model_stem()}.meta.json").write_text(json.dumps(meta))
 
 
 @pytest.fixture
@@ -200,7 +201,8 @@ def flood_model(tmp_path, monkeypatch):
         xgboost.DMatrix(inputs, label=labels, feature_names=FEATURE_NAMES),
         num_boost_round=30,
     )
-    booster.save_model(tmp_path / "flood_model.json")
+    from app.modules.day_calendar import observed_model_stem
+    booster.save_model(tmp_path / f"{observed_model_stem()}.json")
     write_test_model_meta(tmp_path)
 
     monkeypatch.setattr(repository, "MODEL_DIR", tmp_path)

@@ -20,8 +20,8 @@ export const STATUS: Record<DataStatus, { en: string; bn: string; whyEn: string;
   saved: {
     en: "Saved copy · not live",
     bn: "সংরক্ষিত কপি · লাইভ নয়",
-    whyEn: "The server could not be reached, so a saved copy is shown with its dates moved to today.",
-    whyBn: "সার্ভারে পৌঁছানো যায়নি, তাই একটি সংরক্ষিত কপি আজকের তারিখে সরিয়ে দেখানো হচ্ছে।",
+    whyEn: "A saved copy is shown, not live data. Check its original issue date.",
+    whyBn: "একটি সংরক্ষিত কপি দেখানো হচ্ছে, লাইভ তথ্য নয়। আসল প্রকাশের তারিখ দেখুন।",
   },
   model: {
     en: "Model forecast",
@@ -87,15 +87,15 @@ const shortDay = (iso: string, bn: boolean) =>
 
 /**
  * When the picture was made. Live and simulated weeks show the server's issue time and the model's input date.
- * The saved copy's own times were moved to today, so they are never shown: only the date it was really issued.
+ * A legacy saved copy shows only its real issue date; it is never presented as live.
  */
 export function freshnessText(week: WeekLike | null | undefined, dataThrough: string | null | undefined, bn: boolean): string {
   if (!week) return bn ? "লোড হচ্ছে…" : "Loading…";
   if (week.saved) {
     const when = week.saved_issued_at ? day(week.saved_issued_at, bn) : "—";
     return bn
-      ? `${week.simulated ? "সিমুলেটেড পরিস্থিতির " : ""}সংরক্ষিত কপি, প্রকাশ ${when}; তারিখ আজকের দিনে সরানো। সার্ভারে পৌঁছানো যায়নি।`
-      : `Saved copy${week.simulated ? " of a simulated scenario" : ""}, issued ${when}; dates moved to today. The server could not be reached.`;
+      ? `${week.simulated ? "সিমুলেটেড পরিস্থিতির " : ""}সংরক্ষিত কপি, প্রকাশ ${when}; লাইভ নয়। সার্ভারে পৌঁছানো যায়নি।`
+      : `Saved copy${week.simulated ? " of a simulated scenario" : ""}, issued ${when}; not live. The server could not be reached.`;
   }
   const issued = week.issued_at ? dhaka(week.issued_at, bn) : bn ? "জানা নেই" : "not available";
   const through = dataThrough ? shortDay(dataThrough, bn) : bn ? "পাওয়া যায়নি" : "not available";

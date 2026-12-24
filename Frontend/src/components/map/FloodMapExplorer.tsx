@@ -62,6 +62,7 @@ import { distKm } from "@/lib/geo";
 import { ACTIONS, TONE } from "@/lib/safetyResult";
 import { LEVELS as LEVEL_STYLE, LEVEL_ORDER, THRESHOLDS, chanceColor } from "@/lib/levels";
 import { useScenario } from "@/state/scenario";
+import { RIVER_PAUSED_TEXT, riverComparisonPaused } from "@/lib/riverBreak";
 import { getLatestDays } from "@/services/alerts";
 import { getRealPredictions as timedRealPredictions } from "@/services/api";
 import { STATUS, STATUS_TONE, dataStatusOf, freshnessText, scopeNote as scopeNoteText } from "@/lib/dataStatus";
@@ -2605,7 +2606,7 @@ const WhyLevel = (pcode: string) => {
           {row(
             "model-input",
             tr("River flow vs its 30-day average", "নদী-প্রবাহ বনাম ৩০ দিনের গড়"),
-            f?.river_vs_30d_mean != null ? `×${n(f.river_vs_30d_mean.toFixed(2))}` : na,
+            riverComparisonPaused(p?.target_date) ? tr(RIVER_PAUSED_TEXT.en, RIVER_PAUSED_TEXT.bn) : f?.river_vs_30d_mean != null ? `×${n(f.river_vs_30d_mean.toFixed(2))}` : na,
             tr("Modelled flow at the nearest followed river site, not a gauge", "নিকটতম নদী-বিন্দুর মডেল প্রবাহ, গেজ নয়")
           )}
           {row(
@@ -3949,7 +3950,9 @@ const PanelBody = ({ only }: { only?: "status" | "layers" } = {}) => {
   );
 
   return (
-    <div className="flex flex-col h-full">
+    // The desktop drawer scrolls as a whole, so its part must take its natural height: a fixed full height
+    // let the list spill under the attribution line that follows it.
+    <div className={`flex flex-col ${only ? "" : "h-full"}`}>
       {/* Tabs (phone sheet); the desktop drawers show one part each */}
       {!only && <div className="flex gap-1 p-1 rounded-xl bg-[#F4F1EA] mb-3">
         {(["status", "layers"] as const).map((tab) => (
@@ -4395,7 +4398,7 @@ return (
                     })}
                     <div>
                       <dt className="font-semibold text-rk-forest">{tr("River flow vs usual", "নদীর প্রবাহ বনাম স্বাভাবিক")}</dt>
-                      <dd className="text-rk-ink">{(() => { const r = realForecast?.rows.get(sel.district!.pcode)?.features?.river_vs_30d_mean; return r == null ? tr("No recent data", "সাম্প্রতিক তথ্য নেই") : tr(`×${r.toFixed(2)} of usual`, `স্বাভাবিকের ×${n(r.toFixed(2))}`); })()}</dd>
+                      <dd className="text-rk-ink">{(() => { const rowR = realForecast?.rows.get(sel.district!.pcode); if (riverComparisonPaused(rowR?.target_date)) return tr(RIVER_PAUSED_TEXT.en, RIVER_PAUSED_TEXT.bn); const r = rowR?.features?.river_vs_30d_mean; return r == null ? tr("No recent data", "সাম্প্রতিক তথ্য নেই") : tr(`×${r.toFixed(2)} of usual`, `স্বাভাবিকের ×${n(r.toFixed(2))}`); })()}</dd>
                     </div>
                   </dl>
                   <a href={`/safety?district=${sel.district.pcode}`} className="mt-4 flex min-h-11 items-center justify-center rounded-xl bg-[#165B43] text-[14px] font-bold text-white hover:bg-[#114835]">{tr("Check your safety here", "এখানে আপনার ঝুঁকি দেখুন")}</a>

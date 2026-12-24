@@ -85,6 +85,14 @@ class Settings(BaseSettings):
     # The Command centre's simulated people in need and moving demo teams.
     # A real moderator can also switch them off at run time (PUT /ops/demo-world).
     DEMO_WORLD_ENABLED: bool = True
+    # Public screens use the real model's stored predictions by default, even while the rescue panel's demo world is on.
+    # Set this to false only for an explicitly labelled demonstration of the simulated week.
+    SCENARIO_LIVE: bool = True
+    # Observed daily inputs use separate UTC and Bangladesh-day collections during migration.
+    # Default utc: the delivered model (flood_model.json) and its UTC-day inputs. "dhaka" selects the parallel
+    # Bangladesh-day pipeline (flood_model_dhaka.json, *_dhaka collections), which needs its own trained,
+    # evaluated and approved model before it can serve predictions. Set OBSERVED_DATA_VERSION=dhaka explicitly.
+    OBSERVED_DATA_VERSION: str = "utc"
     # Demo teams dispatch themselves to demo people (old behaviour); off: only moderator assignments move them.
     DEMO_TEAMS_SELF_DISPATCH: bool = False
     # Road distances for rescue recommendations (OSRM table API); off in tests.

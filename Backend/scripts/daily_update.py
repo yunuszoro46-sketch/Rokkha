@@ -6,7 +6,7 @@ Talks to the running backend over its own API, in this order:
     2. rain_history    rain up to 6 days ago, the last 32 days of it  (ERA5, arrives about 5 days late)
     3. rain_recent     rain for the last 7 days                       (GFS, fills the days ERA5 lacks)
     4. new satellite passes of this month and the last            (Copernicus GFM)
-    5. POST /predictions for today (UTC)
+    5. POST /predictions for today in the observed-data calendar (Bangladesh day during migration)
     6. GET  /alerts      for today
     7. river_forecast  river flow for today and the next 6 days       (GloFAS forecast, 9 river sites)
     8. rain_forecast   hourly rain from 00:00 UTC for 4 days, so the next 72 h are covered (GFS, 64 district sites)
@@ -42,6 +42,11 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import httpx
+
+BACKEND = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(BACKEND))
+
+from app.modules.day_calendar import observed_today  # noqa: E402
 
 V1 = "/api/v1"
 
@@ -94,7 +99,7 @@ def satellite_months(today):
 def refresh_satellite_passes(today=None):
     """Fetch the newest Copernicus GFM passes and rebuild the observations file."""
 
-    today = today or datetime.now(timezone.utc).date()
+    today = today or observed_today()
     start, end = satellite_months(today)
     script = str(Path(__file__).resolve().parent / "build_gfm_labels.py")
 
@@ -119,7 +124,7 @@ def daily_update(client, today=None, wait_seconds=5, log=print, refresh_satellit
     a short text, or None to skip that step.
     """
 
-    today = today or datetime.now(timezone.utc).date()
+    today = today or observed_today()
 
     def day(back):
         return (today - timedelta(days=back)).isoformat()

@@ -2,8 +2,8 @@
  * The scenario every screen reads: GET /scenario (the week), /scenario/day and /scenario/rivers.
  *
  * Demo mode = a fixed, labelled simulated monsoon day; live mode = the real model's stored forecast.
- * The server decides (one switch). When the server cannot be reached, a saved copy of the scenario
- * (written by scripts/build_snapshot.py) is used and marked as such.
+ * The server decides (one switch). If the server cannot be reached, the request fails and the UI says
+ * the picture is unavailable; a saved scenario is never shifted to today and shown as current data.
  */
 
 import { API_BASE, timedFetch } from "./common/client";
@@ -36,9 +36,9 @@ export interface ScenarioWeek {
   days: ScenarioDay[];
   /** The day before `start` (for "change since yesterday" on the first day). */
   before: ScenarioDay;
-  /** Set when this came from the saved copy because the server was unreachable. */
+  /** Legacy saved-copy marker; this client no longer creates saved scenarios. */
   saved?: boolean;
-  /** Saved copy only: when the copy was really issued (its other dates are moved to today). */
+  /** Legacy saved-copy issue time; never shown as a current forecast time. */
   saved_issued_at?: string | null;
 }
 
@@ -57,7 +57,7 @@ export interface ScenarioDayView extends ScenarioDay {
   satellite: SatelliteLatest[] | null;
   rain: RainForecastRow[] | null;
   facilities: Record<string, Facilities> | null;
-  /** Set when this day came from the saved copy because the server was unreachable. */
+  /** Legacy saved-copy marker; this client no longer creates saved day views. */
   saved?: boolean;
 }
 
@@ -71,24 +71,6 @@ export interface RiverSeries {
   series: { date: string; value: number; forecast: boolean }[];
 }
 
-interface Saved {
-  week: ScenarioWeek;
-  days: Record<string, Omit<ScenarioDayView, keyof ScenarioDay | "mode" | "simulated">>;
-  rivers: RiverSeries[];
-  /** When the copy was really issued, before its dates were moved to today. */
-  issuedAt?: string | null;
-}
-
-let savedCopy: Promise<Saved> | null = null;
-// The copy was written for one day; move every date in it so that day is today in Bangladesh.
-function toToday(copy: Saved): Saved {
-  const today = new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 10);
-  const delta = Date.parse(today) - Date.parse(copy.week.today);
-  const moved: Saved = JSON.parse(JSON.stringify(copy).replace(/\d{4}-\d{2}-\d{2}/g, (d) => new Date(Date.parse(d) + delta).toISOString().slice(0, 10)));
-  return { ...moved, issuedAt: copy.week.issued_at };
-}
-const saved = () => (savedCopy ??= import("../data/scenario_snapshot.json").then((m) => toToday(m.default as unknown as Saved)));
-
 async function getJson<T>(path: string): Promise<T> {
   const res = await timedFetch(`${API_BASE}${path}`);
   if (!res.ok) throw new Error(`${path}: ${res.status}`);
@@ -98,9 +80,9 @@ async function getJson<T>(path: string): Promise<T> {
 let week: Promise<ScenarioWeek> | null = null;
 
 export function getScenarioWeek(): Promise<ScenarioWeek> {
-  week ??= getJson<ScenarioWeek>("/scenario").catch(async () => {
-    const copy = await saved();
-    return { ...copy.week, saved: true, saved_issued_at: copy.issuedAt ?? null };
+  week ??= getJson<ScenarioWeek>("/scenario").catch((error) => {
+    week = null;
+    throw error;
   });
   return week;
 }
@@ -110,12 +92,7 @@ const days = new Map<string, Promise<ScenarioDayView>>();
 export function getScenarioDay(day: string): Promise<ScenarioDayView> {
   let found = days.get(day);
   if (!found) {
-    found = getJson<ScenarioDayView>(`/scenario/day?day=${day}`).catch(async () => {
-      const copy = await saved();
-      const base = copy.week.days.find((d) => d.date === day) ?? { date: day, offset: 0, predictions: [], counts: { low: 0, get_ready: 0, danger: 0, no_data: 0 } };
-      const extra = copy.days[day] ?? { alerts: [], satellite: null, rain: null, facilities: null };
-      return { ...base, ...extra, mode: copy.week.mode, simulated: copy.week.simulated, saved: true };
-    });
+    found = getJson<ScenarioDayView>(`/scenario/day?day=${day}`);
     found.catch(() => days.delete(day));
     days.set(day, found);
   }
@@ -127,7 +104,10 @@ let rivers: Promise<RiverSeries[]> | null = null;
 export function getScenarioRivers(): Promise<RiverSeries[]> {
   rivers ??= getJson<{ stations: RiverSeries[] }>("/scenario/rivers")
     .then((r) => r.stations)
-    .catch(async () => (await saved()).rivers);
+    .catch((error) => {
+      rivers = null;
+      throw error;
+    });
   return rivers;
 }
 

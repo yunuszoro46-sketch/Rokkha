@@ -315,6 +315,7 @@ What the hosted copy is set to do (all in `render.yaml`):
 | `DEMO_TEAMS_SELF_DISPATCH` | `false` (default) | `true`: demo teams go to demo people on their own (the old behaviour). `false`: only moderator assignments move them |
 | `OPS_ROAD_ROUTING` / `OPS_ROUTER_URL` | `true` / OSRM public server | Road distances for rescue recommendations; off (tests) or unreachable: straight line × 1.3, marked estimated |
 | `DEMO_WORLD_ENABLED` | `true` (default) | The Command centre's simulated people in need and 8 demo teams with rosters (same for every viewer, nothing stored per tick). Demo teams move when a moderator assigns them (see `DEMO_TEAMS_SELF_DISPATCH`) and answer assignments on their own. `false` switches them off; a real moderator can also toggle them with `PUT /ops/demo-world` |
+| `SCENARIO_LIVE` | `true` (default) | `true`: the map, Alerts, Home and Warnings show the real model's stored predictions (live mode), even while the demo world is on for the rescue panel. Set `false` only for an explicitly labelled demonstration of the simulated week |
 | `CORS_ORIGINS` | the Vercel address and localhost | Only these websites may call the API from a browser. Add the address here if the frontend moves |
 | Start command | `uvicorn app.main:app --host 0.0.0.0 --port $PORT` | One process, no `--reload` |
 | Region | Singapore | Closest to Bangladesh |
@@ -446,6 +447,8 @@ where more than half the sites fault stores nothing and fails the run with the r
 (`reanalysis_rain`, `weather_model_analysis`, `forecast_rain`, `modelled_river_discharge`), `ingestion_kind`, `processing_version` and `validation`. Run documents
 gain `validation: {accepted, flagged, rejected, sites_rejected}`. Recovery: upserts are idempotent by `_id`; a history piece reaching into the last 14 days is asked again for
 days the source had no value for yet (ERA5/GloFAS fill late); older missing days are not re-asked.
+
+**District outlook (next 5 and 15 days).** `GET /outlook/districts/{pcode}` returns, live and cached for an hour, the Open-Meteo daily rain forecast (16 days: mm and chance per day, 5- and 15-day totals, heavy days at 44 mm or more) and the GloFAS v4 river discharge forecast (30 days with ensemble median, p25–p75 and min–max) at the district's linked river cell, with whether that river is local. Each source fails on its own (`status: "unavailable"`). It is not a flood probability (`is_flood_probability: false`). Rain totals are shown only for complete windows; missing days and incomplete heavy-rain checks are marked. GloFAS values are not compared with past years because forecast-model changes can make them incomparable. 404 for an unknown district.
 
 **District evidence.** `GET /evidence/districts` lists the 64 districts (`forecast_supported`); `GET /evidence/districts/{pcode}?target_date=` returns one district's
 `forecast` (the stored prediction: `prediction_id` = `pcode|date`, `level`, `probability`, `model_version`, `issued_at`, `data_through`, `input_quality`), `alert`
@@ -785,7 +788,8 @@ the district report and the rescue panel all read it, so they always agree for a
 - **Three levels** (`scenario/levels.py`, mirrored by `Frontend/src/lib/levels.ts`): `low` "Low risk", `get_ready`
   "Get ready", `danger` "Danger", plus `no_data`. They are the model's own `none` / `watch` / `alert` (cut-offs
   0.1818 and 0.375). Low risk is never called "safe".
-- **One switch**: demo mode is on when the demo world is on (`DEMO_WORLD_ENABLED` and the moderator's switch).
+- **One switch**: live mode is the default (`SCENARIO_LIVE=true`). Set it to `false` only for an explicitly labelled
+  demonstration; demo mode then follows the demo world (`DEMO_WORLD_ENABLED` and the moderator's switch).
   Demo = a fixed, labelled **simulated monsoon day, 14 July 2026** (`scenario/clock.py`); every answer says
   `"simulated": true`. Live = today in Bangladesh from the real model's stored predictions; nothing simulated is
   mixed in. The real `/predictions` and `/alerts` endpoints are unchanged.

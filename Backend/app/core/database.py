@@ -62,7 +62,12 @@ class Database:
         await weather.create_index([("location_name", ASCENDING)], name="location_name")
 
         # Ingestion (Milestone 18): time series per site, run log, call budget.
-        for name in ("rain_daily", "rain_recent_daily", "river_discharge_daily"):
+        # Both the UTC-day and Asia/Dhaka-day collections get the same index;
+        # the day_calendar module versioned them so the two never mix.
+        for name in (
+            "rain_daily", "rain_recent_daily", "river_discharge_daily",
+            "rain_daily_dhaka", "rain_recent_daily_dhaka", "river_discharge_daily_dhaka",
+        ):
             await cls.db[name].create_index(
                 [("site_id", ASCENDING), ("date", ASCENDING)], name="site_date"
             )

@@ -18,6 +18,8 @@ import type { ActionIcon, SafetyKind } from "@/lib/safetyResult";
 import { EVENT_WORD, NOT_OFFICIAL, STATUS_WORD, levelName } from "@/lib/alertText";
 import { DistrictEvidence } from "../evidence/DistrictEvidence";
 import type { NavAction } from "../site/SiteNavigation";
+import { getDistrictOutlook, type DistrictOutlook } from "@/services/outlook";
+import { OutlookPanel } from "./OutlookPanel";
 import { EmptyState, ErrorState, Skeleton } from "../rk/States";
 
 const dhakaTime = (iso: string, bn: boolean) => {
@@ -34,6 +36,7 @@ const KIND_ICON: Record<SafetyKind, { Icon: LucideIcon; color: string }> = {
   forecast_not_current: { Icon: Clock, color: "text-rk-muted" },
   no_significant_risk: { Icon: CheckCircle2, color: "text-rk-forest" },
   uncertain: { Icon: HelpCircle, color: "text-rk-clay-text" },
+  seasonal_estimate: { Icon: HelpCircle, color: "text-rk-muted" },
   cannot_say: { Icon: CircleSlash, color: "text-rk-muted" },
 };
 
@@ -48,6 +51,15 @@ export function CheckSafety({ lang, onAction }: { lang: Language; onAction: (a: 
   const [day, setDay] = useState(() => { const d = initial?.get("date"); return d && /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : dhakaToday(); });
   const [res, setRes] = useState<Loaded<Evidence> | null | "idle">("idle");
   const [where, setWhere] = useState<Where>({ state: "idle" });
+  // The coming days (rain and river forecasts) do not depend on the chosen day: they are always from today.
+  const [outlook, setOutlook] = useState<Loaded<DistrictOutlook> | null>(null);
+  useEffect(() => {
+    if (!pcode) { setOutlook(null); return; }
+    let live = true;
+    setOutlook(null);
+    getDistrictOutlook(pcode).then((o) => { if (live) setOutlook(o); });
+    return () => { live = false; };
+  }, [pcode]);
 
   const load = useCallback(() => {
     if (!pcode) { setRes("idle"); return; }
@@ -90,6 +102,11 @@ export function CheckSafety({ lang, onAction }: { lang: Language; onAction: (a: 
 
   const e = res !== "idle" && res !== null && res.kind === "ok" ? res.data : null;
   const r = e ? safetyResult(e) : null;
+  const o = outlook && outlook.kind === "ok" ? outlook.data : null;
+  const isToday = day === dhakaToday();
+  // Keep the safety result tied to the evidence record. A quiet rain forecast or an old satellite pass
+  // must not be turned into a broader reassurance headline.
+  const headline = r ? HEADLINE[r.kind] : null;
   const name = ALL_DISTRICTS.find((d) => d.pcode === pcode)?.name ?? e?.district.name ?? "";
 
   return (
@@ -141,9 +158,10 @@ export function CheckSafety({ lang, onAction }: { lang: Language; onAction: (a: 
             <p className="text-[13px] font-bold text-rk-forest">{name}{tr(" district · ", " জেলা · ")}{formatDay(e.target_date, l)}</p>
             <div className="mt-1 flex items-start gap-3">
               {(() => { const { Icon, color } = KIND_ICON[r.kind]; return <Icon data-testid="cs-kind-icon" className={`mt-0.5 h-8 w-8 shrink-0 md:h-9 md:w-9 ${color}`} aria-hidden="true" strokeWidth={2.25} />; })()}
-              <h2 id="cs-result" data-testid="cs-headline" className="text-[22px] font-extrabold leading-snug text-rk-forest md:text-[26px]">{HEADLINE[r.kind][l]}</h2>
+              <h2 id="cs-result" data-testid="cs-headline" className="text-[22px] font-extrabold leading-snug text-rk-forest md:text-[26px]">{headline![l]}</h2>
             </div>
             <p className="mt-2 text-[15px] leading-relaxed text-rk-ink" data-testid="cs-meaning">{MEANING[r.kind][l]}</p>
+            <TodayChecks e={e} r={r} o={o} outlookLoading={outlook === null && !!pcode} isToday={isToday} bn={bn} />
             {r.doubts.length > 0 && (
               <ul className="mt-3 space-y-1" data-testid="cs-doubts">
                 {r.doubts.map((d) => <li key={d} className="flex gap-1.5 text-[13.5px] font-semibold text-rk-clay-text"><ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />{DOUBT[d][l]}</li>)}
@@ -157,6 +175,9 @@ export function CheckSafety({ lang, onAction }: { lang: Language; onAction: (a: 
             </dl>
             <p className="mt-3 text-[13px] font-semibold text-rk-forest">{NOT_OFFICIAL[l]}</p>
           </section>
+
+          {o && <OutlookPanel data={o} bn={bn} />}
+          {outlook && outlook.kind === "error" && <p className="rounded-2xl border border-rk-line bg-white p-4 text-[14px] text-rk-ink" data-testid="cs-outlook-error">{tr("The rain and river outlook could not be loaded right now. This is not the same as no rain.", "এই মুহূর্তে বৃষ্টি ও নদীর পূর্বাভাস পাওয়া যায়নি। এর মানে বৃষ্টি নেই, তা নয়।")}</p>}
 
           <section aria-labelledby="cs-do" className="rounded-2xl border border-rk-line bg-white p-4" data-testid="cs-actions">
             <h2 id="cs-do" className="text-[17px] font-extrabold text-rk-forest">{tr("What you can do", "আপনি কী করতে পারেন")}</h2>
@@ -205,5 +226,66 @@ export function CheckSafety({ lang, onAction }: { lang: Language; onAction: (a: 
         </>
       )}
     </div>
+  );
+}
+
+/** The checks behind today's answer, each with what it found: the model's own number, the rain forecast for the next
+ *  5 days, the latest satellite pass and the river outlook. Missing parts say they are missing. */
+function TodayChecks({ e, r, o, outlookLoading, isToday, bn }: { e: Evidence; r: ReturnType<typeof safetyResult>; o: DistrictOutlook | null; outlookLoading: boolean; isToday: boolean; bn: boolean }) {
+  const tr = (en: string, b: string) => (bn ? b : en);
+  const l = bn ? "bn" : "en";
+  const num = (v: string) => (bn ? toBnNum(v) : v);
+  const rows: { ok: boolean | null; text: string; river?: boolean }[] = [];
+  const p = e.forecast.probability;
+  if (e.forecast.status === "available" && p != null) {
+    const pct = p < 0.001 ? tr("under 0.1", "০.১-এর কম") : p < 0.01 ? (p * 100).toFixed(1) : String(Math.round(p * 100));
+    const level = e.forecast.level === "alert" ? tr("Danger level", "বিপদ স্তর") : e.forecast.level === "watch" ? tr("Get ready level", "প্রস্তুতি স্তর") : tr("low", "কম");
+    rows.push({ ok: e.forecast.level !== "watch" && e.forecast.level !== "alert",
+      text: tr(`Flood model: ${pct}% chance of unusual flooding (${level})`, `বন্যা মডেল: অস্বাভাবিক বন্যার সম্ভাবনা ${num(pct)}% (${level})`)
+        + (r.doubts.includes("outside_season") ? tr(", experimental this month", ", এই মাসে পরীক্ষামূলক") : "") });
+  }
+  if (isToday) {
+    if (o && o.rain.status === "available") {
+      const heavy = o.rain.heavy_days_5d ?? [];
+      const total = o.rain.total_5d;
+      const incomplete = (o.rain.missing_days ?? 0) > 0;
+      rows.push({ ok: incomplete ? null : heavy.length === 0,
+        text: incomplete
+          ? tr("Heavy-rain check incomplete: some days are missing", "ভারি বৃষ্টি পরীক্ষা অসম্পূর্ণ: কিছু দিন পাওয়া যায়নি")
+          : heavy.length === 0
+            ? tr(`No heavy rain forecast in the next 5 days${total != null ? ` (${total} mm in total)` : ""}`, `পরের ৫ দিনে ভারী বৃষ্টির পূর্বাভাস নেই${total != null ? ` (মোট ${num(String(total))} মিমি)` : ""}`)
+            : tr(`Heavy rain forecast in the next 5 days (${heavy.length} day${heavy.length > 1 ? "s" : ""})`, `পরের ৫ দিনে ভারী বৃষ্টির পূর্বাভাস (${num(String(heavy.length))} দিন)`) });
+    } else if (outlookLoading) {
+      rows.push({ ok: null, text: tr("Checking the rain forecast…", "বৃষ্টির পূর্বাভাস দেখা হচ্ছে…") });
+    } else {
+      rows.push({ ok: null, text: tr("Rain forecast not available right now", "এই মুহূর্তে বৃষ্টির পূর্বাভাস নেই") });
+    }
+  }
+  if (r.satellite?.date) {
+    rows.push({ ok: !r.satellite.seen, text: r.satellite.seen
+      ? tr(`Latest satellite pass (${formatDay(r.satellite.date, l)}) saw flood water`, `সর্বশেষ স্যাটেলাইট পাসে (${formatDay(r.satellite.date, l)}) বন্যার পানি দেখা গেছে`)
+      : tr(`Latest satellite pass (${formatDay(r.satellite.date, l)}) saw no flood water`, `সর্বশেষ স্যাটেলাইট পাসে (${formatDay(r.satellite.date, l)}) বন্যার পানি দেখা যায়নি`) });
+  } else {
+    rows.push({ ok: null, text: tr("No recent satellite pass", "সাম্প্রতিক স্যাটেলাইট পাস নেই") });
+  }
+  if (isToday && o && o.river.status === "available" && o.river.site_name) {
+    const t = o.river.trend === "rising" ? tr("rising", "বাড়ছে") : o.river.trend === "falling" ? tr("falling", "কমছে") : tr("steady", "স্থির");
+    rows.push({ ok: null, river: true, text: o.river.local
+      ? tr(`${o.river.site_name}: modelled flow ${t} over the coming weeks`, `${o.river.site_name}: সামনের সপ্তাহগুলোতে মডেলের প্রবাহ ${t}`)
+      : tr(`Nearest modelled river (${o.river.site_name}) is regional, not local`, `নিকটতম মডেল-নদী (${o.river.site_name}) আঞ্চলিক, স্থানীয় নয়`) });
+  }
+  if (!rows.length) return null;
+  return (
+    <ul className="mt-3 space-y-1.5" data-testid="cs-today-checks" aria-label={tr("What Rokkha checked", "রক্ষা যা যাচাই করেছে")}>
+      {rows.map((row) => (
+        <li key={row.text} className="flex items-start gap-2 text-[14.5px] text-rk-ink">
+          {row.ok === true ? <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-rk-brand" aria-hidden="true" />
+            : row.ok === false ? <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-rk-clay-text" aria-hidden="true" />
+            : row.river ? <Waves className="mt-0.5 h-5 w-5 shrink-0 text-rk-river-text" aria-hidden="true" />
+            : <HelpCircle className="mt-0.5 h-5 w-5 shrink-0 text-rk-muted" aria-hidden="true" />}
+          <span>{row.text}</span>
+        </li>
+      ))}
+    </ul>
   );
 }

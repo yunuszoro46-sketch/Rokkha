@@ -71,8 +71,11 @@ def check_value(kind: str, value, *, site: dict | None = None) -> tuple[str, lis
 
 
 def check_structure(kind: str, site: dict, result, field: str, *, first: date | None = None, last: date | None = None,
-                    today: date | None = None) -> list[tuple[str, float | None]]:
-    """The (day, value) pairs of a daily response, or StructuralFault when the response cannot be trusted."""
+                    today: date | None = None, expected_utc_offset: int = 0) -> list[tuple[str, float | None]]:
+    """The (day, value) pairs of a daily response, or StructuralFault when the response cannot be trusted.
+
+    `expected_utc_offset` is the UTC offset (in seconds) the request asked for: 0 for UTC, 21600 for Asia/Dhaka.
+    """
 
     if not isinstance(result, dict):
         raise StructuralFault("response_not_an_object")
@@ -83,8 +86,9 @@ def check_structure(kind: str, site: dict, result, field: str, *, first: date | 
         raise StructuralFault("grid_location_missing")
     if abs(lat - want_lat) > MAX_GRID_OFFSET_DEG or abs(lon - want_lon) > MAX_GRID_OFFSET_DEG:
         raise StructuralFault(f"grid_location_far_from_site ({lat:.2f},{lon:.2f} vs {want_lat:.2f},{want_lon:.2f})")
-    if result.get("utc_offset_seconds") not in (None, 0):
-        raise StructuralFault("clock_not_utc")
+    offset = result.get("utc_offset_seconds")
+    if offset is not None and offset != expected_utc_offset:
+        raise StructuralFault(f"clock_not_expected_offset (got {offset}, expected {expected_utc_offset})")
 
     body = result.get("daily")
     times, values = (body or {}).get("time"), (body or {}).get(field)
