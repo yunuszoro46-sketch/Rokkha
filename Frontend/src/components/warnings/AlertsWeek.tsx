@@ -365,7 +365,7 @@ export function AlertsWeek({ bn, onOpenReport, onNavigate }: Props) {
       {outsideSeason && status !== "simulated" && (
         <p role="note" className="rounded-2xl border border-[#F3D89A] bg-[#FFFBEB] px-4 py-3 text-[13.5px] text-rk-ink">
           <strong className="font-bold text-rk-forest">{tr("Outside the tested season. ", "পরীক্ষিত মৌসুমের বাইরে। ")}</strong>
-          {tr("The model has only been tested on April to November. Winter results are unchecked, so treat these as a rough guide and follow official FFWC warnings.", "মডেলটি শুধু এপ্রিল থেকে নভেম্বরের ওপর পরীক্ষিত। শীতের ফল যাচাই হয়নি, তাই এগুলোকে মোটামুটি ধারণা হিসেবে নিন এবং সরকারি এফএফডব্লিউসি সতর্কতা অনুসরণ করুন।")}
+          {tr("The model has only been tested on April to November. In five past winters it raised 2 false alarms in 6,181 satellite passes, but there was only 1 flood and it missed it. Treat these as a rough guide and follow official FFWC warnings.", "মডেলটি শুধু এপ্রিল থেকে নভেম্বরের ওপর পরীক্ষিত। গত পাঁচ শীতে ৬,১৮১টি স্যাটেলাইট পাসে ভুল সতর্কতা ছিল ২টি, কিন্তু বন্যা ছিল মাত্র ১টি, আর মডেল সেটি ধরতে পারেনি। এগুলোকে মোটামুটি ধারণা হিসেবে নিন এবং সরকারি এফএফডব্লিউসি সতর্কতা অনুসরণ করুন।")}
         </p>
       )}
 

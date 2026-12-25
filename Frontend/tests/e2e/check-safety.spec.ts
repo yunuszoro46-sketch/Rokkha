@@ -47,7 +47,7 @@ test("a district with a stored alert shows the same level as the Alerts API, wit
   await expect(page.getByTestId("cs-basis")).toContainText("Model forecast");
   await expect(page.getByTestId("cs-alert")).toContainText(top!.level === "alert" ? "Danger" : "Get ready");
   await expect(page.getByTestId("cs-actions")).toContainText("999");
-  await expect(res).toContainText("not an official government warning");
+  await expect(page.getByTestId("cs-about")).toContainText("not an official government warning");
 });
 
 test("a district where a satellite pass saw flood water says so even though the day's alert is not current", async ({ page, request }) => {
@@ -69,7 +69,7 @@ test("an out-of-season day with no forecast says Rokkha cannot say, never 'safe'
   const res = page.getByTestId("cs-result");
   await expect(res).toBeVisible({ timeout: 30_000 });
   await expect(res).toHaveAttribute("data-kind", "cannot_say");
-  await expect(page.getByTestId("cs-headline")).toHaveText("Rokkha cannot say for this day");
+  await expect(page.getByTestId("cs-headline")).toHaveText("Limited assessment");
   await expect(page.getByTestId("cs-meaning")).toContainText("missing information, not low risk");
   await expect(page.getByTestId("cs-doubts")).toBeVisible();
   await expect(res).not.toContainText(/\bsafe\b(?! )/i);
@@ -105,7 +105,7 @@ test("a denied location leaves the district list working and says so", async ({ 
 
 test("Bangla at 390 px: same statements, no sideways scroll", async ({ page }) => {
   await open(page, `?district=BD6090&date=${OFF_SEASON_DAY}`, "bn", 390);
-  await expect(page.getByTestId("cs-headline")).toHaveText("এই দিনের জন্য রক্ষা কিছু বলতে পারছে না", { timeout: 30_000 });
+  await expect(page.getByTestId("cs-headline")).toHaveText("সীমিত মূল্যায়ন", { timeout: 30_000 });
   expect(await noOverflow(page)).toBe(true);
 });
 

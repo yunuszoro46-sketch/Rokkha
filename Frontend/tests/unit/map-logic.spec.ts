@@ -92,3 +92,16 @@ test("rain forecast: classes by total, partial coverage is stated, nothing store
   expect(isNodata(L, L.value("BD6090", emptyData({ rainForecast: rf(null, 0) }), false).cls)).toBe(true);
   expect(isNodata(L, L.value("BD6090", emptyData({ rainForecast: new Map() }), false).cls)).toBe(true);
 });
+
+test("the situation colour is the most serious signal, and a model level is never hidden by rain or river", () => {
+  const row = (level: string, day = "2026-07-20") => new Map([["BD6090", { pcode: "BD6090", target_date: day, status: "predicted", probability: 0.5, alert_level: level, features: { river_vs_30d_mean: 2 } } as any]]);
+  const rain = new Map([["BD6090", { district_pcode: "BD6090", total_mm: 200 } as any]]);
+  const seen = new Map([["BD6090", { pcode: "BD6090", observable: true, days_ago: 0, observation: { date: "2026-07-20", observed_share: 0.9, flooded_share: 0.3, flooded: true } } as any]]);
+  const cls = (level: string, extra = {}, day?: string) => layerById("situation").value("BD6090", emptyData({ realPredictions: row(level, day), rainForecast: new Map(), ...extra }), false).cls;
+  expect(cls("alert", { satellite: seen, rainForecast: rain })).toBe("flooded");
+  expect(cls("alert", { rainForecast: rain })).toBe("danger");
+  expect(cls("watch", { rainForecast: rain })).toBe("ready");
+  expect(cls("none", { rainForecast: rain })).toBe("rain");
+  expect(cls("none")).toBe("river");
+  expect(cls("alert", {}, "2026-02-10")).not.toBe("danger");
+});

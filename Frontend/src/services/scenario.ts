@@ -21,6 +21,42 @@ export interface ScenarioDay {
   offset: number;
   predictions: ScenarioPrediction[];
   counts: LevelCounts;
+  /** A past day with no stored forecast, worked out afterwards from earlier data only. */
+  replay?: boolean;
+}
+
+/** The satellite pass closest to a past day, up to a few days before or after it. */
+export interface ObservedNear {
+  date: string;
+  days_from_chosen: number;
+  flooded_share: number;
+  observed_share: number;
+  flooded: boolean;
+}
+
+/** A past day's flags against those passes (only districts that have both). */
+export interface DayComparison {
+  window_days: number;
+  districts_compared: number;
+  observed_flooded: number;
+  caught: number;
+  missed: number;
+  false_alarms: number;
+}
+
+export interface PastPeriod {
+  start: string;
+  end: string;
+  name: string;
+  name_bn: string;
+  /** The day in the period with the most districts seen flooded: the one to open. */
+  day: string;
+  districts_flooded: number;
+}
+
+export interface ScenarioHistory {
+  first_day: string | null;
+  events: PastPeriod[];
 }
 
 export interface ScenarioWeek {
@@ -57,6 +93,9 @@ export interface ScenarioDayView extends ScenarioDay {
   satellite: SatelliteLatest[] | null;
   rain: RainForecastRow[] | null;
   facilities: Record<string, Facilities> | null;
+  /** Finished days only (null or missing otherwise). */
+  observed?: Record<string, ObservedNear> | null;
+  comparison?: DayComparison | null;
   /** Legacy saved-copy marker; this client no longer creates saved day views. */
   saved?: boolean;
 }
@@ -85,6 +124,17 @@ export function getScenarioWeek(): Promise<ScenarioWeek> {
     throw error;
   });
   return week;
+}
+
+let pastDays: Promise<ScenarioHistory> | null = null;
+
+/** Which past days can be opened. A server without this answer simply offers none. */
+export function getScenarioHistory(): Promise<ScenarioHistory> {
+  pastDays ??= getJson<ScenarioHistory>("/scenario/history").catch(() => {
+    pastDays = null;
+    return { first_day: null, events: [] };
+  });
+  return pastDays;
 }
 
 const days = new Map<string, Promise<ScenarioDayView>>();

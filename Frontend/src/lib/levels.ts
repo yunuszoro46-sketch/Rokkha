@@ -2,8 +2,8 @@
  * The one definition of a flood level for every screen (matches Backend/app/modules/scenario/levels.py).
  *
  * Three levels plus "no data": Low risk / Get ready / Danger. They are the model's own none / watch / alert.
- * Low risk is never called "safe". Maps blend the fill smoothly by chance (CHANCE_RAMP) so the water
- * "flows" across districts, but every label still uses one of these three words.
+ * Low risk is never called "safe". Maps fill each district with exactly the
+ * colour of its level, so a fill always matches the word and swatch in the panels.
  */
 
 export type FloodLevel = "low" | "get_ready" | "danger" | "no_data";
@@ -49,46 +49,3 @@ export function levelFromChance(p: number | null | undefined): FloodLevel {
 
 /** Rank for sorting (danger first). */
 export const LEVEL_RANK: Record<FloodLevel, number> = { danger: 0, get_ready: 1, low: 2, no_data: 3 };
-
-/** Colour stops by chance: warm cream -> yellow -> amber/orange at "Get ready" -> vivid red at "Danger". */
-export const CHANCE_RAMP: [number, string][] = [
-  [0, "#F5EAD0"],
-  [0.1, "#F7DFA0"],
-  [THRESHOLDS.watch, "#F5A623"],
-  [0.28, "#EC7C24"],
-  [THRESHOLDS.alert, "#DC2626"],
-  [0.95, "#B91C1C"],
-];
-
-/** MapLibre expression: blend the fill by a 0-1 chance (in Lab space, so the mix stays clean). */
-export function chanceFillExpression(chance: unknown, noData: string = LEVELS.no_data.color): unknown {
-  return [
-    "case",
-    ["==", chance, null],
-    noData,
-    ["interpolate-lab", ["linear"], chance, ...CHANCE_RAMP.flat()],
-  ];
-}
-
-const hex = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
-
-/** The same blend in plain JS (legends, chips). */
-export function chanceColor(p: number | null | undefined): string {
-  if (p == null) return LEVELS.no_data.color;
-  const stops = CHANCE_RAMP;
-  if (p <= stops[0][0]) return stops[0][1];
-  for (let i = 1; i < stops.length; i++) {
-    const [x1, c1] = stops[i];
-    if (p <= x1) {
-      const [x0, c0] = stops[i - 1];
-      const t = (p - x0) / (x1 - x0);
-      const a = hex(c0);
-      const b = hex(c1);
-      return `#${a.map((v, k) => Math.round(v + (b[k] - v) * t).toString(16).padStart(2, "0")).join("")}`;
-    }
-  }
-  return stops[stops.length - 1][1];
-}
-
-/** CSS gradient for a legend bar showing the same blend. */
-export const CHANCE_GRADIENT_CSS = `linear-gradient(90deg, ${CHANCE_RAMP.map(([x, c]) => `${c} ${Math.round((x / 0.95) * 100)}%`).join(", ")})`;

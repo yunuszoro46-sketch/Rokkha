@@ -51,6 +51,8 @@ export interface EvidenceForecast {
   recent_rain_days?: number | null;
   input_quality?: InputQuality | null;
   thresholds?: { watch: number; alert: number } | null;
+  /** A past day worked out later from earlier data only; never issued. */
+  replay?: boolean;
   official: false;
 }
 

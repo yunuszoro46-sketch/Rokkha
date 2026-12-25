@@ -1,11 +1,12 @@
 "use client";
 
-// The coming days for one district: forecast rain per day and the river-flow outlook, live from GET /outlook.
+// Two cards for the coming days in one district: forecast rain per day and the river-flow outlook, live from GET /outlook.
 // These are weather and river forecasts, never a flood probability (the flood model is validated for the day it is
 // issued only), and the panel says so. A part that is unavailable says so on its own; nothing is shown as zero.
 
 import React, { useMemo, useState } from "react";
-import { CloudRain, Waves, AlertTriangle, TrendingUp, TrendingDown, MoveRight } from "lucide-react";
+import { AlertTriangle, ArrowDown, ArrowRight, ArrowUp, Cloud, CloudRain, Waves } from "lucide-react";
+import { SafetyCard } from "./SafetyCard";
 import type { DistrictOutlook, RiverDay } from "@/services/outlook";
 import { toBnNum } from "@/lib/translations";
 
@@ -22,7 +23,7 @@ const n = (v: number, bn: boolean, digits = 0) => {
 };
 
 function RiverChart({ days, bn, peakDate }: { days: RiverDay[]; bn: boolean; peakDate?: string }) {
-  const W = 640, H = 170, L = 52, R = 12, T = 16, B = 26;
+  const W = 640, H = 190, L = 52, R = 12, T = 16, B = 26;
   const mid = (d: RiverDay) => d.median ?? d.flow;
   const vals = days.flatMap((d) => [d.min, d.max, mid(d)]).filter((v): v is number => v != null);
   if (vals.length < 2) return null;
@@ -60,126 +61,100 @@ function RiverChart({ days, bn, peakDate }: { days: RiverDay[]; bn: boolean; pea
   );
 }
 
-export function OutlookPanel({ data, bn }: { data: DistrictOutlook; bn: boolean }) {
+export type Span = 5 | 15;
+
+export function WeatherCard({ data, name, bn, span, onSpan }: { data: DistrictOutlook; name: string; bn: boolean; span: Span; onSpan: (s: Span) => void }) {
   const tr = (en: string, b: string) => (bn ? b : en);
-  const [span, setSpan] = useState<5 | 15>(5);
   const rain = data.rain;
-  const river = data.river;
-  const rainDays = (rain.days ?? []).slice(0, span);
-  const rainTotal = span === 5 ? rain.total_5d : rain.total_15d;
+  const days = (rain.days ?? []).slice(0, span);
+  const total = span === 5 ? rain.total_5d : rain.total_15d;
   const heavy = span === 5 ? rain.heavy_days_5d ?? [] : rain.heavy_days_15d ?? [];
-  const incompleteRain = (rain.missing_days ?? 0) > 0;
-  const riverDays = useMemo(() => {
+  const toggle = (
+    <div role="group" aria-label={tr("Outlook length", "পূর্বাভাসের সময়সীমা")} className="inline-flex shrink-0 rounded-xl border border-rk-line bg-white p-0.5">
+      {([5, 15] as const).map((s) => (
+        <button key={s} type="button" aria-pressed={span === s} onClick={() => onSpan(s)} data-testid={`cs-outlook-${s}`}
+          className={`min-h-[40px] rounded-[10px] px-3 text-[13px] font-bold focus-visible:outline focus-visible:outline-2 focus-visible:outline-rk-brand ${span === s ? "bg-rk-brand-strong text-white" : "text-rk-forest hover:bg-rk-brand-soft"}`}>
+          {s === 5 ? tr("Next 5 days", "পরের ৫ দিন") : tr("Next 15 days", "পরের ১৫ দিন")}
+        </button>
+      ))}
+    </div>
+  );
+  return (
+    <SafetyCard id="cs-weather" icon={CloudRain} title={tr("Upcoming weather", "সামনের আবহাওয়া")} sub={tr(`Rain forecast for ${name}`, `${name}: বৃষ্টির পূর্বাভাস`)} aside={toggle} testid="cs-outlook">
+      {rain.status !== "available" ? (
+        <p className="rounded-xl bg-rk-secondary px-3 py-2 text-[14px] text-rk-ink" data-testid="cs-rain-unavailable">{tr("The rain forecast could not be loaded right now. This is not the same as no rain.", "এই মুহূর্তে বৃষ্টির পূর্বাভাস পাওয়া যায়নি। এর মানে বৃষ্টি নেই, তা নয়।")}</p>
+      ) : (
+        <>
+          <ul className={`grid gap-2 ${span === 5 ? "grid-cols-3 sm:grid-cols-5" : "grid-cols-3 sm:grid-cols-5 lg:grid-cols-8"}`}>
+            {days.map((d) => {
+              const isHeavy = (d.mm ?? 0) >= HEAVY;
+              const Icon = (d.mm ?? 0) >= 1 ? CloudRain : Cloud;
+              return (
+                <li key={d.date} className={`rounded-xl px-1.5 py-2 text-center ${isHeavy ? "bg-rk-warning-soft" : "bg-rk-brand-soft"}`}>
+                  <div className="text-[12.5px] font-semibold leading-tight text-rk-forest">{dayLabel(d.date, bn)}</div>
+                  <Icon className={`mx-auto my-1 h-5 w-5 ${isHeavy ? "text-rk-clay-text" : "text-rk-brand-strong"}`} aria-hidden="true" />
+                  <div className="text-[15px] font-extrabold text-rk-forest">{d.mm == null ? "—" : `${n(d.mm, bn, 1)} ${tr("mm", "মিমি")}`}</div>
+                  {d.chance != null && <div className="text-[12px] text-rk-muted">{tr(`${n(d.chance, bn)}% chance`, `সম্ভাবনা ${n(d.chance, bn)}%`)}</div>}
+                  {isHeavy && <div className="flex items-center justify-center gap-1 text-[12px] font-bold text-rk-clay-text"><AlertTriangle className="h-3 w-3" aria-hidden="true" />{tr("Heavy", "ভারী")}</div>}
+                </li>
+              );
+            })}
+          </ul>
+          <p className="mt-2 text-[13px] text-rk-ink" data-testid="cs-rain-summary">
+            {total != null && <strong className="text-rk-forest">{tr(`${n(total, bn, 1)} mm in total. `, `মোট ${n(total, bn, 1)} মিমি। `)}</strong>}
+            {heavy.length > 0
+              ? tr(`Heavy rain forecast on ${heavy.map((d) => dayLabel(d, false)).join(", ")}.`, `ভারী বৃষ্টির পূর্বাভাস: ${heavy.map((d) => dayLabel(d, true)).join(", ")}।`)
+              : days.some((d) => d.mm == null)
+                ? tr("Some days are missing, so heavy rain cannot be ruled out.", "কিছু দিনের তথ্য নেই, তাই ভারী বৃষ্টি নেই বলা যাচ্ছে না।")
+                : tr(`No day reaches heavy rain (${HEAVY} mm).`, `কোনো দিন ভারী বৃষ্টির (${toBnNum(String(HEAVY))} মিমি) মাত্রায় নেই।`)}
+          </p>
+        </>
+      )}
+    </SafetyCard>
+  );
+}
+
+export function RiverCard({ data, bn, span }: { data: DistrictOutlook; bn: boolean; span: Span }) {
+  const tr = (en: string, b: string) => (bn ? b : en);
+  const river = data.river;
+  const days = useMemo(() => {
     const all = river.days ?? [];
     const first = all.findIndex((d) => d.forecast);
-    if (first < 0) return [];
-    return all.slice(Math.max(0, first - 7), first + span);
+    return first < 0 ? [] : all.slice(Math.max(0, first - 7), first + span);
   }, [river.days, span]);
-  const peakInSpan = useMemo(() => {
-    const ahead = riverDays.filter((d) => d.forecast && (d.median ?? d.flow) != null);
-    return ahead.length ? ahead.reduce((a, b) => ((b.median ?? b.flow)! > (a.median ?? a.flow)! ? b : a)) : null;
-  }, [riverDays]);
-  const trendIn = useMemo(() => {
-    const ahead = riverDays.filter((d) => d.forecast && (d.median ?? d.flow) != null);
-    if (ahead.length < 2) return null;
-    const a = (ahead[0].median ?? ahead[0].flow)!, b = (ahead[ahead.length - 1].median ?? ahead[ahead.length - 1].flow)!;
-    return b > a * 1.1 ? "rising" : b < a * 0.9 ? "falling" : "steady";
-  }, [riverDays]);
-  // How much the forecast runs disagree in this period, as a share of the middle value.
-  const spread = useMemo(() => Math.max(0, ...riverDays.filter((d) => d.forecast && d.min != null && d.max != null && (d.median ?? d.flow))
-    .map((d) => (d.max! - d.min!) / (d.median ?? d.flow)!)), [riverDays]);
-  const TrendIcon = trendIn === "rising" ? TrendingUp : trendIn === "falling" ? TrendingDown : MoveRight;
-
+  const ahead = days.filter((d) => d.forecast && (d.median ?? d.flow) != null);
+  const value = (d: RiverDay) => (d.median ?? d.flow)!;
+  const peak = ahead.length ? ahead.reduce((a, b) => (value(b) > value(a) ? b : a)) : null;
+  const trend = ahead.length < 2 ? null : value(ahead[ahead.length - 1]) > value(ahead[0]) * 1.1 ? "rising" : value(ahead[ahead.length - 1]) < value(ahead[0]) * 0.9 ? "falling" : "steady";
+  const TrendIcon = trend === "rising" ? ArrowUp : trend === "falling" ? ArrowDown : ArrowRight;
+  const place = river.site_name
+    ? `${river.site_name} · ${river.local ? tr("river of this district", "এই জেলার নদী") : tr(`regional view${river.distance_km != null ? `, ${Math.round(river.distance_km)} km away` : ""}`, `আঞ্চলিক চিত্র${river.distance_km != null ? `, ${toBnNum(String(Math.round(river.distance_km)))} কিমি দূরে` : ""}`)}`
+    : undefined;
   return (
-    <section aria-labelledby="cs-outlook" className="rounded-2xl border border-rk-line bg-white p-4" data-testid="cs-outlook">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 id="cs-outlook" className="text-[17px] font-extrabold text-rk-forest">{tr("The coming days", "সামনের দিনগুলো")}</h2>
-        <div role="group" aria-label={tr("Outlook length", "পূর্বাভাসের সময়সীমা")} className="inline-flex rounded-xl border border-rk-line bg-rk-page p-1">
-          {([5, 15] as const).map((s) => (
-            <button key={s} type="button" aria-pressed={span === s} onClick={() => setSpan(s)} data-testid={`cs-outlook-${s}`}
-              className={`min-h-[40px] rounded-lg px-4 text-[14px] font-bold focus-visible:outline focus-visible:outline-2 focus-visible:outline-rk-brand ${span === s ? "bg-rk-brand text-white" : "text-rk-forest hover:bg-white"}`}>
-              {s === 5 ? tr("Next 5 days", "পরের ৫ দিন") : tr("Next 15 days", "পরের ১৫ দিন")}
-            </button>
-          ))}
-        </div>
-      </div>
-      <p className="mt-1 text-[13px] text-rk-muted">{tr("Live weather and river forecasts. They are not a flood probability: Rokkha's flood model is checked for the day it is issued only.", "সরাসরি আবহাওয়া ও নদীর পূর্বাভাস। এগুলো বন্যার সম্ভাবনা নয়: রক্ষার বন্যা-মডেল কেবল প্রকাশের দিনের জন্য যাচাই করা।")}</p>
-
-      {/* Rain */}
-      <div className="mt-4">
-        <h3 className="flex items-center gap-2 text-[15px] font-bold text-rk-forest"><CloudRain className="h-5 w-5 text-rk-river-text" aria-hidden="true" />{tr("Forecast rain", "বৃষ্টির পূর্বাভাস")}</h3>
-        {rain.status !== "available" ? (
-          <p className="mt-2 rounded-xl bg-rk-secondary px-3 py-2 text-[14px] text-rk-ink" data-testid="cs-rain-unavailable">{tr("The rain forecast could not be loaded right now. This is not the same as no rain.", "এই মুহূর্তে বৃষ্টির পূর্বাভাস পাওয়া যায়নি। এর মানে বৃষ্টি নেই, তা নয়।")}</p>
-        ) : (
-          <>
-            <p className="mt-1 text-[14px] text-rk-ink" data-testid="cs-rain-summary">
-              {rainTotal != null && <strong className="text-rk-forest">{tr(`${n(rainTotal, bn, 1)} mm in total`, `মোট ${n(rainTotal, bn, 1)} মিমি`)}</strong>}
-              {" · "}
-              {heavy.length > 0
-                ? tr(`heavy rain forecast on ${heavy.map((d) => dayLabel(d, false)).join(", ")}`, `ভারী বৃষ্টির পূর্বাভাস: ${heavy.map((d) => dayLabel(d, true)).join(", ")}`)
-                : incompleteRain
-                  ? tr("Heavy-rain check incomplete: some days are missing", "ভারি বৃষ্টি পরীক্ষা অসম্পূর্ণ: কিছু দিন পাওয়া যায়নি")
-                  : tr(`no day with heavy rain (${HEAVY} mm or more) forecast`, `ভারি বৃষ্টির (${toBnNum(String(HEAVY))} মিমি বা বেশি) কোনো দিন নেই`)}
-            </p>
-            <ul className={`mt-2 grid gap-2 ${span === 5 ? "grid-cols-2 sm:grid-cols-5" : "grid-cols-3 sm:grid-cols-5"}`}>
-              {rainDays.map((d) => {
-                const isHeavy = (d.mm ?? 0) >= HEAVY;
-                return (
-                  <li key={d.date} className={`rounded-xl border px-2.5 py-2 ${isHeavy ? "border-rk-warning-accent bg-rk-warning-soft" : "border-rk-line bg-rk-page"}`}>
-                    <div className="text-[13px] font-semibold text-rk-muted">{dayLabel(d.date, bn)}</div>
-                    <div className="mt-0.5 text-[17px] font-extrabold text-rk-forest">{d.mm == null ? "—" : `${n(d.mm, bn, 1)} ${tr("mm", "মিমি")}`}</div>
-                    <div className="text-[13px] text-rk-ink">{d.chance == null ? tr("chance not given", "সম্ভাবনা জানা নেই") : tr(`${n(d.chance, bn)}% chance of rain`, `বৃষ্টির সম্ভাবনা ${n(d.chance, bn)}%`)}</div>
-                    {isHeavy && <div className="mt-0.5 flex items-center gap-1 text-[13px] font-bold text-rk-clay-text"><AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />{tr("Heavy rain", "ভারী বৃষ্টি")}</div>}
-                  </li>
-                );
-              })}
-            </ul>
-            <p className="mt-1.5 text-[12.5px] text-rk-muted">{tr("Weather-model forecast for one point in the district (Open-Meteo: ECMWF, GFS and other models). Heavy rain = 44 mm or more in a day (Bangladesh Meteorological Department scale).", "জেলার একটি বিন্দুর আবহাওয়া-মডেলের পূর্বাভাস (ওপেন-মেটিও: ইসিএমডব্লিউএফ, জিএফএস ও অন্যান্য মডেল)। ভারী বৃষ্টি = দিনে ৪৪ মিমি বা বেশি (বাংলাদেশ আবহাওয়া অধিদপ্তরের মাপকাঠি)।")}</p>
-          </>
-        )}
-      </div>
-
-      {/* River */}
-      <div className="mt-5">
-        <h3 className="flex items-center gap-2 text-[15px] font-bold text-rk-forest"><Waves className="h-5 w-5 text-rk-river-text" aria-hidden="true" />{tr("River flow outlook", "নদী-প্রবাহের পূর্বাভাস")}</h3>
-        {river.status !== "available" || riverDays.length < 2 ? (
-          <p className="mt-2 rounded-xl bg-rk-secondary px-3 py-2 text-[14px] text-rk-ink" data-testid="cs-river-unavailable">{tr("The river outlook could not be loaded right now.", "এই মুহূর্তে নদীর পূর্বাভাস পাওয়া যায়নি।")}</p>
-        ) : (
-          <>
-            <p className="mt-1 text-[14px] text-rk-ink" data-testid="cs-river-summary">
-              <strong className="text-rk-forest">{river.site_name}</strong>
-              {" · "}
-              {river.local
-                ? tr("a river in or beside this district", "এই জেলার ভেতরের বা পাশের নদী")
-                : tr(`a regional river${river.distance_km != null ? `, ${Math.round(river.distance_km)} km away` : ""}: it says little about local water`, `আঞ্চলিক নদী${river.distance_km != null ? `, ${toBnNum(String(Math.round(river.distance_km)))} কিমি দূরে` : ""}: স্থানীয় পানির কথা কম বলে`)}
-            </p>
-            <div className="mt-2 grid gap-3 sm:grid-cols-[minmax(0,1fr)_200px]">
-              <div className="rounded-xl border border-rk-line bg-rk-page p-2"><RiverChart days={riverDays} bn={bn} peakDate={peakInSpan?.date} /></div>
-              <dl className="grid content-start gap-2 text-[14px]">
-                <div className="rounded-xl border border-rk-line bg-rk-page px-3 py-2">
-                  <dt className="text-[13px] text-rk-muted">{tr("Direction", "গতিপথ")}</dt>
-                  <dd className="flex items-center gap-1.5 font-extrabold text-rk-forest"><TrendIcon className="h-4 w-4" aria-hidden="true" />{trendIn === "rising" ? tr("Rising", "বাড়ছে") : trendIn === "falling" ? tr("Falling", "কমছে") : tr("Steady", "স্থির")}</dd>
+    <SafetyCard id="cs-river" icon={Waves} title={tr("River flow outlook", "নদী-প্রবাহের পূর্বাভাস")} sub={place}>
+      {river.status !== "available" || days.length < 2 ? (
+        <p className="rounded-xl bg-rk-secondary px-3 py-2 text-[14px] text-rk-ink" data-testid="cs-river-unavailable">{tr("The river outlook could not be loaded right now.", "এই মুহূর্তে নদীর পূর্বাভাস পাওয়া যায়নি।")}</p>
+      ) : (
+        <>
+          <div className="grid items-center gap-3 sm:grid-cols-[minmax(0,1fr)_150px]">
+            <RiverChart days={days} bn={bn} peakDate={peak?.date} />
+            <dl className="grid grid-cols-2 gap-2 sm:grid-cols-1">
+              <div className="rounded-xl bg-rk-brand-soft px-3 py-2">
+                <dt className="text-[12.5px] text-rk-ink">{tr(`Direction, next ${span} days`, `গতিপথ, পরের ${n(span, true)} দিন`)}</dt>
+                <dd className="flex items-center gap-1.5 text-[15px] font-extrabold text-rk-forest"><TrendIcon className="h-4 w-4 text-rk-brand-strong" aria-hidden="true" />{trend === "rising" ? tr("Rising", "বাড়ছে") : trend === "falling" ? tr("Falling", "কমছে") : trend === "steady" ? tr("Steady", "স্থির") : "—"}</dd>
+              </div>
+              {peak && (
+                <div className="rounded-xl bg-rk-brand-soft px-3 py-2">
+                  <dt className="text-[12.5px] text-rk-ink">{tr("Highest ahead", "সামনের সর্বোচ্চ")}</dt>
+                  <dd className="text-[15px] font-extrabold text-rk-forest">{n(value(peak), bn)} {tr("m³/s", "ঘনমি/সে")}</dd>
+                  <dd className="text-[12.5px] text-rk-ink">{dayLabel(peak.date, bn)}</dd>
                 </div>
-                {peakInSpan && (
-                  <div className="rounded-xl border border-rk-line bg-rk-page px-3 py-2">
-                    <dt className="text-[13px] text-rk-muted">{tr("Highest in this period", "এই সময়ের সর্বোচ্চ")}</dt>
-                    <dd className="font-extrabold text-rk-forest">{n((peakInSpan.median ?? peakInSpan.flow)!, bn)} {tr("m³/s", "ঘনমি/সে")}</dd>
-                    <dd className="text-[13px] text-rk-ink">{dayLabel(peakInSpan.date, bn)}</dd>
-                  </div>
-                )}
-              </dl>
-            </div>
-            <p className="mt-1.5 text-[12.5px] text-rk-muted">
-              {spread < 0.02
-                ? tr("Line: the GloFAS forecast; its forecast runs agree closely for these days. ", "রেখা: গ্লোফাস পূর্বাভাস; এই দিনগুলোর জন্য পূর্বাভাসগুলো প্রায় একই। ")
-                : tr("Line: middle of the GloFAS forecast. Shaded: where most forecast runs fall (darker) and the full range (lighter). ", "রেখা: গ্লোফাস পূর্বাভাসের মাঝের মান। ছায়া: বেশিরভাগ পূর্বাভাস যেখানে (গাঢ়) ও পুরো পরিসর (হালকা)। ")}
-              {tr("Modelled flow, not a water-level gauge; it has no official danger level.", "মডেলের প্রবাহ, পানিস্তর মাপার গেজ নয়; সরকারি বিপদসীমা নেই।")}
-              {river.comparison_note && <> {(bn ? river.comparison_note_bn ?? river.comparison_note : river.comparison_note)}</>}
-            </p>
-          </>
-        )}
-      </div>
-      <p className="mt-3 text-[12px] text-rk-muted">{tr("Weather data by Open-Meteo.com (CC BY 4.0). GloFAS: Copernicus Emergency Management Service.", "আবহাওয়ার তথ্য: Open-Meteo.com (CC BY 4.0)। গ্লোফাস: কোপার্নিকাস জরুরি ব্যবস্থাপনা সেবা।")}</p>
-    </section>
+              )}
+            </dl>
+          </div>
+          <p className="mt-2 text-[12.5px] text-rk-muted" data-testid="cs-river-summary">{tr("Modelled flow (GloFAS), not a water-level gauge. Shading shows the range of forecast runs.", "মডেলের প্রবাহ (গ্লোফাস), পানিস্তর মাপার গেজ নয়। ছায়া পূর্বাভাসের পরিসর দেখায়।")}</p>
+        </>
+      )}
+    </SafetyCard>
   );
 }

@@ -7,6 +7,7 @@
  *    data behind it is complete; when data is missing or old the result is "uncertain", and with no forecast it is "cannot_say".
  *  - Outside the tested months (April-November) a real low estimate for a current day is shown as "seasonal_estimate":
  *    the model's own number, labelled experimental. A finished day or a day with no stored forecast is still "cannot_say".
+ *  - A finished day with a replay (worked out later from earlier data) is "past_day": what the model and satellites say about that day.
  *  - A satellite pass that saw flood water is shown even when the forecast is low.
  *  - Missing is never low. Every result names its source and how old it is.
  */
@@ -15,7 +16,7 @@ import type { DistrictEvidence } from "@/services/evidence";
 
 type Pair = { en: string; bn: string };
 
-export type SafetyKind = "danger" | "get_ready" | "observed_flooding" | "forecast_not_current" | "no_significant_risk" | "uncertain" | "seasonal_estimate" | "cannot_say";
+export type SafetyKind = "danger" | "get_ready" | "observed_flooding" | "forecast_not_current" | "no_significant_risk" | "uncertain" | "seasonal_estimate" | "past_day" | "cannot_say";
 
 export interface SafetyResult {
   kind: SafetyKind;
@@ -60,6 +61,7 @@ export function safetyResult(e: DistrictEvidence): SafetyResult {
   const level = f.level;
   if (a.status === "active" && level === "alert") return out("danger");
   if (a.status === "active" && level === "watch") return out("get_ready");
+  if (f.replay && doubts.includes("day_over")) return out("past_day");
   if (satellite?.seen) return out("observed_flooding");
   if (level === "alert" || level === "watch") return out("forecast_not_current"); // withheld or expired: shown for information only
   if (f.status !== "available" || level == null || doubts.includes("day_over")) return out("cannot_say");
@@ -79,7 +81,8 @@ export const HEADLINE: Record<SafetyKind, Pair> = {
   no_significant_risk: { en: "No significant risk detected by the information Rokkha has", bn: "রক্ষার কাছে থাকা তথ্যে উল্লেখযোগ্য ঝুঁকি দেখা যায়নি" },
   uncertain: { en: "No significant risk detected, but some information is missing or old", bn: "উল্লেখযোগ্য ঝুঁকি দেখা যায়নি, তবে কিছু তথ্য নেই বা পুরনো" },
   seasonal_estimate: { en: "Out-of-season model estimate — not a safety clearance", bn: "পরীক্ষিত মৌসুমের বাইরের মডেলের অনুমান — নিরাপত্তার নিশ্চয়তা নয়" },
-  cannot_say: { en: "Rokkha cannot say for this day", bn: "এই দিনের জন্য রক্ষা কিছু বলতে পারছে না" },
+  past_day: { en: "What the data shows for this past day", bn: "এই অতীত দিনের তথ্য যা দেখায়" },
+  cannot_say: { en: "Limited assessment", bn: "সীমিত মূল্যায়ন" },
 };
 
 /** The sentence under the headline. It always says what the result is not. */
@@ -91,7 +94,8 @@ export const MEANING: Record<SafetyKind, Pair> = {
   no_significant_risk: { en: "This does not mean the place is verified safe. The forecast is district-wide and cannot see a blocked drain, a broken embankment or water between buildings.", bn: "এর মানে এই নয় যে জায়গাটি নিরাপদ বলে যাচাই হয়েছে। পূর্বাভাস পুরো জেলার জন্য; বন্ধ নালা, ভাঙা বাঁধ বা ভবনের মাঝের পানি এটি দেখতে পায় না।" },
   uncertain: { en: "Low is not the same as safe, and here the evidence is incomplete. Follow local conditions and official bulletins.", bn: "কম মানে নিরাপদ নয়, আর এখানে প্রমাণ অসম্পূর্ণ। স্থানীয় অবস্থা ও সরকারি বুলেটিন অনুসরণ করুন।" },
   seasonal_estimate: { en: "This is the model's real estimate for today. This month is outside the months it was tested on (April to November), so treat it as experimental. Low is not the same as verified safe.", bn: "এটি আজকের জন্য মডেলের প্রকৃত অনুমান। এই মাস মডেলের পরীক্ষিত মাসগুলোর (এপ্রিল থেকে নভেম্বর) বাইরে, তাই এটিকে পরীক্ষামূলক ধরুন। কম মানে নিরাপদ বলে যাচাই করা নয়।" },
-  cannot_say: { en: "That is missing information, not low risk. Follow official bulletins and local conditions.", bn: "এটি তথ্যের অভাব, কম ঝুঁকি নয়। সরকারি বুলেটিন ও স্থানীয় অবস্থা অনুসরণ করুন।" },
+  past_day: { en: "This day is over. The model's part is a replay from earlier data only: it was never issued and is not about today.", bn: "এই দিন শেষ। মডেলের অংশটি শুধু আগের তথ্য থেকে পুনর্গণনা: এটি কখনো প্রকাশিত হয়নি এবং আজকের বিষয়ে নয়।" },
+  cannot_say: { en: "A district-level risk cannot be worked out for this day. That is missing information, not low risk. What Rokkha does have is shown here.", bn: "এই দিনের জন্য জেলার ঝুঁকি নির্ণয় করা যাচ্ছে না। এটি তথ্যের অভাব, কম ঝুঁকি নয়। রক্ষার কাছে যা আছে তা এখানে দেখানো হলো।" },
 };
 
 export const DOUBT: Record<SafetyResult["doubts"][number], Pair> = {
@@ -131,6 +135,7 @@ export const ACTIONS: Record<SafetyKind, Action[]> = {
     { en: "Stay aware of local conditions. If the water near you rises, do not wait for an alert.", bn: "স্থানীয় অবস্থার দিকে নজর রাখুন। কাছের পানি বাড়লে সতর্কতার অপেক্ষা করবেন না।", icon: "water" },
     { en: "Check the rain and river outlook below for the coming days.", bn: "সামনের দিনগুলোর বৃষ্টি ও নদীর পূর্বাভাস নিচে দেখুন।", icon: "evidence" },
   ],
+  past_day: [{ en: "For today's situation, choose today's date. If anyone is in danger call 999.", bn: "আজকের পরিস্থিতির জন্য আজকের তারিখ বেছে নিন। কেউ বিপদে থাকলে ৯৯৯-এ ফোন করুন।", icon: "evidence" }],
   cannot_say: [{ en: "Check the official FFWC bulletin and local conditions. If anyone is in danger call 999.", bn: "এফএফডব্লিউসির সরকারি বুলেটিন ও স্থানীয় অবস্থা দেখুন। কেউ বিপদে থাকলে ৯৯৯-এ ফোন করুন।", icon: "bulletin" }],
 };
 
@@ -143,5 +148,6 @@ export const TONE: Record<SafetyKind, { band: string; chip: string }> = {
   no_significant_risk: { band: "border-rk-line bg-rk-page", chip: "bg-rk-secondary text-rk-forest" },
   uncertain: { band: "border-rk-warning-accent bg-rk-warning-soft", chip: "bg-rk-secondary text-rk-clay-text" },
   seasonal_estimate: { band: "border-rk-line bg-rk-page", chip: "bg-rk-secondary text-rk-forest" },
-  cannot_say: { band: "border-rk-line bg-rk-page", chip: "bg-rk-secondary text-rk-muted" },
+  past_day: { band: "border-rk-line bg-rk-page", chip: "bg-rk-secondary text-rk-forest" },
+  cannot_say: { band: "border-rk-warning-accent bg-rk-warning-soft", chip: "bg-rk-secondary text-rk-muted" },
 };

@@ -153,11 +153,13 @@ export const LAYERS: LayerDef[] = [
       // Paused while the 30-day window spans the GloFAS source change of 10 Dec 2026 (lib/riverBreak.ts).
       const river = scored && !riverComparisonPaused(scored.target_date) ? scored.features?.river_vs_30d_mean ?? null : null;
       if (pass?.flooded) return { cls: "flooded", text: W("Flood water seen by satellite", "স্যাটেলাইটে বন্যার পানি দেখা গেছে") };
+      // Most serious first. An out-of-season score never counts as a Danger or Get ready.
+      const inSeason = scored && inValidatedSeason(scored.target_date) ? scored : null;
+      if (inSeason?.alert_level === "alert") return { cls: "danger", text: W("Danger: flooding likely", "বিপদ: বন্যার আশঙ্কা বেশি") };
+      if (inSeason?.alert_level === "watch") return { cls: "ready", text: W("Get ready: flooding possible", "প্রস্তুত থাকুন: বন্যা হতে পারে") };
       if (rain != null && rain >= HEAVY_RAIN_MM) return { cls: "rain", text: W(`Heavy rain coming: ${Math.round(rain)} mm`, `ভারী বৃষ্টি আসছে: ${num(Math.round(rain), true)} মিমি`) };
       if (river != null && river >= HIGH_RIVER_RATIO) return { cls: "river", text: W(`River ×${river.toFixed(1)} its usual flow`, `নদীতে স্বাভাবিকের ×${num(river.toFixed(1), true)} প্রবাহ`) };
       if (scored && !inValidatedSeason(scored.target_date)) return { cls: "seasonal", text: W("Experimental out-of-season estimate", "পরীক্ষিত মৌসুমের বাইরের পরীক্ষামূলক অনুমান") };
-      if (scored?.alert_level === "alert") return { cls: "danger", text: W("Danger: flooding likely", "বিপদ: বন্যার আশঙ্কা বেশি") };
-      if (scored?.alert_level === "watch") return { cls: "ready", text: W("Get ready: flooding possible", "প্রস্তুত থাকুন: বন্যা হতে পারে") };
       if (scored || pass) return { cls: "calm", text: W("Nothing unusual in the data", "তথ্যে অস্বাভাবিক কিছু নেই") };
       return { cls: "snone", text: W("No recent data", "সাম্প্রতিক তথ্য নেই") };
     },
@@ -210,9 +212,9 @@ export const LAYERS: LayerDef[] = [
     dateDependent: true,
     needs: "satellite",
     classes: [
-      { id: "flooded", color: "#E04646", label: W("Flooded (≥ 10 % of visible land)", "প্লাবিত (দেখা জমির ≥ ১০%)") },
-      { id: "some", color: "#F59E42", label: W("Some flood water (2–10 %)", "কিছু বন্যার পানি (২–১০%)") },
-      { id: "dry", color: "#F5EAD0", label: W("Little or none seen (< 2 %)", "সামান্য বা দেখা যায়নি (< ২%)") },
+      { id: "flooded", color: "#1D4ED8", label: W("Flooded (≥ 10 % of visible land)", "প্লাবিত (দেখা জমির ≥ ১০%)") },
+      { id: "some", color: "#8FB3F5", label: W("Some flood water (2–10 %)", "কিছু বন্যার পানি (২–১০%)") },
+      { id: "dry", color: "#E4ECF7", label: W("Little or none seen (< 2 %)", "সামান্য বা দেখা যায়নি (< ২%)") },
       { id: "nopass", color: NODATA, label: W("No pass in the last 30 days", "গত ৩০ দিনে ছবি নেই"), nodata: true },
       { id: "unobservable", color: "#B9B4A8", label: W("Radar cannot see this district", "রাডারে দেখা যায় না"), nodata: true },
     ],
@@ -225,7 +227,11 @@ export const LAYERS: LayerDef[] = [
       const share = pct(s.observation.flooded_share, bn);
       // The real pass date, then how long ago (the satellite does not pass every day).
       const date = new Date(`${s.observation.date}T00:00:00Z`).toLocaleDateString(bn ? "bn-BD" : "en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
-      const when = bn ? `${date} (${num(s.days_ago ?? 0, true)} দিন আগে)` : `${date} (${s.days_ago ?? 0} d ago)`;
+      // Negative: a past day described by a pass made just after it.
+      const gap = s.days_ago ?? 0;
+      const when = gap < 0
+        ? bn ? `${date} (${num(-gap, true)} দিন পরে)` : `${date} (${-gap} d later)`
+        : bn ? `${date} (${num(gap, true)} দিন আগে)` : `${date} (${gap} d ago)`;
       const cls = s.observation.flooded ? "flooded" : s.observation.flooded_share >= 0.02 ? "some" : "dry";
       return { cls, text: W(`${share} water · ${when}`, `${share} পানি · ${when}`) };
     },
