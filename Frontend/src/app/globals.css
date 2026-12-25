@@ -1333,3 +1333,25 @@ html[lang="bn"] .rk-map-label--division { letter-spacing: 0; text-transform: non
   .wm-river.is-rising i { animation: wm-rise 1.3s ease-in-out infinite; }
   @keyframes wm-rise { 50% { transform: translateY(-3px); box-shadow: 0 0 0 5px rgb(194 65 12 / .22); } }
 }
+
+/* ---- Mission board map (components/rescue/mission) ---- */
+.rk-zone-badge { padding: 0; border: 0; background: none; cursor: pointer; }
+.rk-zone-badge > span { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 12px; border-radius: 14px; background: #fff; border: 3px solid var(--c); color: #14231E; box-shadow: 0 3px 12px rgb(15 35 30 / .28); font-family: var(--font-manrope), var(--font-noto-bengali), sans-serif; white-space: nowrap; transition: transform .15s ease; }
+.rk-zone-badge b { font-size: 14px; line-height: 1.15; font-weight: 800; }
+.rk-zone-badge i { font-size: 12px; line-height: 1.2; font-style: normal; font-weight: 700; color: #40524A; }
+.rk-zone-badge:hover > span, .rk-zone-badge.is-hot > span { transform: scale(1.12); }
+.rk-zone-badge.is-open > span { border-style: dashed; }
+.rk-zone-badge.is-hot > span { background: var(--c); color: #fff; border-style: solid; }
+.rk-zone-badge.is-hot i { color: #fff; }
+.rk-zone-badge-teams { display: flex; gap: 2px; margin-top: 2px; }
+.rk-zone-badge-teams u { width: 20px; height: 20px; border-radius: 99px; color: #fff; font-size: 11px; line-height: 20px; font-weight: 800; text-align: center; text-decoration: none; }
+.rk-team-pin { padding: 0; border: 0; background: none; cursor: grab; touch-action: none; }
+.rk-team-pin > span { position: relative; display: block; width: 40px; height: 40px; }
+.rk-team-pin b { display: flex; width: 40px; height: 40px; align-items: center; justify-content: center; border-radius: 99px; border: 3px solid #fff; background: var(--c); color: #fff; font: 800 17px/1 var(--font-manrope), sans-serif; box-shadow: 0 3px 10px rgb(15 35 30 / .4); }
+.rk-team-pin i { position: absolute; left: 50%; top: 42px; transform: translateX(-50%); padding: 2px 7px; border-radius: 99px; background: #14231E; color: #fff; font: 700 11.5px/1.3 var(--font-manrope), var(--font-noto-bengali), sans-serif; white-space: nowrap; }
+.rk-team-pin.is-small > span, .rk-team-pin.is-small b { width: 24px; height: 24px; }
+.rk-team-pin.is-small b { border-width: 2px; font-size: 11px; }
+.rk-team-pin.is-small i, .rk-team-pin i:empty { display: none; }
+.rk-zone-badge:focus-visible, .rk-team-pin:focus-visible { outline: 3px solid #14231E; outline-offset: 3px; border-radius: 14px; }
+@media (max-width: 640px) { .rk-zone-badge > span { padding: 4px 8px; border-width: 2px; } .rk-zone-badge b { font-size: 12px; } .rk-zone-badge i { font-size: 11px; } }
+@media (prefers-reduced-motion: reduce) { .rk-zone-badge > span { transition: none; } }

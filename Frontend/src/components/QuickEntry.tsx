@@ -15,7 +15,7 @@ interface Props {
   lang: Language;
   /** Which buttons to show, in order. */
   roles?: EntryRole[];
-  /** Roles that should enter a local UI preview instead of calling the backend. */
+  /** Roles that open a preview with sample data when the server cannot be reached (never instead of the server). */
   localDemoRoles?: EntryRole[];
   /** user is null for the citizen button (no account needed). */
   onEntered: (user: AccountUser | null, role: EntryRole) => void;
@@ -27,8 +27,8 @@ const TEXT: Record<EntryRole, { en: string; bn: string; subEn: string; subBn: st
   rescue: {
     en: "Rescue login",
     bn: "উদ্ধার লগ ইন",
-    subEn: "Open the local moderator UI preview — no server sign-in",
-    subBn: "স্থানীয় মডারেটর UI প্রিভিউ খুলুন — সার্ভার লগ-ইন নেই",
+    subEn: "Mission board: give teams a zone and send them. No password needed",
+    subBn: "মিশন বোর্ড: দলকে এলাকা দিন ও পাঠান। পাসওয়ার্ড লাগবে না",
     color: "#173D32",
     Icon: ShieldCheck,
   },
@@ -58,6 +58,8 @@ const TEXT: Record<EntryRole, { en: string; bn: string; subEn: string; subBn: st
   },
 };
 
+const QUICK_MS = 8000;
+
 export function QuickEntry({ lang, roles = ["rescuer", "admin", "citizen"], localDemoRoles = [], onEntered, compact = false }: Props) {
   const bn = lang === "bn";
   const [busy, setBusy] = useState<EntryRole | null>(null);
@@ -74,26 +76,33 @@ export function QuickEntry({ lang, roles = ["rescuer", "admin", "citizen"], loca
   const enter = async (role: EntryRole) => {
     setProblem(null);
     if (role === "citizen") return onEntered(null, role);
-    if (localDemoRoles.includes(role)) {
-      onEntered({
-        id: "local-demo-moderator",
-        name: "Demo Moderator",
-        email: "moderator@local-demo.rokkha.app",
-        role: "admin",
-        team: null,
-        location: null,
-        location_label: null,
-        district: null,
-        location_updated_at: null,
-        created_at: new Date().toISOString(),
-        status: "active",
-      }, role);
-      return;
-    }
     setBusy(role);
     try {
-      onEntered(await demoLogin(role === "rescue" ? "admin" : role), role);
+      const login = demoLogin(role === "rescue" ? "admin" : role);
+      // Quick entry must stay quick: where a sample preview exists, a silent server is not waited for.
+      const user = localDemoRoles.includes(role)
+        ? await Promise.race([login, new Promise<never>((_, no) => window.setTimeout(() => no(new Error("slow")), QUICK_MS))])
+        : await login;
+      onEntered(user, role);
     } catch (error) {
+      // No answer from the server (off, or not deployed yet): the sample preview is better than a closed door.
+      const noServer = !(error instanceof AuthError) || error.status === 0 || error.status === 404 || error.status >= 500;
+      if (noServer && localDemoRoles.includes(role)) {
+        onEntered({
+          id: "local-demo-moderator",
+          name: "Demo Moderator",
+          email: "moderator@local-demo.rokkha.app",
+          role: "admin",
+          team: null,
+          location: null,
+          location_label: null,
+          district: null,
+          location_updated_at: null,
+          created_at: new Date().toISOString(),
+          status: "active",
+        }, role);
+        return;
+      }
       setProblem(
         error instanceof AuthError && error.status === 404
           ? bn

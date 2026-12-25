@@ -54,9 +54,7 @@ import { useScenario } from "@/state/scenario";
 import { DataFreshness } from "./rk/DataStatusPill";
 import { ModeBar } from "./rk/ModeBar";
 import { BottomNav } from "./site/BottomNav";
-import { AskRokkha } from "./history/FloodReportChat";
 import { STATUS, chanceSentence, chanceText, dataStatusOf, scopeNote } from "../lib/dataStatus";
-import { WarningsPage } from "@/components/warnings/WarningsPage";
 import { AnnouncementsList } from "@/components/AnnouncementsList";
 import { usePlaceLabel } from "@/lib/placeName";
 import { displayName } from "@/lib/facilities";
@@ -92,7 +90,6 @@ import {
 } from "@/services/api";
 import { AssetNearResult } from "@/types/api";
 import { MyLocationReport } from "@/components/MyLocationReport";
-import { CheckSafety } from "@/components/safety/CheckSafety";
 import { SosCenter } from "@/components/SosCenter";
 import {
   AccountUser,
@@ -112,6 +109,18 @@ const MapViews = dynamic(
   () => import("@/components/watermap/MapViews").then((mod) => mod.MapViews),
   { ssr: false, loading: () => <LoadingScreen /> },
 );
+
+// Alerts, and the safety check (which brings the map engine): each loaded only on its own page.
+const WarningsPage = dynamic(
+  () => import("@/components/warnings/WarningsPage").then((mod) => mod.WarningsPage),
+  { ssr: false, loading: () => <LoadingScreen /> },
+);
+const CheckSafety = dynamic(
+  () => import("@/components/safety/CheckSafety").then((mod) => mod.CheckSafety),
+  { ssr: false, loading: () => <LoadingScreen /> },
+);
+// The assistant button comes after the page itself.
+const AskRokkha = dynamic(() => import("./history/FloodReportChat").then((mod) => mod.AskRokkha), { ssr: false });
 
 // Rain, rivers and satellite data explorer: loaded only on /hydro.
 const HydroExplorer = dynamic(

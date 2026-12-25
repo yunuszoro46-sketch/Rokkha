@@ -16,7 +16,7 @@ async function openAs(page: Page, token: string, lang: "en" | "bn") {
     localStorage.setItem("rokkha_lang", l);
     localStorage.removeItem("rk.cc.panels");
   }, [token, lang]);
-  await page.goto("/rescue");
+  await page.goto("/rescue?view=desk");
 }
 
 test("district panel, why-this-priority and briefing: honest, no overflow, EN and BN, desktop and phone", async ({ page, request }) => {

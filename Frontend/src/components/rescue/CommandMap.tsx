@@ -24,7 +24,7 @@ import { readGpsPosition } from "@/services/auth";
 import { getScenarioShelters, type ScenarioShelter } from "@/services/scenario";
 import type { AssetNearResult, RegisteredAsset } from "@/types/api";
 import { DIVISIONS_BN, toBnNum } from "@/lib/translations";
-import { BANGLADESH_BBOX, loadDistricts, loadDivisions, loadIndex, loadUpazilas, placeName, type Place } from "../map/geoData";
+import { BANGLADESH_BBOX, loadDistricts, loadDivisions, loadIndex, loadMask, loadUpazilas, placeName, type Place } from "../map/geoData";
 import { POLL_MS, useOpsState, type OpsMode } from "./useOpsState";
 import { useHazards } from "./useHazards";
 import { CommandMapLegend } from "./CommandMapLegend";
@@ -466,6 +466,11 @@ export const CommandMap = forwardRef<CommandMapHandle, Props>(function CommandMa
         addUnder({ id: "upazila-line", type: "line", source: "upazilas", paint: { "line-color": "#0f172a", "line-width": 1, "line-opacity": 0.4, "line-dasharray": [3, 2] } });
         addUnder({ id: "focus-glow", type: "line", source: "districts", filter: ["==", ["get", "pcode"], ""], paint: { "line-color": "#ffffff", "line-width": 9, "line-opacity": 0.65, "line-blur": 2 } });
         addUnder({ id: "focus-line", type: "line", source: "districts", filter: ["==", ["get", "pcode"], ""], paint: { "line-color": "#0f766e", "line-width": 3.5 } });
+        // Bangladesh only: everything outside the country is covered, place names included.
+        map.addSource("outside", { type: "geojson", data: EMPTY_FC });
+        map.addLayer({ id: "outside", type: "fill", source: "outside", paint: { "fill-color": "#DCE8EA" } });
+        map.addLayer({ id: "outside-line", type: "line", source: "outside", paint: { "line-color": "#24505E", "line-width": 1.6 } });
+        loadMask().then((mask) => { if (alive) (map.getSource("outside") as maplibregl.GeoJSONSource | undefined)?.setData(mask); }).catch(() => {});
         map.addSource("links", { type: "geojson", data: EMPTY_FC });
         map.addLayer({ id: "links", type: "line", source: "links", layout: { "line-cap": "round" }, paint: { "line-color": "#1e293b", "line-width": 1.6, "line-opacity": 0.7, "line-dasharray": [1, 2] } });
         map.addSource("evac-routes", { type: "geojson", data: EMPTY_FC });
