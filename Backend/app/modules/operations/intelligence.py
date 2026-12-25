@@ -444,7 +444,7 @@ async def analyse(user: dict, group_id: str) -> dict:
     for team in picture["teams"]:
         if bool(team.get("demo")) != bool(group["demo"]):
             continue
-        reason = assignments._free_reason(team, held)
+        reason = assignments._free_reason(team, held, group)
         if reason:
             unavailable.append({"team_id": team["id"], "name": team["name"], "color": team.get("color"), "available": False,
                                 "unavailable_reason": reason, "capabilities": team.get("capabilities") or [],

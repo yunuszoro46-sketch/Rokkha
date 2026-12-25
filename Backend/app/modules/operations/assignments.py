@@ -28,7 +28,7 @@ from pymongo.errors import DuplicateKeyError
 from app.core.config import settings
 from app.core.database import get_db
 from app.modules.admin import audit
-from app.modules.operations import access, demo_world, orders, recommend
+from app.modules.operations import access, demo_world, orders, recommend, zone_rule
 from app.modules.rescue import repository as rescue_repository
 from app.modules.rescue import service as rescue_service
 
@@ -239,7 +239,7 @@ async def _held() -> dict[str, str]:
     return {d["team"]["id"]: d["_id"] async for d in cursor}
 
 
-def _free_reason(team: dict, held: dict) -> str | None:
+def _free_reason(team: dict, held: dict, group: dict | None = None) -> str | None:
 
     if team["id"] in held:
         return "Already assigned to another group"
@@ -248,7 +248,8 @@ def _free_reason(team: dict, held: dict) -> str | None:
     if not team.get("position"):
         return "No base or position recorded"
 
-    return None
+    # A team that was given a zone works there only.
+    return zone_rule.refusal(team, group["lng"], group["lat"]) if group else None
 
 
 async def _road_distances(group: dict, teams: list[dict]) -> list[float | None]:
@@ -299,7 +300,7 @@ async def recommendations(user: dict, group_id: str) -> dict:
     for team in picture["teams"]:
         if bool(team.get("demo")) != bool(group["demo"]) or (demo_view and not team.get("demo")):
             continue
-        reason = _free_reason(team, held)
+        reason = _free_reason(team, held, group)
         if reason:
             unavailable.append({"team_id": team["id"], "name": team["name"], "status": team["status"], "reason": reason})
         else:
@@ -362,9 +363,9 @@ async def create(user: dict, team_id: str, group_id: str, route: dict | None = N
     if group["status"] != "available":
         raise AssignmentError(409, "A team is already responding to this group on the SOS board.")
 
-    reason = _free_reason(team, await _held())
+    reason = _free_reason(team, await _held(), group)
     if reason:
-        raise AssignmentError(409, {"message": f"{team['name']} cannot take this: {reason.lower()}.", "reason": reason})
+        raise AssignmentError(409, {"message": f"{team['name']} cannot take this: {reason[0].lower()}{reason[1:]}.", "reason": reason})
 
     # The model's view of this choice, kept with the assignment (and whether the moderator overrode it).
     ranked = (await recommendations(user, group_id))["recommendations"]
@@ -455,9 +456,9 @@ async def reassign(user: dict, assignment_id: str, team_id: str, route: dict | N
         raise AssignmentError(404, "Team not found")
 
     held = await _held()
-    reason = _free_reason(team, held)
+    reason = _free_reason(team, held, doc["group"])
     if reason:
-        raise AssignmentError(409, {"message": f"{team['name']} cannot take this: {reason.lower()}.", "reason": reason})
+        raise AssignmentError(409, {"message": f"{team['name']} cannot take this: {reason[0].lower()}{reason[1:]}.", "reason": reason})
 
     await cancel(user, assignment_id, "reassigned", f"Reassigned to {team['name']}" + (f": {note}" if note else ""))
 

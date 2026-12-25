@@ -1,10 +1,10 @@
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response
 
 from app.modules.accounts import repository as accounts_repository
 from app.modules.accounts.schemas import UserResponse
 from app.modules.admin import audit
 from app.modules.operations import access, repository
-from app.modules.operations import assignments, chat, intelligence, orders, snapshot, teams
+from app.modules.operations import assignments, chat, intelligence, orders, snapshot, teams, zones
 from app.modules.accounts.router import current_user
 from app.modules.operations.schemas import (
     AssignmentCancel, AssignmentComplete, AssignmentCreate, AssignmentReassign, AssignmentReject,
@@ -116,9 +116,29 @@ async def patch_team(team_id: str, data: TeamPatch, user: dict = Depends(access.
         raise HTTPException(status_code=403, detail="The demo moderator can only change demo teams.")
 
     fields = data.model_dump(exclude_none=True)
+
+    if "zone" in data.model_fields_set:  # null is a real answer here: the team is taken out of its zone
+        fields |= await _zone(zones.change(team, data.zone))
+
     updated = await repository.update_team(team_id, fields)
 
     return teams.view(updated, rescue_repository.now())
+
+
+async def _zone(action):
+
+    try:
+        return await action
+    except zones.ZoneError as error:
+        raise HTTPException(status_code=error.status_code, detail=error.detail)
+
+
+@router.get("/zones/{pcode}/plan")
+async def zone_plan(pcode: str = Path(max_length=12), user: dict = Depends(access.moderator)):
+
+    """Which free team of this zone should go to which waiting group. Read-only: assigns nothing."""
+
+    return await _zone(zones.plan(user, pcode))
 
 
 async def _run(action):
