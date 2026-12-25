@@ -1,0 +1,6 @@
+# Only the website is deployed to Vercel (its Root Directory is Frontend).
+/*
+!/Frontend
+/Frontend/node_modules
+/Frontend/.next
+/Frontend/.env.local

@@ -54,6 +54,7 @@ import { useScenario } from "@/state/scenario";
 import { DataFreshness } from "./rk/DataStatusPill";
 import { ModeBar } from "./rk/ModeBar";
 import { BottomNav } from "./site/BottomNav";
+import { AskRokkha } from "./history/FloodReportChat";
 import { STATUS, chanceSentence, chanceText, dataStatusOf, scopeNote } from "../lib/dataStatus";
 import { WarningsPage } from "@/components/warnings/WarningsPage";
 import { AnnouncementsList } from "@/components/AnnouncementsList";
@@ -105,6 +106,12 @@ import {
   accuracyText,
   readPreciseLocation,
 } from "@/services/location";
+
+// The five map pictures (flood risk, rain, rivers, flood water, a real flood played).
+const MapViews = dynamic(
+  () => import("@/components/watermap/MapViews").then((mod) => mod.MapViews),
+  { ssr: false, loading: () => <LoadingScreen /> },
+);
 
 // Rain, rivers and satellite data explorer: loaded only on /hydro.
 const HydroExplorer = dynamic(
@@ -936,6 +943,10 @@ export function CitizenPortalApp({
   const [sosPreset, setSosPreset] = useState<Need[] | undefined>(undefined);
   const handleNavAction = (action: NavAction) => {
     if (action.kind === "view") navigateToPage(action.view);
+    else if (action.kind === "picture") {
+      navigateToPage("map", action.picture);
+      window.dispatchEvent(new CustomEvent("rokkha:map-view", { detail: action.picture })); // when the map is already open
+    }
     else if (action.kind === "check") {
       // The map opens in "pick a place" mode: the next tap (or GPS, or search) checks that exact spot.
       setMapCheckRequest((n) => n + 1);
@@ -962,7 +973,7 @@ export function CitizenPortalApp({
     }
   };
 
-  const navigateToPage = (view: CitizenView) => {
+  const navigateToPage = (view: CitizenView, picture?: string) => {
     setActiveView(view);
     // Logged in: confirm the login is still valid on each page change, so a suspension, expiry or
     // role change made elsewhere shows at the next click (a 401 logs this page out).
@@ -978,7 +989,10 @@ export function CitizenPortalApp({
       const targetPath = view === "overview" ? "/" : `/${view}`;
       if (window.location.pathname !== targetPath) {
         // Keep the shared day and district (?day=&district=) when moving between pages.
-        window.history.pushState({ view }, "", targetPath + window.location.search);
+        const kept = new URLSearchParams(window.location.search);
+        for (const own of ["view", "flood"]) kept.delete(own); // these belong to the map's pictures
+        if (picture) kept.set("view", picture); // one history step: a second one could be undone by the router
+        window.history.pushState({ view }, "", targetPath + (kept.toString() ? `?${kept}` : ""));
       }
       window.scrollTo({ top: 0, behavior: "smooth" });
     }
@@ -1153,19 +1167,10 @@ export function CitizenPortalApp({
                       </div>
                     )}
 
-                    {accountUser && activeView === "alerts" && (
-                      <MyLocationReport
-                        user={accountUser}
-                        targetDate={targetDate}
-                        lang={lang}
-                        onUserChange={setAccountUser}
-                        onLoggedOut={() => setAccountUser(null)}
-                        onLogOut={handleLogOut}
-                      />
-                    )}
 
                     {/* PAGE 2: FLOOD MAP & POINT CHECK */}
                     {activeView === "map" && (
+                      <MapViews lang={lang} checkRequest={mapCheckRequest}>
                       <FloodMapExplorer
                         lang={lang}
                         checkRequest={mapCheckRequest}
@@ -1175,12 +1180,12 @@ export function CitizenPortalApp({
                           setIsDistrictReportOpen(true);
                         }}
                       />
+                      </MapViews>
                     )}
 
                     {/* PAGE 3: FORECAST & EARLY WARNINGS */}
                     {activeView === "alerts" && (
                       <div className="space-y-5">
-                        <AnnouncementsList lang={lang} />
                         <WarningsPage
                           bn={lang === "bn"}
                           onOpenReport={(pcode, name) => {
@@ -1188,8 +1193,21 @@ export function CitizenPortalApp({
                             setIsDistrictReportOpen(true);
                           }}
                           onNavigate={(view) => navigateToPage(view)}
-                        />
+                        >
+                          <AnnouncementsList lang={lang} />
+                        </WarningsPage>
                       </div>
+                    )}
+
+                    {accountUser && activeView === "alerts" && (
+                      <MyLocationReport
+                        user={accountUser}
+                        targetDate={targetDate}
+                        lang={lang}
+                        onUserChange={setAccountUser}
+                        onLoggedOut={() => setAccountUser(null)}
+                        onLogOut={handleLogOut}
+                      />
                     )}
 
                     {/* PAGE 4: NEAREST EMERGENCY SHELTERS */}
@@ -1751,6 +1769,8 @@ export function CitizenPortalApp({
           </main>
         </div>
         {/* Phones: the five main places in a bottom bar (not on full-screen map pages). */}
+        {/* The map has its own button, inside the map. */}
+        {!["map", "rescue", "login"].includes(activeView) && <AskRokkha bn={lang === "bn"} className="fixed bottom-[80px] right-3 z-[840] md:bottom-5 md:right-5" />}
         {!["map", "rescue", "login"].includes(activeView) && (
           <BottomNav activeView={activeView} bn={lang === "bn"} onAction={handleNavAction} />
         )}

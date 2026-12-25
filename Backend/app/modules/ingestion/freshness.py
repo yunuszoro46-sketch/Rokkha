@@ -12,6 +12,7 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta, timezone
 
 from app.core.database import get_db
+from app.modules.day_calendar import observed_collection, observed_today
 from app.modules.geospatial import repository as geo
 from app.modules.ingestion.repository import get_sites, list_runs
 from app.modules.ingestion.validation import PROCESSING_VERSION
@@ -21,19 +22,20 @@ MAX_PERIODS = 5
 
 # One entry per source. `lag` = days behind today that a healthy source is expected to be; `slack` = extra days tolerated
 # before it is called stale; `kinds` = the ingestion run kinds that feed it.
+# Collection names are versioned by the observed-data day basis (UTC vs Asia/Dhaka).
 DAILY_SOURCES = {
     "era5_rain": dict(
-        collection="rain_daily", label="Historical rainfall (ERA5 reanalysis)", data_class="reanalysis_rain", measure="rain",
+        collection=observed_collection("rain_history"), label="Historical rainfall (ERA5 reanalysis)", data_class="reanalysis_rain", measure="rain",
         kinds={"rain_history"}, lag=6, slack=2, required_by_model=True,
         note="ERA5 reaches the archive about 5-6 days late. It is modelled rain, not a rain-gauge reading.",
     ),
     "gfs_recent_rain": dict(
-        collection="rain_recent_daily", label="Recent rain (GFS analysis)", data_class="weather_model_analysis", measure="rain",
+        collection=observed_collection("rain_recent"), label="Recent rain (GFS analysis)", data_class="weather_model_analysis", measure="rain",
         kinds={"rain_recent"}, lag=1, slack=1, window=7, required_by_model=True,
         note="Fills the days ERA5 has not delivered yet. Modelled rain for finished days, not a gauge.",
     ),
     "glofas_river": dict(
-        collection="river_discharge_daily", label="River flow (GloFAS)", data_class="modelled_river_discharge", measure="river_discharge",
+        collection=observed_collection("river_history"), label="River flow (GloFAS)", data_class="modelled_river_discharge", measure="river_discharge",
         kinds={"river_history", "river_forecast"}, lag=1, slack=2, required_by_model=False,
         note="Modelled discharge at river grid cells, not a gauge. The model runs without it, with less skill.",
     ),
@@ -253,7 +255,7 @@ def _readiness(sources: dict, today: date) -> dict:
 async def build(now: datetime | None = None) -> dict:
 
     now = now or datetime.now(timezone.utc)
-    today = now.date()
+    today = observed_today(now)
     runs = await list_runs(300)
 
     sources = {key: await _daily_source(key, spec, today, runs) for key, spec in DAILY_SOURCES.items()}

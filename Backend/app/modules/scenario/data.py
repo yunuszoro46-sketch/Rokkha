@@ -4,6 +4,8 @@ import json
 from functools import lru_cache
 from pathlib import Path
 
+from app.modules.day_calendar import observed_model_stem
+
 DATA = Path(__file__).resolve().parents[3] / "data"
 
 
@@ -26,7 +28,15 @@ def districts() -> list[dict]:
 @lru_cache(maxsize=1)
 def model_meta() -> dict:
 
-    return _read("models", "flood_model.meta.json")
+    try:
+        return _read("models", f"{observed_model_stem()}.meta.json")
+    except FileNotFoundError:
+        # Migration tooling can start before the Dhaka model is trained. This is
+        # metadata for thresholds only; prediction/repository still returns no
+        # model until the versioned Dhaka files actually exist.
+        if observed_model_stem() == "flood_model":
+            raise
+        return _read("models", "flood_model.meta.json")
 
 
 def thresholds() -> dict:

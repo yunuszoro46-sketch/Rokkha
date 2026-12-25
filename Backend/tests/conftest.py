@@ -20,7 +20,8 @@ from pymongo import MongoClient
 # Use another test server with:  TEST_MONGODB_URI=mongodb://host:port pytest
 
 TEST_MONGODB_URI = os.environ.get("TEST_MONGODB_URI", "mongodb://127.0.0.1:27018")
-TEST_DATABASE = "climate_shield_test"
+# Always starts with climate_shield_test. A suffix lets parts of the suite run side by side, each with its own database.
+TEST_DATABASE = "climate_shield_test" + os.environ.get("TEST_DATABASE_SUFFIX", "")
 DOCKER_CONTAINER = "rokkha-test-mongo"
 
 if "mongodb.net" in TEST_MONGODB_URI or TEST_MONGODB_URI.startswith("mongodb+srv"):
@@ -162,7 +163,8 @@ def write_test_model_meta(directory, **changes):
         "alert_thresholds": TEST_MODEL_THRESHOLDS,
         **changes,
     }
-    (directory / "flood_model.meta.json").write_text(json.dumps(meta))
+    from app.modules.day_calendar import observed_model_stem
+    (directory / f"{observed_model_stem()}.meta.json").write_text(json.dumps(meta))
 
 
 @pytest.fixture
@@ -200,7 +202,8 @@ def flood_model(tmp_path, monkeypatch):
         xgboost.DMatrix(inputs, label=labels, feature_names=FEATURE_NAMES),
         num_boost_round=30,
     )
-    booster.save_model(tmp_path / "flood_model.json")
+    from app.modules.day_calendar import observed_model_stem
+    booster.save_model(tmp_path / f"{observed_model_stem()}.json")
     write_test_model_meta(tmp_path)
 
     monkeypatch.setattr(repository, "MODEL_DIR", tmp_path)

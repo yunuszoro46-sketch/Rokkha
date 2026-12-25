@@ -34,7 +34,7 @@ test("an empty warnings day leads to the latest real day with warnings", async (
   const latest = await (await request.get(`${API}/alerts/latest`)).json();
   test.skip(!latest.latest_day_with_alerts, "no stored day with warnings in this database");
   await page.addInitScript(() => localStorage.setItem("rokkha_lang", "en"));
-  await page.goto("/alerts?adate=2026-12-16");
+  await page.goto("/alerts?adate=2030-01-01");
   await expect(page.getByRole("heading", { level: 1, name: "Alerts", exact: true })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole("tab", { name: "Real forecasts" })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByText(/No forecast is stored/)).toBeVisible({ timeout: 30_000 });
@@ -57,7 +57,7 @@ test("home shows real rain and river cards and one tile per main task", async ({
   const usable = rain.districts.filter((d: any) => d.total_mm != null && d.hours_covered >= 20);
   const notable = usable.filter((d: any) => d.total_mm >= 10).length;
   await expect(r).toContainText(notable > 0 ? `${notable} of ${usable.length} districts` : "No district expects 10 mm or more");
-  await expect(r).toHaveAttribute("href", "/hydro?section=rain");
+  await expect(r).toHaveAttribute("href", "/map?view=rain");
   const rv = page.getByTestId("glance-rivers");
   await expect(rv).toContainText("Modelled");
   await expect(rv).toContainText("not a gauge reading");
@@ -88,14 +88,13 @@ test("a warnings day opens with counts and district chips that jump to the cards
   const latest = await (await request.get(`${API}/alerts/latest`)).json();
   test.skip(!latest.latest_day_with_alerts, "no stored day with warnings in this database");
   const listed = await (await request.get(`${API}/alerts?target_date=${latest.latest_day_with_alerts}`)).json();
-  const pub = listed.alerts.filter((a: any) => a.lifecycle?.publishable);
   await page.addInitScript(() => localStorage.setItem("rokkha_lang", "en"));
   await page.goto(`/alerts?adate=${latest.latest_day_with_alerts}`);
   const glance = page.getByTestId("alerts-glance");
   await expect(glance).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByTestId("glance-danger")).toContainText(String(pub.filter((a: any) => a.level === "alert").length));
-  await expect(page.getByTestId("glance-held")).toContainText(String(listed.alerts.length - pub.length));
-  const first = listed.alerts[0];
+  await expect(page.getByTestId("glance-danger")).toContainText(String(listed.alerts.filter((a: any) => a.level === "alert").length));
+  await expect(page.getByTestId("glance-low")).toContainText(String(listed.districts_predicted - listed.alerts.length));
+  const first = listed.alerts[listed.alerts.length - 1];   // one below the first few cards
   await glance.getByRole("link", { name: new RegExp(first.district.name) }).click();
   await expect(page.locator(`#alert-${first.district.pcode}`)).toBeInViewport();
 });

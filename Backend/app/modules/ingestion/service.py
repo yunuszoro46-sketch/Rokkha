@@ -19,6 +19,14 @@ from datetime import date, datetime, timedelta, timezone
 from uuid import uuid4
 
 from app.core.config import settings
+from app.modules.day_calendar import (
+    is_dhaka,
+    observed_collection,
+    observed_day_basis,
+    observed_timezone,
+    observed_today,
+    observed_utc_offset,
+)
 from app.modules.ingestion import sources, validation
 from app.modules.ingestion.repository import (
     close_interrupted_runs,
@@ -177,7 +185,7 @@ async def start_run(
             raise IngestionBusyError(f"Run {run['_id']} is still {run['status']}.")
 
     now = _utc_now()
-    start, end = _validate_dates(kind, start_date, end_date, now.date())
+    start, end = _validate_dates(kind, start_date, end_date, observed_today(now))
     sites = _sites_for(kind, site_ids)
 
     run = {
@@ -248,12 +256,16 @@ def _daily_documents(kind, run_id, fetched_at, sites, results, field, value_name
 
     documents, quarantine = [], []
     counts = {"accepted": 0, "flagged": 0, "rejected": 0, "sites_rejected": 0}
-    today = fetched_at.date()
+    today = observed_today(fetched_at)
+    day_basis = observed_day_basis()
 
     for site, result in zip(sites, results):
 
         try:
-            pairs = validation.check_structure(kind, site, result, field, first=first, last=last, today=today)
+            pairs = validation.check_structure(
+                kind, site, result, field, first=first, last=last, today=today,
+                expected_utc_offset=observed_utc_offset(),
+            )
         except validation.StructuralFault as fault:
             # The whole response for this site cannot be trusted: store nothing for it, keep the reason.
             counts["sites_rejected"] += 1
@@ -276,6 +288,8 @@ def _daily_documents(kind, run_id, fetched_at, sites, results, field, value_name
             documents.append({
                 "_id": f"{site['site_id']}|{day}",
                 "site_id": site["site_id"],
+                # Storage key: midnight-UTC of the date label. The collection name
+                # (versioned by day basis) prevents mixing UTC-day and Dhaka-day values.
                 "date": _midnight(day),
                 value_name: value,
                 # None = the source has no value for that day; stored so a
@@ -283,8 +297,9 @@ def _daily_documents(kind, run_id, fetched_at, sites, results, field, value_name
                 "missing": value is None,
                 "unit": unit,
                 "statistic": statistic,
+                "day_basis": day_basis,
                 # Today's daily mean is not over when it is fetched, so a forecast run's "today" is a forecast too.
-                "is_forecast": kind == "river_forecast" and _midnight(day) >= _midnight(fetched_at.date().isoformat()),
+                "is_forecast": kind == "river_forecast" and _midnight(day) >= _midnight(observed_today(fetched_at).isoformat()),
                 "source": SOURCE_LABELS[kind],
                 "grid_location": grid,
                 "fetched_at": fetched_at,
@@ -324,7 +339,7 @@ async def _history_piece(run, sites, start, end, collection, fetch, field, value
         }
         # A piece that reaches into the last two weeks is asked again for any day the source had no value for:
         # ERA5 and GloFAS fill recent days late, so "missing" there means "not yet", not "never".
-        if date.fromisoformat(end) >= _utc_now().date() - timedelta(days=RECENT_REFETCH_DAYS):
+        if date.fromisoformat(end) >= observed_today() - timedelta(days=RECENT_REFETCH_DAYS):
             wanted["missing"] = False
 
         already = await count_documents(collection, wanted)
@@ -429,18 +444,21 @@ async def _recent_rain_piece(run, sites, past_days):
     if len(results) != len(sites):
         raise sources.SourceError(f"expected {len(sites)} locations, got {len(results)}")
 
+    today = observed_today(fetched_at)
+    statistic = "24 h total, 00:00-24:00 Asia/Dhaka" if is_dhaka() else "24 h total, 00:00-24:00 UTC"
+
     documents, quarantine, counts = _daily_documents(
         run["kind"], run["_id"], fetched_at, sites, results,
-        "precipitation_sum", "precipitation_mm", "mm", "24 h total, 00:00-24:00 UTC",
-        first=fetched_at.date() - timedelta(days=past_days + 1), last=fetched_at.date(),
+        "precipitation_sum", "precipitation_mm", "mm", statistic,
+        first=today - timedelta(days=past_days + 1), last=today,
     )
     _tally(run, counts)
 
     # Keep finished days only: today's total is still growing.
-    today = _midnight(fetched_at.date().isoformat())
-    documents = [d for d in documents if d["date"] < today]
+    today_midnight = _midnight(today.isoformat())
+    documents = [d for d in documents if d["date"] < today_midnight]
 
-    return await _settle(run, sites, documents, quarantine, counts, "rain_recent_daily"), calls
+    return await _settle(run, sites, documents, quarantine, counts, observed_collection("rain_recent")), calls
 
 
 async def execute_run(run_id: str) -> None:
@@ -480,23 +498,27 @@ async def execute_run(run_id: str) -> None:
         else:
 
             if run["kind"] == "river_forecast":
-                today = _utc_now().date()
+                today = observed_today()
                 start = today.isoformat()
                 end = (today + timedelta(days=run["forecast_days"] - 1)).isoformat()
             else:
                 start, end = run["start_date"], run["end_date"]
 
             rain = run["kind"] == "rain_history"
+            kind_key = "rain_history" if rain else ("river_forecast" if run["kind"] == "river_forecast" else "river_history")
+
+            if rain:
+                statistic = "24 h total, 00:00-24:00 Asia/Dhaka" if is_dhaka() else "24 h total, 00:00-24:00 UTC"
+            else:
+                statistic = "daily mean discharge (GloFAS, Asia/Dhaka day)" if is_dhaka() else "daily mean discharge (GloFAS)"
 
             settings_for_kind = dict(
-                collection="rain_daily" if rain else "river_discharge_daily",
+                collection=observed_collection(kind_key),
                 fetch=sources.fetch_era5_daily_rain if rain else sources.fetch_glofas_daily_discharge,
                 field="precipitation_sum" if rain else "river_discharge",
                 value_name="precipitation_mm" if rain else "discharge_m3s",
                 unit="mm" if rain else "m3/s",
-                statistic=(
-                    "24 h total, 00:00-24:00 UTC" if rain else "daily mean discharge (GloFAS)"
-                ),
+                statistic=statistic,
             )
 
             pieces = [(g, a, b) for g in site_groups for a, b in _year_pieces(start, end)]
@@ -547,7 +569,7 @@ async def rain_series(site_id: str, start_date: date, end_date: date) -> dict:
 
     site = _check_site(site_id, "rain")
 
-    values = await find_series("rain_daily", {
+    values = await find_series(observed_collection("rain_history"), {
         "site_id": site_id,
         "date": {"$gte": _midnight(start_date.isoformat()), "$lte": _midnight(end_date.isoformat())},
     }, "date")
@@ -559,7 +581,7 @@ async def recent_rain_series(site_id: str, start_date: date, end_date: date) -> 
 
     site = _check_site(site_id, "rain")
 
-    values = await find_series("rain_recent_daily", {
+    values = await find_series(observed_collection("rain_recent"), {
         "site_id": site_id,
         "date": {"$gte": _midnight(start_date.isoformat()), "$lte": _midnight(end_date.isoformat())},
     }, "date")
@@ -571,7 +593,7 @@ async def river_series(site_id: str, start_date: date, end_date: date) -> dict:
 
     site = _check_site(site_id, "river_discharge")
 
-    values = await find_series("river_discharge_daily", {
+    values = await find_series(observed_collection("river_history"), {
         "site_id": site_id,
         "date": {"$gte": _midnight(start_date.isoformat()), "$lte": _midnight(end_date.isoformat())},
     }, "date")

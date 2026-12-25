@@ -71,7 +71,9 @@ class Settings(BaseSettings):
     # Groq writes plain-language answers from facts the page already holds (never forecasts or
     # places). Leave the key empty to switch it off; the pages keep their own answers.
     GROQ_API_KEY: str = ""
-    GROQ_MODEL: str = "llama-3.1-8b-instant"
+    GROQ_MODEL: str = "openai/gpt-oss-120b"
+    # Asked in turn when the model above has used up its daily limit or is gone. Each model has its own limit.
+    GROQ_FALLBACK_MODELS: str = "openai/gpt-oss-20b,qwen/qwen3.8-27b"
 
     # Off by default. When on, each new help request is sent (without name, phone or
     # coordinates) to Groq AFTER it has been saved, to write a short summary for
@@ -85,6 +87,14 @@ class Settings(BaseSettings):
     # The Command centre's simulated people in need and moving demo teams.
     # A real moderator can also switch them off at run time (PUT /ops/demo-world).
     DEMO_WORLD_ENABLED: bool = True
+    # Public screens use the real model's stored predictions by default, even while the rescue panel's demo world is on.
+    # Set this to false only for an explicitly labelled demonstration of the simulated week.
+    SCENARIO_LIVE: bool = True
+    # Observed daily inputs use separate UTC and Bangladesh-day collections during migration.
+    # Default utc: the delivered model (flood_model.json) and its UTC-day inputs. "dhaka" selects the parallel
+    # Bangladesh-day pipeline (flood_model_dhaka.json, *_dhaka collections), which needs its own trained,
+    # evaluated and approved model before it can serve predictions. Set OBSERVED_DATA_VERSION=dhaka explicitly.
+    OBSERVED_DATA_VERSION: str = "utc"
     # Demo teams dispatch themselves to demo people (old behaviour); off: only moderator assignments move them.
     DEMO_TEAMS_SELF_DISPATCH: bool = False
     # Road distances for rescue recommendations (OSRM table API); off in tests.

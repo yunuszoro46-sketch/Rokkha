@@ -7,6 +7,7 @@ import xgboost
 from pymongo import ASCENDING, ReplaceOne
 
 from app.core.database import get_db
+from app.modules.day_calendar import observed_model_stem
 from app.modules.geospatial.repository import get_satellite_observations, satellite_observations_version
 
 
@@ -19,7 +20,7 @@ STATIC_FILE = DATA_DIR / "ml" / "district_static.json"
 #   flood_model.meta.json   what it predicts, its inputs, test results, thresholds
 MODEL_DIR = DATA_DIR / "models"
 ML_DIR = DATA_DIR / "ml"
-MODEL_FILE = MODEL_DIR / "flood_model.json"
+MODEL_FILE = MODEL_DIR / f"{observed_model_stem()}.json"
 
 PREDICTIONS = "flood_predictions"
 
@@ -29,8 +30,9 @@ _loaded: dict = {"key": None, "model": None}
 def load_model() -> dict | None:
     """The trained model and its description, or None if no model exists yet."""
 
-    model_file = MODEL_DIR / "flood_model.json"
-    meta_file = MODEL_DIR / "flood_model.meta.json"
+    stem = observed_model_stem()
+    model_file = MODEL_DIR / f"{stem}.json"
+    meta_file = MODEL_DIR / f"{stem}.meta.json"
 
     if not (model_file.exists() and meta_file.exists()):
         return None

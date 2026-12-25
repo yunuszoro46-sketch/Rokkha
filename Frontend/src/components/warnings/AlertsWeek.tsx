@@ -1,20 +1,18 @@
 "use client";
 
-// The week's flood alerts: one day on a large map with its district detail beside it, then every district that
-// needs watching as a "wave" (its chance over the week) so people can see when it could flood where they live.
-// Everything reads the shared scenario (state/scenario.tsx), so it matches Home, the flood map and the report.
-// A day without a forecast is a gap in every chart; it is never drawn as 0%.
+// A real past flood played again, day by day: one day on a large map with its district detail beside it, then every
+// flagged district as a "wave". Dates, levels, river flow and satellite checks are the real ones (GET /scenario/simulation).
+// It is always labelled as simulated, because it is not happening now. A day without data is a gap, never 0%.
 
-import { FfwcLevels } from "@/components/hydro/FfwcLevels";
 import React, { useEffect, useId, useMemo, useState } from "react";
-import { Crosshair, LocateFixed, Minus, Pause, Phone, Play, Plus, Search } from "lucide-react";
+import { Crosshair, FlaskConical, LocateFixed, Minus, OctagonAlert, Pause, Phone, Play, Plus, Satellite, Search } from "lucide-react";
 import { useScenario } from "@/state/scenario";
-import { getModelReview } from "@/services/modelReview";
+import { showPopUp } from "@/state/liveAlerts";
+import { getSimulation, type Simulation } from "@/services/scenario";
 import { LEVELS, THRESHOLDS, levelFromChance, levelWord, type FloodLevel } from "@/lib/levels";
 import { findDistrictByPoint } from "@/lib/districts";
 import { DISTRICTS_BN, DIVISIONS_BN, toBnNum } from "@/lib/translations";
-import { dataStatusOf, freshnessText, scopeNote } from "@/lib/dataStatus";
-import { RainOutlook } from "../rk/RainOutlook";
+import { scopeNote } from "@/lib/dataStatus";
 import { ErrorState, Skeleton } from "../rk/States";
 import { FloodReportChat, type MapFacts } from "../history/FloodReportChat";
 import { RiverWatch } from "./RiverWatch";
@@ -22,13 +20,14 @@ import { VIEW_BOX, useShapes, type DistrictShape } from "./DistrictMiniMap";
 
 interface Props {
   bn: boolean;
-  onOpenReport: (pcode: string, name: string) => void;
   onNavigate: (view: "map" | "shelters") => void;
+  /** The real / simulated tabs, placed at the start of the toolbar. */
+  tabs: React.ReactNode;
 }
 
 /** Flat level fills: on this page a district is one of three colours, matching the legend exactly. */
-const FILL: Record<FloodLevel, string> = { danger: "#DC2626", get_ready: "#F5A623", low: "#CFE0D3", no_data: "#DEDBD4" };
-const BAR: Record<FloodLevel, string> = { danger: "#DC2626", get_ready: "#F5A623", low: "#9DBFA8", no_data: "#DEDBD4" };
+const FILL: Record<FloodLevel, string> = { danger: LEVELS.danger.color, get_ready: LEVELS.get_ready.color, low: LEVELS.low.color, no_data: LEVELS.no_data.color };
+const BAR: Record<FloodLevel, string> = { danger: LEVELS.danger.color, get_ready: LEVELS.get_ready.color, low: LEVELS.low.color, no_data: LEVELS.no_data.color };
 const INK: Record<FloodLevel, string> = { danger: "#B91C1C", get_ready: "#8A5A06", low: "#2F5B45", no_data: "#4F5F53" };
 /** Places named on the big map: the division cities. */
 const LABELLED = new Set(["Dhaka", "Chattogram", "Sylhet", "Rangpur", "Rajshahi", "Khulna", "Barisal", "Barishal", "Mymensingh"]);
@@ -99,9 +98,9 @@ function Wave({ row, todayIdx }: { row: Row; todayIdx: number }) {
           <clipPath id={id}>{paths.map((p, i) => <path key={i} d={p.area} />)}</clipPath>
         </defs>
         <g clipPath={`url(#${id})`}>
-          <rect width={w} height={Y_ALERT} fill="#E5383B" />
-          <rect y={Y_ALERT} width={w} height={Y_WATCH - Y_ALERT} fill="#F8B133" />
-          <rect y={Y_WATCH} width={w} height={WAVE_H - Y_WATCH} fill="#B9D6C3" />
+          <rect width={w} height={Y_ALERT} fill={FILL.danger} />
+          <rect y={Y_ALERT} width={w} height={Y_WATCH - Y_ALERT} fill={FILL.get_ready} />
+          <rect y={Y_WATCH} width={w} height={WAVE_H - Y_WATCH} fill={FILL.low} />
         </g>
         {paths.map((p, i) => <path key={i} d={p.line} fill="none" stroke="#173D32" strokeOpacity={0.35} strokeWidth={1} vectorEffect="non-scaling-stroke" />)}
         <line x1={0} x2={w} y1={Y_ALERT} y2={Y_ALERT} stroke="#B91C1C" strokeOpacity={0.45} strokeDasharray="3 3" vectorEffect="non-scaling-stroke" />
@@ -124,10 +123,15 @@ function MiniLevels({ shapes, levels }: { shapes: DistrictShape[]; levels: Map<s
   );
 }
 
-export function AlertsWeek({ bn, onOpenReport, onNavigate }: Props) {
+export function AlertsWeek({ bn, onNavigate, tabs }: Props) {
   const tr = (en: string, b: string) => (bn ? b : en);
   const num = (v: number | string) => (bn ? toBnNum(String(v)) : String(v));
-  const { week, day, setDay, dayData, district, setDistrict, failed } = useScenario();
+  const shared = useScenario();
+  const [flood, setFlood] = useState("");
+  const [week, setWeek] = useState<Simulation | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [day, setDay] = useState("");
+  const [district, setDistrict] = useState<string | null>(null);
   const shapes = useShapes();
   const [zoom, setZoom] = useState(1);
   const [playing, setPlaying] = useState(false);
@@ -138,19 +142,44 @@ export function AlertsWeek({ bn, onOpenReport, onNavigate }: Props) {
   const [showNumbers, setShowNumbers] = useState(false);
   const [locate, setLocate] = useState<"idle" | "busy" | "denied" | "outside">("idle");
   const [bot, setBot] = useState(false);
-  const [outsideSeason, setOutsideSeason] = useState(false);
 
-  useEffect(() => { getModelReview().then((r) => setOutsideSeason(r ? !r.today_in_validated_season : false)); }, []);
+  useEffect(() => {
+    let alive = true;
+    setFailed(false);
+    getSimulation(flood)
+      .then((w) => { if (alive) { setWeek(w); setDay(w.today); setDistrict(null); } })
+      .catch(() => alive && setFailed(true));
+    return () => { alive = false; };
+  }, [flood]);
 
   const days = useMemo(() => week?.days ?? [], [week]);
   const idx = days.findIndex((d) => d.date === day);
-  const todayIdx = Math.max(0, days.findIndex((d) => d.date === week?.today));
+  // Everything is told from the chosen day: "in danger" is that day, "comes next" is after it.
+  const todayIdx = Math.max(0, idx);
+  const dayData = idx < 0 ? null : days[idx];
+
+  /** Moves to a day. Districts that newly reach Danger on it pop up, marked as simulated. */
+  const step = (next: string) => {
+    const to = days.findIndex((d) => d.date === next);
+    setDay(next);
+    if (to < 1 || to !== idx + 1) return;
+    const was = new Map(days[to - 1].predictions.map((p) => [p.pcode, p.level]));
+    const fresh = days[to].predictions.filter((p) => p.level === "danger" && was.get(p.pcode) !== "danger").sort((a, b) => (b.probability ?? 0) - (a.probability ?? 0));
+    if (!fresh.length) return;
+    const names = fresh.slice(0, 3).map(name).join(", ");
+    const more = fresh.length - 3;
+    showPopUp({
+      severity: "danger", Icon: OctagonAlert, tag: tr("Simulated", "সিমুলেটেড"),
+      title: fresh.length === 1 ? tr(`Flood danger: ${names}`, `বন্যার বিপদ: ${names}`) : tr(`${fresh.length} districts moved up to Danger`, `${num(fresh.length)}টি জেলা “বিপদ” স্তরে উঠেছে`),
+      text: `${fresh.length > 1 ? `${names}${more > 0 ? tr(` and ${more} more`, ` ও আরও ${num(more)}টি`) : ""}. ` : ""}${long(next)}`,
+    }, "simulated");
+  };
 
   useEffect(() => {
     if (!playing || days.length < 2) return;
-    const t = setTimeout(() => setDay(days[(idx + 1) % days.length].date), 1400);
+    const t = setTimeout(() => step(days[(idx + 1) % days.length].date), 2200);
     return () => clearTimeout(t);
-  }, [playing, idx, days, setDay]);
+  }, [playing, idx, days]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const fmt = (iso: string, opts: Intl.DateTimeFormatOptions) => {
     const s = new Date(`${iso}T00:00:00Z`).toLocaleDateString(bn ? "bn-BD" : "en-GB", { ...opts, timeZone: "UTC" });
@@ -229,16 +258,30 @@ export function AlertsWeek({ bn, onOpenReport, onNavigate }: Props) {
     return { up, down };
   }, [idx, days, week?.before, dayData]);
 
-  if (failed && !week) {
-    return <ErrorState title={tr("Alerts could not be loaded.", "সতর্কবার্তা লোড করা যায়নি।")}>{tr("This does not mean there is no risk. In danger call 999; flood information 1090.", "এর মানে ঝুঁকি নেই, তা নয়। বিপদে ৯৯৯; বন্যার তথ্য ১০৯০।")}</ErrorState>;
-  }
-  if (!week || !dayData) return <Skeleton className="h-[520px] w-full" label={tr("Loading alerts…", "সতর্কবার্তা লোড হচ্ছে…")} />;
+  const toolbar = (
+    <div className="flex flex-wrap items-center gap-3">
+      {tabs}
+      <p className="inline-flex items-center gap-2 rounded-full border border-[#D9CCF5] bg-[#F6F2FE] px-4 py-2.5 text-[13.5px] font-semibold text-[#4C1D95]"><FlaskConical className="h-4 w-4 shrink-0" aria-hidden="true" />{tr("Simulated scenario: a real past flood, played again. Not happening now.", "সিমুলেটেড পরিস্থিতি: আসল একটি পুরোনো বন্যা আবার চালানো। এখন ঘটছে না।")}</p>
+      {week && (
+        <label className="flex w-full items-center gap-2 text-[13.5px] font-bold text-rk-forest sm:w-auto lg:ml-auto">
+          {tr("Flood", "বন্যা")}
+          <select data-testid="sim-flood" value={week.flood.id} onChange={(e) => { setPlaying(false); setFlood(e.target.value); }} className="h-11 min-w-0 flex-1 rounded-full border border-rk-line bg-white px-4 text-[14px] font-bold text-rk-forest">
+            {week.floods.map((f) => <option key={f.id} value={f.id}>{bn ? f.name_bn : f.name}</option>)}
+          </select>
+        </label>
+      )}
+    </div>
+  );
 
-  const status = dataStatusOf(week);
-  const isToday = day === week.today;
-  const when = isToday ? tr("today", "আজ") : tr(`on ${long(day)}`, long(day));
+  if (failed) {
+    return <div className="space-y-4">{toolbar}<ErrorState title={tr("Alerts could not be loaded.", "সতর্কবার্তা লোড করা যায়নি।")}>{tr("This does not mean there is no risk. In danger call 999; flood information 1090.", "এর মানে ঝুঁকি নেই, তা নয়। বিপদে ৯৯৯; বন্যার তথ্য ১০৯০।")}</ErrorState></div>;
+  }
+  if (!week || !dayData) return <div className="space-y-4">{toolbar}<Skeleton className="h-[520px] w-full" label={tr("Loading alerts…", "সতর্কবার্তা লোড হচ্ছে…")} /></div>;
+
+  const full = fmt(day, { weekday: "short", day: "numeric", month: "short", year: "numeric" });
+  const when = tr(`on ${full}`, full);
   const headline = covered === 0
-    ? tr("No forecast was issued for this day", "এই দিনের জন্য কোনো পূর্বাভাস দেওয়া হয়নি")
+    ? tr("There is no data for this day", "এই দিনের জন্য কোনো পূর্বাভাস দেওয়া হয়নি")
     : counts.danger === 0
       ? tr(`No district is in danger ${when}`, `${when} কোনো জেলা বিপদে নেই`)
       : tr(`${counts.danger} ${counts.danger === 1 ? "district is" : "districts are"} in danger ${when}`, `${when} ${num(counts.danger)}টি জেলা বিপদে আছে`);
@@ -259,10 +302,10 @@ export function AlertsWeek({ bn, onOpenReport, onNavigate }: Props) {
     let end = idx;
     while (end + 1 < levels.length && levels[end + 1] === focusLevel) end++;
     const word = levelWord(focusLevel, bn);
-    const at = isToday ? tr("today", "আজ") : tr(`on ${long(day)}`, long(day));
-    if (end > idx) return tr(`At ${word} ${at} and expected to stay there through ${long(days[end].date)}.`, `${at} “${word}” স্তরে, ${long(days[end].date)} পর্যন্ত এমনই থাকতে পারে।`);
+    const at = tr(`on ${long(day)}`, long(day));
+    if (end > idx) return tr(`At ${word} ${at} and stays there through ${long(days[end].date)}.`, `${at} “${word}” স্তরে, ${long(days[end].date)} পর্যন্ত এমনই ছিল।`);
     const next = levels[idx + 1];
-    if (next === undefined) return tr(`At ${word} ${at}. This is the last day of the forecast.`, `${at} “${word}” স্তরে। এটি পূর্বাভাসের শেষ দিন।`);
+    if (next === undefined) return tr(`At ${word} ${at}. This is the last day of the replay.`, `${at} “${word}” স্তরে। এটি শেষ দিন।`);
     if (next === "no_data") return tr(`At ${word} ${at}. There is no forecast for the next day.`, `${at} “${word}” স্তরে। পরের দিনের পূর্বাভাস নেই।`);
     return tr(`At ${word} ${at}, then ${levelWord(next, false)} on ${long(days[idx + 1].date)}.`, `${at} “${word}” স্তরে, ${long(days[idx + 1].date)} “${levelWord(next, true)}”।`);
   })();
@@ -280,17 +323,18 @@ export function AlertsWeek({ bn, onOpenReport, onNavigate }: Props) {
     );
   };
 
-  const openOnMap = (pcode: string) => { setDistrict(pcode); onNavigate("map"); };
-  const shelters = (pcode: string) => { setDistrict(pcode); onNavigate("shelters"); };
+  // The map opens the same real date, with the same levels.
+  const openOnMap = (pcode: string) => { shared.setPastDay(day); shared.setDistrict(pcode); onNavigate("map"); };
+  const shelters = (pcode: string) => { shared.setDistrict(pcode); onNavigate("shelters"); };
 
   const botFacts: MapFacts = {
     dayLabel: long(day),
-    isToday,
+    isToday: false,
     danger: top.filter((p) => p.level === "danger").map((p) => ({ name: name(p), chance: p.probability ?? 0 })),
     getReady: counts.get_ready,
     peak: peakDay.date > day && peakDay.counts.danger > counts.danger ? { weekday: fmt(peakDay.date, { weekday: "long" }), count: peakDay.counts.danger } : null,
     daysAhead: idx < 0 ? 0 : days.length - 1 - idx,
-    simulated: week.simulated,
+    simulated: true,
     covered: covered > 0,
   };
 
@@ -301,7 +345,7 @@ export function AlertsWeek({ bn, onOpenReport, onNavigate }: Props) {
       return {
         chip: tr(`Until ${short(days[r.last].date)}`, `${short(days[r.last].date)} পর্যন্ত`),
         chipCls: "bg-[#C81E1E] text-white",
-        note: r.last === days.length - 1 ? tr("Danger to the end of this forecast", "পূর্বাভাসের শেষ পর্যন্ত বিপদ")
+        note: r.last === days.length - 1 ? tr("Danger to the end of the replay", "শেষ দিন পর্যন্ত বিপদ")
           : after === null ? tr(`No forecast for ${at(r.last + 1)}`, `${at(r.last + 1)} পূর্বাভাস নেই`)
           : tr(`Drops below on ${short(days[r.last + 1].date)}`, `${short(days[r.last + 1].date)} নিচে নামবে`),
       };
@@ -309,7 +353,7 @@ export function AlertsWeek({ bn, onOpenReport, onNavigate }: Props) {
     if (r.group === "coming") {
       const gap = r.first - todayIdx;
       return {
-        chip: gap === 1 ? tr("Tomorrow", "আগামীকাল") : tr(`In ${gap} days`, `${num(gap)} দিন পরে`),
+        chip: gap === 1 ? tr("Next day", "পরের দিন") : tr(`${gap} days later`, `${num(gap)} দিন পরে`),
         chipCls: gap === 1 ? "bg-[#B45309] text-white" : "bg-[#FDE9B0] text-[#5F4300]",
         note: r.last === days.length - 1 ? tr(`Danger from ${short(days[r.first].date)} onwards`, `${short(days[r.first].date)} থেকে বিপদ`)
           : r.last === r.first ? tr(`Danger on ${short(days[r.first].date)} only`, `শুধু ${short(days[r.first].date)} বিপদ`)
@@ -324,9 +368,9 @@ export function AlertsWeek({ bn, onOpenReport, onNavigate }: Props) {
   };
 
   const GROUPS: { id: Group; title: string; hint: string; color: string; tile: string; tileHint: string }[] = [
-    { id: "now", title: tr("In danger now", "এখন বিপদে"), hint: tr("Act today", "আজই ব্যবস্থা নিন"), color: "#C81E1E", tile: tr("In danger now", "এখন বিপদে"), tileHint: tr("Above the line today", "আজ রেখার ওপরে") },
-    { id: "coming", title: tr("Danger is coming", "বিপদ আসছে"), hint: sortBy === "soonest" ? tr("Ordered by the day each district crosses the line", "কোন দিন রেখা পার হবে সেই ক্রমে") : "", color: "#A34F06", tile: tr("Danger coming", "বিপদ আসছে"), tileHint: tr(`${rows.filter((r) => r.group === "coming" && r.first === todayIdx + 1).length} of them tomorrow`, `এর ${num(rows.filter((r) => r.group === "coming" && r.first === todayIdx + 1).length)}টি আগামীকাল`) },
-    { id: "alert", title: tr("Stay alert", "সতর্ক থাকুন"), hint: tr("Reaches Get ready, but stays under the Danger line", "প্রস্তুতি স্তরে, তবে বিপদরেখার নিচে"), color: "#5B6660", tile: tr("Stay alert", "সতর্ক থাকুন"), tileHint: tr("No Danger ahead", "সামনে বিপদ নেই") },
+    { id: "now", title: tr("In danger this day", "এই দিনে বিপদে"), hint: "", color: "#C81E1E", tile: tr("In danger this day", "এই দিনে বিপদে"), tileHint: long(day) },
+    { id: "coming", title: tr("Danger comes next", "এরপর বিপদে"), hint: sortBy === "soonest" ? tr("Ordered by the day each district crosses the line", "কোন দিন রেখা পার হবে সেই ক্রমে") : "", color: "#A34F06", tile: tr("Danger comes next", "এরপর বিপদে"), tileHint: tr(`${rows.filter((r) => r.group === "coming" && r.first === todayIdx + 1).length} of them the next day`, `এর ${num(rows.filter((r) => r.group === "coming" && r.first === todayIdx + 1).length)}টি পরের দিন`) },
+    { id: "alert", title: tr("Get ready at most", "সর্বোচ্চ প্রস্তুত থাকুন"), hint: tr("Stays under the Danger line", "বিপদরেখার নিচে থাকে"), color: "#5B6660", tile: tr("Get ready at most", "সর্বোচ্চ প্রস্তুত থাকুন"), tileHint: tr("No Danger after this day", "এরপর বিপদ নেই") },
   ];
 
   const select = "h-11 rounded-xl border border-rk-line bg-white px-3 text-[14px] font-semibold text-rk-forest focus:border-rk-brand focus:outline-none";
@@ -338,6 +382,7 @@ export function AlertsWeek({ bn, onOpenReport, onNavigate }: Props) {
 
   return (
     <div className="space-y-4 pb-8" data-testid="alerts-week">
+      {toolbar}
       <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
         <div className="min-w-0">
           <h2 className="text-[26px] font-extrabold leading-tight tracking-tight text-rk-forest sm:text-[30px]">{headline}</h2>
@@ -362,12 +407,11 @@ export function AlertsWeek({ bn, onOpenReport, onNavigate }: Props) {
         </div>
       </div>
 
-      {outsideSeason && status !== "simulated" && (
-        <p role="note" className="rounded-2xl border border-[#F3D89A] bg-[#FFFBEB] px-4 py-3 text-[13.5px] text-rk-ink">
-          <strong className="font-bold text-rk-forest">{tr("Outside the tested season. ", "পরীক্ষিত মৌসুমের বাইরে। ")}</strong>
-          {tr("The model has only been tested on April to November. Winter results are unchecked, so treat these as a rough guide and follow official FFWC warnings.", "মডেলটি শুধু এপ্রিল থেকে নভেম্বরের ওপর পরীক্ষিত। শীতের ফল যাচাই হয়নি, তাই এগুলোকে মোটামুটি ধারণা হিসেবে নিন এবং সরকারি এফএফডব্লিউসি সতর্কতা অনুসরণ করুন।")}
-        </p>
-      )}
+      <p className="flex flex-wrap items-center gap-x-6 gap-y-1.5 rounded-2xl border border-rk-line bg-white px-4 py-3 text-[14px] text-rk-ink" data-testid="sim-check">
+        <span className="inline-flex items-center gap-2 font-bold text-rk-forest"><Satellite className="h-4 w-4 text-[#1D4ED8]" aria-hidden="true" />{tr("What satellites really saw", "স্যাটেলাইট আসলে যা দেখেছিল")}</span>
+        <span>{tr(`${dayData.comparison.observed_flooded} districts with unusual flooding within ${dayData.comparison.window_days} days.`, `${num(dayData.comparison.window_days)} দিনের মধ্যে ${num(dayData.comparison.observed_flooded)}টি জেলায় অস্বাভাবিক বন্যা।`)}</span>
+        <span>{tr(`Rokkha's model flags ${dayData.comparison.caught} of them`, `রক্ষার মডেল এর ${num(dayData.comparison.caught)}টি চিহ্নিত করে`)}{tr(`, misses ${dayData.comparison.missed}, and flags ${dayData.comparison.false_alarms} where none was seen.`, `, ${num(dayData.comparison.missed)}টি ধরতে পারে না, আর বন্যা দেখা যায়নি এমন ${num(dayData.comparison.false_alarms)}টি চিহ্নিত করে।`)}</span>
+      </p>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_330px] xl:grid-cols-[minmax(0,1fr)_350px]">
         {/* Map and the days */}
@@ -396,7 +440,7 @@ export function AlertsWeek({ bn, onOpenReport, onNavigate }: Props) {
             )}
 
             <div className="mt-2 rounded-xl border border-rk-line bg-white p-3 md:absolute md:right-3 md:top-3 md:mt-0 md:w-[200px]">
-              <h3 className="text-[13.5px] font-bold text-rk-forest">{isToday ? tr("Highest chance, today", "সবচেয়ে বেশি সম্ভাবনা, আজ") : tr(`Highest chance, ${long(day)}`, `সবচেয়ে বেশি সম্ভাবনা, ${long(day)}`)}</h3>
+              <h3 className="text-[13.5px] font-bold text-rk-forest">{tr(`Highest chance, ${long(day)}`, `সবচেয়ে বেশি সম্ভাবনা, ${long(day)}`)}</h3>
               {top.length === 0 && <p className="mt-2 text-[12.5px] text-rk-muted">{tr("No forecast for this day.", "এই দিনের পূর্বাভাস নেই।")}</p>}
               <ol className="mt-1 divide-y divide-rk-line">
                 {top.slice(0, 6).map((p) => (
@@ -435,8 +479,8 @@ export function AlertsWeek({ bn, onOpenReport, onNavigate }: Props) {
               <span className="text-[12.5px]">{playing ? tr("Pause", "থামান") : tr("Play", "চালান")}</span>
             </button>
             {days.map((d) => (
-              <button key={d.date} type="button" onClick={() => { setPlaying(false); setDay(d.date); }} aria-pressed={d.date === day} className={`min-w-[84px] flex-1 rounded-xl border-2 px-1 py-1.5 text-center ${d.date === day ? "border-rk-forest bg-rk-brand-soft" : "border-transparent hover:bg-rk-secondary"}`}>
-                <span className="block text-[12.5px] font-bold text-rk-forest">{d.date === week.today ? tr("Today", "আজ") : short(d.date)}</span>
+              <button key={d.date} type="button" onClick={() => { setPlaying(false); step(d.date); }} aria-pressed={d.date === day} className={`min-w-[84px] flex-1 rounded-xl border-2 px-1 py-1.5 text-center ${d.date === day ? "border-rk-forest bg-rk-brand-soft" : "border-transparent hover:bg-rk-secondary"}`}>
+                <span className="block text-[12.5px] font-bold text-rk-forest">{short(d.date)}</span>
                 {shapes ? <MiniLevels shapes={shapes} levels={byDay.get(d.date)!.levels} /> : <Skeleton className="h-[68px] w-full" />}
                 <span className="mt-0.5 flex justify-center gap-2 text-[12px] font-bold tabular-nums">
                   {d.counts.danger + d.counts.get_ready + d.counts.low === 0 ? <span className="text-rk-muted">{tr("No data", "তথ্য নেই")}</span> : <>
@@ -462,7 +506,7 @@ export function AlertsWeek({ bn, onOpenReport, onNavigate }: Props) {
             {focus.probability !== null ? (
               <div className="mt-3 flex items-center gap-3">
                 <span className="text-[58px] font-extrabold leading-none tabular-nums text-rk-forest">{pct(focus.probability)}</span>
-                <span className="text-[13px] leading-snug text-rk-muted">{tr("chance of unusual flooding", "অস্বাভাবিক বন্যার সম্ভাবনা")}<br />{isToday ? `${tr("today", "আজ")}, ${long(day)}` : long(day)}</span>
+                <span className="text-[13px] leading-snug text-rk-muted">{tr("chance of unusual flooding", "অস্বাভাবিক বন্যার সম্ভাবনা")}<br />{long(day)}</span>
               </div>
             ) : (
               <p className="mt-3 text-[28px] font-extrabold text-rk-muted">{tr("No forecast", "পূর্বাভাস নেই")}</p>
@@ -488,13 +532,10 @@ export function AlertsWeek({ bn, onOpenReport, onNavigate }: Props) {
             <p className="mt-1 text-[12px] text-rk-muted">{tr(`${long(days[0].date)} to ${long(days[days.length - 1].date)}. Dashed lines: Danger 38%, Get ready 18%.`, `${long(days[0].date)} থেকে ${long(days[days.length - 1].date)}। ভাঙা রেখা: বিপদ ৩৮%, প্রস্তুত থাকুন ১৮%।`)}</p>
             <p className="sr-only">{focusSeries.map((p, i) => `${long(days[i].date)}: ${p === null ? tr("no forecast", "পূর্বাভাস নেই") : pct(p)}`).join(", ")}</p>
 
-            <FfwcLevels bn={bn} district={focus.name} compact />
-
             <div className="mt-auto space-y-2 pt-4">
               <button type="button" className={`${btnDark} w-full !min-h-12`} onClick={() => shelters(focus.pcode)}>{tr("Show nearest shelter", "কাছের আশ্রয়কেন্দ্র দেখুন")}</button>
-              <div className="grid grid-cols-2 gap-2">
-                <button type="button" className={btnLine} onClick={() => openOnMap(focus.pcode)}>{tr("Open on flood map", "বন্যা মানচিত্রে দেখুন")}</button>
-                <button type="button" className={btnLine} onClick={() => onOpenReport(focus.pcode, focus.name)}>{tr("Flood report", "বন্যার প্রতিবেদন")}</button>
+              <div className="grid gap-2">
+                <button type="button" className={btnLine} onClick={() => openOnMap(focus.pcode)}>{tr("See this day on the flood map", "এই দিনটি বন্যা মানচিত্রে দেখুন")}</button>
               </div>
               <button type="button" className={`${btn} w-full border border-rk-line bg-rk-brand-soft text-rk-forest`} onClick={() => setBot(true)}>{tr("Ask Rokkha Bot", "রক্ষা বটকে জিজ্ঞাসা করুন")}</button>
             </div>
@@ -506,11 +547,11 @@ export function AlertsWeek({ bn, onOpenReport, onNavigate }: Props) {
       <section aria-labelledby="rk-waves" className="rounded-2xl border border-rk-line bg-white p-3.5 sm:p-4">
         <div className="flex flex-col gap-3 xl:flex-row xl:items-start xl:justify-between">
           <div>
-            <h2 id="rk-waves" className="text-[21px] font-extrabold text-rk-forest">{tr("When could it flood where you live?", "আপনার এলাকায় কবে বন্যা হতে পারে?")}</h2>
-            <p className="mt-0.5 text-[13.5px] text-rk-muted">{tr(`Each wave is one district over ${days.length} days. Red above the dashed line means Danger. Faded days are past.`, `প্রতিটি ঢেউ ${num(days.length)} দিনে একটি জেলা। ভাঙা রেখার ওপরে লাল মানে বিপদ। ফিকে দিনগুলো চলে গেছে।`)}</p>
+            <h2 id="rk-waves" className="text-[21px] font-extrabold text-rk-forest">{tr("District by district", "জেলা ধরে ধরে")}</h2>
+            <p className="mt-0.5 text-[13.5px] text-rk-muted">{tr(`Each wave is one district over ${days.length} days. Red above the dashed line means Danger. Faded days are before the chosen day.`, `প্রতিটি ঢেউ ${num(days.length)} দিনে একটি জেলা। ভাঙা রেখার ওপরে লাল মানে বিপদ। ফিকে দিনগুলো বাছাই করা দিনের আগের।`)}</p>
             <ul className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-[12.5px] font-semibold text-rk-forest">
               {(["danger", "get_ready", "low"] as const).map((l) => (
-                <li key={l} className="inline-flex items-center gap-1.5"><span className="h-3 w-3 rounded" style={{ background: l === "low" ? "#B9D6C3" : FILL[l] }} aria-hidden="true" />{levelWord(l, bn)}</li>
+                <li key={l} className="inline-flex items-center gap-1.5"><span className="h-3 w-3 rounded" style={{ background: FILL[l] }} aria-hidden="true" />{levelWord(l, bn)}</li>
               ))}
             </ul>
           </div>
@@ -548,12 +589,12 @@ export function AlertsWeek({ bn, onOpenReport, onNavigate }: Props) {
 
         <div className={`mt-3 hidden ${cols}`}>
           <span className="pl-2 text-[12px] font-bold text-rk-muted">{tr("District", "জেলা")}</span>
-          <span className="text-[12px] font-bold leading-tight text-rk-muted">{tr("Chance today", "আজকের সম্ভাবনা")}</span>
+          <span className="text-[12px] font-bold leading-tight text-rk-muted">{tr("Chance this day", "এই দিনের সম্ভাবনা")}</span>
           <div className="flex gap-px">
             {days.map((d) => (
-              <span key={d.date} className={`min-w-0 flex-1 rounded-lg px-0.5 py-1 text-center ${d.date === week.today ? "bg-rk-forest text-white" : "bg-rk-page text-rk-forest"}`}>
-                <span className="block truncate text-[12px] font-bold">{d.date === week.today ? tr("Today", "আজ") : short(d.date)}</span>
-                <span className={`hidden truncate text-[10.5px] xl:block ${d.date === week.today ? "text-white/80" : "text-rk-muted"}`}>{tr(`${d.counts.danger} in danger`, `${num(d.counts.danger)}টি বিপদে`)}</span>
+              <span key={d.date} className={`min-w-0 flex-1 rounded-lg px-0.5 py-1 text-center ${d.date === day ? "bg-rk-forest text-white" : "bg-rk-page text-rk-forest"}`}>
+                <span className="block truncate text-[12px] font-bold">{short(d.date)}</span>
+                <span className={`hidden truncate text-[10.5px] xl:block ${d.date === day ? "text-white/80" : "text-rk-muted"}`}>{tr(`${d.counts.danger} in danger`, `${num(d.counts.danger)}টি বিপদে`)}</span>
               </span>
             ))}
           </div>
@@ -561,7 +602,7 @@ export function AlertsWeek({ bn, onOpenReport, onNavigate }: Props) {
         </div>
 
         {shown.length === 0 && (
-          <p className="mt-4 rounded-xl bg-rk-page px-4 py-3 text-[14px] text-rk-ink">{rows.length === 0 ? tr("No district reaches Get ready from today on in this forecast. Low risk is not the same as safe.", "এই পূর্বাভাসে আজ থেকে কোনো জেলা প্রস্তুতি স্তরে পৌঁছায় না। কম ঝুঁকি মানেই নিরাপদ নয়।") : tr("No district matches this search.", "এই খোঁজে কোনো জেলা নেই।")}</p>
+          <p className="mt-4 rounded-xl bg-rk-page px-4 py-3 text-[14px] text-rk-ink">{rows.length === 0 ? tr("No district reaches Get ready from this day on. Low risk is not the same as safe.", "এই দিন থেকে কোনো জেলা প্রস্তুতি স্তরে পৌঁছায় না। কম ঝুঁকি মানেই নিরাপদ নয়।") : tr("No district matches this search.", "এই খোঁজে কোনো জেলা নেই।")}</p>
         )}
         {GROUPS.filter((g) => !group || group === g.id).map((g) => {
           const list = shown.filter((r) => r.group === g.id);
@@ -603,7 +644,6 @@ export function AlertsWeek({ bn, onOpenReport, onNavigate }: Props) {
                           <p className="mr-auto text-[13px] text-rk-ink"><strong className="font-bold text-rk-forest">{tr(`Peak ${pct(r.peak)} on ${short(days[r.peakAt].date)}.`, `সর্বোচ্চ ${pct(r.peak)}, ${short(days[r.peakAt].date)}।`)}</strong> {tr("The wave shows the chance of unusual flooding each day.", "ঢেউটি প্রতিদিনের অস্বাভাবিক বন্যার সম্ভাবনা দেখায়।")}</p>
                           <button type="button" className={btnDark} onClick={() => shelters(r.pcode)}>{tr("Nearest shelter", "কাছের আশ্রয়কেন্দ্র")}</button>
                           <button type="button" className={btnLine} onClick={() => openOnMap(r.pcode)}>{tr("Open on map", "মানচিত্রে দেখুন")}</button>
-                          <button type="button" className={btnLine} onClick={() => onOpenReport(r.pcode, r.name)}>{tr("Flood report", "বন্যার প্রতিবেদন")}</button>
                         </div>
                       )}
                     </li>
@@ -628,13 +668,12 @@ export function AlertsWeek({ bn, onOpenReport, onNavigate }: Props) {
         ))}
       </section>
 
-      <RainOutlook bn={bn} />
-      {day && <RiverWatch day={day} bn={bn} onPick={openOnMap} />}
+      {day && <RiverWatch day={day} bn={bn} rivers={week.rivers} onPick={setDistrict} />}
 
       <div className="rounded-2xl border border-rk-line bg-rk-surface px-4 py-3 text-rk-small text-rk-ink">
         <p>
-          <strong className="font-bold text-rk-forest">{status === "simulated" ? tr("Simulated scenario for demonstration", "প্রদর্শনের জন্য সিমুলেটেড পরিস্থিতি") : tr("Model-generated signal, not an official warning", "মডেল-তৈরি সংকেত, সরকারি সতর্কতা নয়")}.</strong>{" "}
-          {tr("Source: Rokkha flood model.", "সূত্র: রক্ষা বন্যা মডেল।")} {freshnessText(week, dayData.predictions.find((p) => p.status === "predicted" && p.data_through)?.data_through ?? null, bn)}
+          <strong className="font-bold text-rk-forest">{tr("Real data, played again", "আসল তথ্য, আবার চালানো")}.</strong>{" "}
+          {tr("Rain from ERA5, river flow from GloFAS, flood checks from Sentinel-1 radar (Copernicus). Each day was worked out only from data that existed before it, one day ahead. It is not a forecast made for the whole week.", "বৃষ্টি ERA5, নদীর প্রবাহ GloFAS এবং বন্যার যাচাই Sentinel-1 রাডার থেকে (Copernicus)। প্রতিটি দিনের ফল কেবল তার আগের তথ্য থেকে, এক দিন আগে হিসাব করা। এটি পুরো সপ্তাহের জন্য করা পূর্বাভাস নয়।")}
         </p>
         <p className="mt-1">
           {scopeNote(bn)}{" "}

@@ -19,11 +19,13 @@ jobs:
       - name: Install Vercel CLI
         run: npm install --global vercel@latest
 
+      # Runs from the repository root: the Vercel project's Root Directory setting is "Frontend",
+      # so deploying from inside Frontend made Vercel look for Frontend/Frontend (failing since 17 Dec 2026).
+      # .vercelignore keeps the upload to the Frontend folder.
       - name: Deploy to Vercel
-        working-directory: Frontend
         env:
           VERCEL_ORG_ID: team_8i8eMSPvyI8iDiL6GpHBN1Ym
           VERCEL_PROJECT_ID: prj_QpHYw136pwBZ71OtU5FfvtXe5oFR
         run: |
-          rm -rf ../.git
+          rm -rf .git
           vercel deploy --prod --token=${{ secrets.VERCEL_TOKEN }} --yes

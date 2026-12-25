@@ -6,6 +6,9 @@ Run from the Backend folder:  python -m pytest tests/test_scenario.py -v
 
 from datetime import date, timedelta
 
+import pytest
+
+from app.core.config import settings
 from app.modules.operations import demo_world
 from app.modules.scenario import clock, data, levels
 from app.modules.scenario.world import world
@@ -15,6 +18,12 @@ from tests.test_ops_snapshot import demo_off, state
 API = "/api/v1/scenario"
 DAY = clock.DEMO_DAY.isoformat()
 NETRAKONA = "BD4572"
+
+
+@pytest.fixture(autouse=True)
+def explicit_demo_mode(monkeypatch):
+    # The public default is live. These tests exercise the explicitly labelled demo world.
+    monkeypatch.setattr(settings, "SCENARIO_LIVE", False)
 
 
 def get(client, path, **params):
@@ -95,6 +104,20 @@ def test_live_mode_never_shows_simulated_numbers(client):
     assert week["mode"] == "live" and week["simulated"] is False
     assert all(d["predictions"] == [] for d in week["days"])  # nothing stored in the test database
     assert get(client, "/rivers")["stations"] == []
+
+
+def test_scenario_live_switch_keeps_the_rescue_demo_world(client, monkeypatch):
+
+    # SCENARIO_LIVE shows the real model's stored predictions on every screen while the rescue panel keeps
+    # its demo people: the two switches are separate.
+    from app.core.config import settings
+    monkeypatch.setattr(settings, "SCENARIO_LIVE", True)
+    week = get(client, "")
+
+    assert week["mode"] == "live" and week["simulated"] is False
+    assert all(d["predictions"] == [] for d in week["days"])
+    assert get(client, "/day", day=week["today"])["alerts"] == []
+    assert state(client, account(client, "admin@example.org", "admin"))["areas"], "rescue demo people stay"
 
 
 def test_demo_notes_flags_and_priority_agree():

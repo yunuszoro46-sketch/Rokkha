@@ -38,3 +38,27 @@ export async function askAssistant(question: string, bn: boolean): Promise<AskRe
     return { source: "unavailable", text: null, reason: status === 401 || status === 403 ? "forbidden" : "network", generated_at: null, sections: [] };
   }
 }
+
+// ── The public assistant (POST /assistant/chat) ─────────────────────────────────────────────────────────────
+// Any question about Rokkha, floods, rain, rivers or a district. The server gathers the facts and words them with Groq;
+// when Groq cannot answer, the server replies from the same facts itself. The browser sends the question and the last
+// few messages, nothing else.
+export interface ChatTurn { role: "user" | "assistant"; text: string }
+export interface ChatReply { text: string; source: "ai" | "rokkha"; link: string | null }
+
+export async function chatWithRokkha(question: string, history: ChatTurn[], bn: boolean): Promise<ChatReply | "busy" | "offline"> {
+  try {
+    const res = await fetch(`${API_BASE}/assistant/chat`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ question: question.slice(0, 300), lang: bn ? "bn" : "en", history: history.slice(-4).map((h) => ({ role: h.role, text: h.text.slice(0, 1000) })) }),
+      signal: AbortSignal.timeout(25000),
+    });
+    if (res.status === 429) return "busy";
+    if (!res.ok) return "offline";
+    const data = (await res.json()) as ChatReply;
+    return data.text ? data : "offline";
+  } catch {
+    return "offline";
+  }
+}

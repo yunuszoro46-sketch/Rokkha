@@ -10,6 +10,7 @@ from pymongo import ASCENDING
 
 from app.core.database import get_db
 
+from app.modules.day_calendar import observed_labels_filename
 from app.modules.geospatial.schemas import GeoJSONFeatureCollection
 
 # ==========================================
@@ -139,7 +140,11 @@ FLOOD_ATTRIBUTION = (
 )
 
 
-SATELLITE_OBSERVATIONS_FILE = DATA_DIR / "labels" / "district_flood_observations.json"
+# The label file follows the observed-data version (settings.OBSERVED_DATA_VERSION,
+# fixed at process start) via the shared day_calendar helper: the Bangladesh-day
+# pipeline writes district_flood_observations_dhaka.json, the legacy UTC pipeline
+# keeps district_flood_observations.json. The two never read each other's labels.
+SATELLITE_OBSERVATIONS_FILE = DATA_DIR / "labels" / observed_labels_filename()
 
 
 def satellite_observations_version() -> tuple:

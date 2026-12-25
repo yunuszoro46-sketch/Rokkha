@@ -42,6 +42,7 @@ from sklearn.metrics import average_precision_score, brier_score_loss, roc_auc_s
 BACKEND = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BACKEND))
 
+from app.modules.day_calendar import observed_issue_time, observed_model_readme_filename, observed_model_stem  # noqa: E402
 from app.modules.prediction.features import FEATURE_NAMES  # noqa: E402
 
 TABLE = BACKEND / "data" / "ml" / "training_table.csv"
@@ -389,7 +390,7 @@ def describe(meta, table_path):
         "algorithm": f"XGBoost {xgboost.__version__} (gradient-boosted decision trees), binary:logistic",
         "what_is_predicted": "probability that a Sentinel-1 pass on the target day observes flooding in the "
                              "district (Copernicus GFM, unusual water on at least 10 % of the visible land)",
-        "issue_time": "00:00 UTC of the target day, with data through the day before",
+        "issue_time": f"{observed_issue_time()} of the target day, with data through the day before",
         "years": {"train": "2016-2021", "validation": "2022", "test": "2023-2024"},
         "training_table_sha256": hashlib.sha256(Path(table_path).read_bytes()).hexdigest(),
         **meta,
@@ -501,9 +502,10 @@ def main(table_path=TABLE, model_dir=MODEL_DIR):
     meta = describe(result["meta"], table_path)
 
     model_dir.mkdir(parents=True, exist_ok=True)
-    result["booster"].save_model(model_dir / "flood_model.json")
-    (model_dir / "flood_model.meta.json").write_text(json.dumps(meta, indent=1))
-    (model_dir / "README.md").write_text(report(meta))
+    stem = observed_model_stem()
+    result["booster"].save_model(model_dir / f"{stem}.json")
+    (model_dir / f"{stem}.meta.json").write_text(json.dumps(meta, indent=1))
+    (model_dir / observed_model_readme_filename()).write_text(report(meta))
 
     t = meta["test_results"]
     print(f"Model {meta['model_version']}: {data['rows']} rows, settings {meta['settings']}")

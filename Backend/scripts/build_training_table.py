@@ -35,6 +35,7 @@ sys.path.insert(0, str(BACKEND))
 from pymongo import MongoClient  # noqa: E402
 
 from app.core.config import settings  # noqa: E402
+from app.modules.day_calendar import observed_collection, observed_labels_filename  # noqa: E402
 from app.modules.prediction.dataset import COLUMNS, SPLITS, build_rows  # noqa: E402
 from app.modules.prediction.features import FEATURE_NAMES  # noqa: E402
 
@@ -55,7 +56,7 @@ def read_series(database, collection, field):
 
 
 def main():
-    labels = json.loads((DATA / "labels" / "district_flood_observations.json").read_text())
+    labels = json.loads((DATA / "labels" / observed_labels_filename()).read_text())
     static = {
         row["pcode"]: row
         for row in json.loads((DATA / "ml" / "district_static.json").read_text())["districts"]
@@ -63,8 +64,8 @@ def main():
 
     with MongoClient(settings.MONGODB_URI, tz_aware=True) as client:
         database = client[settings.MONGODB_DATABASE]
-        rain = read_series(database, "rain_daily", "precipitation_mm")
-        river = read_series(database, "river_discharge_daily", "discharge_m3s")
+        rain = read_series(database, observed_collection("rain_history"), "precipitation_mm")
+        river = read_series(database, observed_collection("river_history"), "discharge_m3s")
 
     print(f"Read rain for {len(rain)} sites, river flow for {len(river)} sites")
 

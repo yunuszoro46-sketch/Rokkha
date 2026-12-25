@@ -11,16 +11,15 @@ from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
 from uuid import uuid4
-from zoneinfo import ZoneInfo
 
 from pymongo import DESCENDING, ReturnDocument
 
 from app.core.config import settings
 from app.core.database import get_db
+from app.modules.day_calendar import DHAKA, observed_collection, observed_labels_filename
 
-DHAKA = ZoneInfo("Asia/Dhaka")
 BACKEND_DIR = Path(__file__).resolve().parents[3]
-LABELS_FILE = BACKEND_DIR / "data" / "labels" / "district_flood_observations.json"
+LABELS_FILE = BACKEND_DIR / "data" / "labels" / observed_labels_filename()
 ANNOUNCEMENTS = "announcements"
 
 OPEN_STATUSES = ["available", "accepted", "en_route", "arrived", "in_progress"]
@@ -154,7 +153,7 @@ async def data_sources() -> list[dict]:
         frequency="Daily; ERA5 arrives about 5 days late", format="Daily totals (mm) in MongoDB",
         attribution="Contains modified Copernicus Climate Change Service information",
         limitations="About 25 km grid; a best estimate of past weather, not a rain gauge.",
-        latest_raw=await _latest("rain_daily", "date"), run_kind="rain_history", expected_days=8,
+        latest_raw=await _latest(observed_collection("rain_history"), "date"), run_kind="rain_history", expected_days=8,
     )
     await dynamic(
         id="gfs_recent", name="Recent rain (last days)", category="Model input: rain",
@@ -162,7 +161,7 @@ async def data_sources() -> list[dict]:
         frequency="Daily", format="Daily totals (mm) in MongoDB",
         attribution="NOAA NCEP GFS via Open-Meteo",
         limitations="Weather-model values for the days ERA5 does not cover yet.",
-        latest_raw=await _latest("rain_recent_daily", "date"), run_kind="rain_recent", expected_days=2,
+        latest_raw=await _latest(observed_collection("rain_recent"), "date"), run_kind="rain_recent", expected_days=2,
     )
     await dynamic(
         id="gfs_forecast", name="Rain forecast (4 days)", category="Forecast: rain",
@@ -178,7 +177,7 @@ async def data_sources() -> list[dict]:
         frequency="Daily", format="Daily mean discharge (m³/s) in MongoDB",
         attribution="Copernicus EMS GloFAS",
         limitations="Modelled flow, not a gauge water level; no danger levels.",
-        latest_raw=await _latest("river_discharge_daily", "date", {"is_forecast": {"$ne": True}}), run_kind="river_history", expected_days=3,
+        latest_raw=await _latest(observed_collection("river_history"), "date", {"is_forecast": {"$ne": True}}), run_kind="river_history", expected_days=3,
     )
     await dynamic(
         id="glofas_forecast", name="River flow forecast (7 days)", category="Forecast: river (modelled)",
@@ -186,7 +185,7 @@ async def data_sources() -> list[dict]:
         frequency="Daily", format="Daily discharge forecast (m³/s) in MongoDB",
         attribution="Copernicus EMS GloFAS",
         limitations="Modelled forecast; shown on station charts only.",
-        latest_raw=await _latest("river_discharge_daily", "fetched_at", {"is_forecast": True}), run_kind="river_forecast", expected_days=1,
+        latest_raw=await _latest(observed_collection("river_forecast"), "fetched_at", {"is_forecast": True}), run_kind="river_forecast", expected_days=1,
     )
     await dynamic(
         id="model", name="Rokkha flood forecast", category="Model output",

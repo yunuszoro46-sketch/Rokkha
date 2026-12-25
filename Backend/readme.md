@@ -310,11 +310,12 @@ What the hosted copy is set to do (all in `render.yaml`):
 | Setting | Value | Why |
 | --- | --- | --- |
 | `PUBLIC_READ_ONLY` | `true` | Anyone on the internet can reach this server. In this mode ingestion runs, new predictions, weather records and saved locations are refused with **403**, and changing assets needs an admin login. Reading, the point checks, user accounts and rescue requests work normally |
-| `GROQ_API_KEY` / `GROQ_MODEL` | empty / `llama-3.1-8b-instant` | Optional. Lets `POST /assistant/explain` reword facts the page already holds (e.g. the flood-report chat) in plain English or Bangla. The model only sees the facts sent; any answer with a number not in them is dropped. Empty key = off, pages keep their own answers. Never a source of forecasts or places |
+| `GROQ_API_KEY` / `GROQ_MODEL` / `GROQ_FALLBACK_MODELS` | empty / `openai/gpt-oss-120b` / `openai/gpt-oss-20b,qwen/qwen3.8-27b` | Optional. A free Groq key allows a fixed number of questions a day per model, so the next one is asked when one is used up. Answers `POST /assistant/chat` and lets `POST /assistant/explain` reword facts the page already holds (e.g. the flood-report chat) in plain English or Bangla. The model only sees the facts sent; any answer with a number not in them is dropped. Empty key = off, pages keep their own answers. Never a source of forecasts or places |
 | `SOS_AI_SUMMARY` | `true` (default) | `true`: after a help request is saved, a short summary of the sender's own answers is written with Groq (needs `GROQ_API_KEY`) and stored beside the request for moderators. Name, phone and coordinates are never sent. On since 17 Dec 2026 by the project owner's decision; `false` is a kill switch and means nothing leaves the server. It shares redacted emergency text with a third party (Groq), and needs `GROQ_API_KEY` set on the server |
 | `DEMO_TEAMS_SELF_DISPATCH` | `false` (default) | `true`: demo teams go to demo people on their own (the old behaviour). `false`: only moderator assignments move them |
 | `OPS_ROAD_ROUTING` / `OPS_ROUTER_URL` | `true` / OSRM public server | Road distances for rescue recommendations; off (tests) or unreachable: straight line × 1.3, marked estimated |
 | `DEMO_WORLD_ENABLED` | `true` (default) | The Command centre's simulated people in need and 8 demo teams with rosters (same for every viewer, nothing stored per tick). Demo teams move when a moderator assigns them (see `DEMO_TEAMS_SELF_DISPATCH`) and answer assignments on their own. `false` switches them off; a real moderator can also toggle them with `PUT /ops/demo-world` |
+| `SCENARIO_LIVE` | `true` (default) | `true`: the map, Alerts, Home and Warnings show the real model's stored predictions (live mode), even while the demo world is on for the rescue panel. Set `false` only for an explicitly labelled demonstration of the simulated week |
 | `CORS_ORIGINS` | the Vercel address and localhost | Only these websites may call the API from a browser. Add the address here if the frontend moves |
 | Start command | `uvicorn app.main:app --host 0.0.0.0 --port $PORT` | One process, no `--reload` |
 | Region | Singapore | Closest to Bangladesh |
@@ -446,6 +447,31 @@ where more than half the sites fault stores nothing and fails the run with the r
 (`reanalysis_rain`, `weather_model_analysis`, `forecast_rain`, `modelled_river_discharge`), `ingestion_kind`, `processing_version` and `validation`. Run documents
 gain `validation: {accepted, flagged, rejected, sites_rejected}`. Recovery: upserts are idempotent by `_id`; a history piece reaching into the last 14 days is asked again for
 days the source had no value for yet (ERA5/GloFAS fill late); older missing days are not re-asked.
+
+**District outlook (next 5 and 15 days).** `GET /outlook/districts/{pcode}` returns, live and cached for an hour, the Open-Meteo daily rain forecast (16 days: mm and chance per day, 5- and 15-day totals, heavy days at 44 mm or more) and the GloFAS v4 river discharge forecast (30 days with ensemble median, p25–p75 and min–max) at the district's linked river cell, with whether that river is local. Each source fails on its own (`status: "unavailable"`). It is not a flood probability (`is_flood_probability: false`). Rain totals are shown only for complete windows; missing days and incomplete heavy-rain checks are marked. GloFAS values are not compared with past years because forecast-model changes can make them incomparable. 404 for an unknown district.
+
+**5-day rain watch.** `GET /outlook/watch` gives every district one word for the next 5 days, from the Open-Meteo best-match rain
+forecast (refreshed hourly; `stale: true` when an older copy is served): `stay_alert` (150 mm or more in 5 days), `watch` (a day with 44 mm
+or more, or 100 mm in 5 days), `none`, or `unknown` when days are missing. It is a rain signal, not a flood chance
+(`is_flood_probability: false`). Tested on ECMWF forecasts from 2024 and 2025 (`data/ml/experiments/m08_watch_signal.json`, protocol beside it):
+flagged districts were about 4 to 7 times as likely to start flooding within a week as the others, but most flags had no flood
+(6 to 7 of every 100 flagged days were followed by one) and it flagged 131 of 216 new floods in 2024 and 68 of 193 in 2025. The `watch` rule was
+chosen after seeing these results, and the live product uses a different forecast mix, so treat them as a guide.
+
+**Map pictures.** `GET /outlook/water-map` feeds the animated map: rain per district for today and 5 more days, and 9 river sites with
+their 3-day direction (`rising` at +10% or more, `falling` at -10%). `?flood=2020-07` replays 8 real days of a past flood from the stored archive
+(ERA5 rain, GloFAS flow, and `fuller_than_pct` against the other stored days). Missing stays missing; an unknown flood is 404. The flood-water
+pictures (`Frontend/public/geo/water/`) are made by `scripts/build_flood_water_maps.py` from the UNOSAT flood maps and the JRC 1-in-100-year depth map.
+
+**Live alerts.** `GET /alerts/live` is asked every minute by open pages. It joins three sources, each with its own `status`: the model's
+published alerts (April to November only), FFWC measured levels (at or over the danger line, close to it and rising, or rising fast) when the table is current, and the rain watch.
+A source that is old or failed is said, never read as quiet. It works only while a page is open; nothing is sent by SMS or push.
+
+**Site assistant.** `POST /assistant/chat` `{question, lang: "en"|"bn", history?}` answers any question about the site, floods, rain, rivers or a
+district; no login. The server collects the facts (site guide in `assistant/guide.py`, live alerts, today's levels, rain, rivers, last satellite look,
+flood history), Groq words them, and then: a sentence with a number that is not in the facts is dropped, and a promise such as "there will be no flood" or
+"it is safe" is replaced by an honest line. Phone numbers and emails are removed before anything is sent. When Groq is off or used up, the same facts are
+answered in plain sentences (`source: "rokkha"`). Limits: 15 questions a minute per visitor (429), 400 AI answers a day in total.
 
 **District evidence.** `GET /evidence/districts` lists the 64 districts (`forecast_supported`); `GET /evidence/districts/{pcode}?target_date=` returns one district's
 `forecast` (the stored prediction: `prediction_id` = `pcode|date`, `level`, `probability`, `model_version`, `issued_at`, `data_through`, `input_quality`), `alert`
@@ -779,13 +805,29 @@ the district report and the rescue panel all read it, so they always agree for a
 | --- | --- | --- |
 | GET | `/scenario` | Mode (`demo` / `live`), the scenario's `today`, and every day of the week (today −2 … +5) with each district's `level` and the day's `counts` |
 | GET | `/scenario/day?day=YYYY-MM-DD` | One day: the same rows and counts, plus `alerts`, and in demo mode `satellite`, `rain` and `facilities` |
+| GET | `/scenario/history` | The first past day that can be opened and the past flood periods, each with the day most districts were flooded |
+| GET | `/scenario/simulation?flood=` | A real past flood for the Simulated tab and "Watch a flood": 8 days, each level worked out from the data of the day before, with what satellites really saw (`simulated: true`) |
 | GET | `/scenario/rivers` | Daily river flow for the followed river sites (demo only; empty in live mode) |
 | GET | `/scenario/shelters` | Demo shelters near each demo rescue area (`demo: true`, name in English and Bangla, capacity, status); empty in live mode |
+
+**Past days.** `/scenario/day` also answers for any day from 31 January 2016 on. When no forecast was stored for that
+day it returns a *replay*: what the model says from data dated before that day only (`replay: true`, no issue time, no
+alerts). `observed` is each district's closest satellite pass within 6 days, and `comparison` counts floods caught,
+missed and false alarms. 2016-2021 are replayed by the same recipe trained without that year; 2022 set the model's
+thresholds, so it flatters a little; 2023 onwards was never seen by the model. Built offline by
+`scripts/forecasting/build_history.py` into `data/history/`; rerun it whenever the delivered model changes (a replay
+from another model version is not served).
+
+**Study m07 (December 2026), not promoted.** Refitting on every year to 2024 ranked 2025-26 floods no better (PR-AUC
+0.562 against 0.559) and nearly doubled false alarms at Danger (83 against 43), so the delivered model stays. Winter:
+6,181 passes over five winters gave 2 false alarms and one flood, which was missed; that is too few floods to call
+December to March tested. Results: `data/ml/experiments/m07_result.json` and `m07_dry_season.json`.
 
 - **Three levels** (`scenario/levels.py`, mirrored by `Frontend/src/lib/levels.ts`): `low` "Low risk", `get_ready`
   "Get ready", `danger` "Danger", plus `no_data`. They are the model's own `none` / `watch` / `alert` (cut-offs
   0.1818 and 0.375). Low risk is never called "safe".
-- **One switch**: demo mode is on when the demo world is on (`DEMO_WORLD_ENABLED` and the moderator's switch).
+- **One switch**: live mode is the default (`SCENARIO_LIVE=true`). Set it to `false` only for an explicitly labelled
+  demonstration; demo mode then follows the demo world (`DEMO_WORLD_ENABLED` and the moderator's switch).
   Demo = a fixed, labelled **simulated monsoon day, 14 July 2026** (`scenario/clock.py`); every answer says
   `"simulated": true`. Live = today in Bangladesh from the real model's stored predictions; nothing simulated is
   mixed in. The real `/predictions` and `/alerts` endpoints are unchanged.

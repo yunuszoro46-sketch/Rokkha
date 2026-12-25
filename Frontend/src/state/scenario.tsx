@@ -7,7 +7,7 @@
  */
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
-import { getScenarioDay, getScenarioWeek, type ScenarioDay, type ScenarioDayView, type ScenarioWeek } from "@/services/scenario";
+import { getScenarioDay, getScenarioHistory, getScenarioWeek, type PastPeriod, type ScenarioDay, type ScenarioDayView, type ScenarioWeek } from "@/services/scenario";
 
 interface ScenarioState {
   week: ScenarioWeek | null;
@@ -23,7 +23,17 @@ interface ScenarioState {
   view: ScenarioDayView | null;
   /** True when the week could not be loaded at all. */
   failed: boolean;
+  /** A day before this week, opened on the flood map only. Every other screen keeps `day`, so none shows an old flood as current. */
+  pastDay: string | null;
+  setPastDay: (day: string | null) => void;
+  past: PastState;
+  /** The first past day that can be opened (null = none), and past flood periods. */
+  firstDay: string | null;
+  periods: PastPeriod[];
 }
+
+/** The chosen past day's data. "loading" and "error" are said on the map; another day's data is never shown instead. */
+export type PastState = { status: "none" | "loading" | "error"; view: null } | { status: "ready"; view: ScenarioDayView };
 
 const Ctx = createContext<ScenarioState | null>(null);
 
@@ -55,15 +65,22 @@ export function ScenarioProvider({ children }: { children: React.ReactNode }) {
   const [day, setDayRaw] = useState("");
   const [district, setDistrictRaw] = useState<string | null>(null);
   const [view, setView] = useState<ScenarioDayView | null>(null);
+  const [firstDay, setFirstDay] = useState<string | null>(null);
+  const [periods, setPeriods] = useState<PastPeriod[]>([]);
+  const [pastDay, setPastDayRaw] = useState<string | null>(null);
+  const [past, setPast] = useState<PastState>({ status: "none", view: null });
 
   const clamp = useCallback((d: string, w: ScenarioWeek) => (d < w.start || d > w.end ? w.today : d), []);
 
   useEffect(() => {
     let alive = true;
-    getScenarioWeek()
-      .then((w) => {
+    Promise.all([getScenarioWeek(), getScenarioHistory()])
+      .then(([w, h]) => {
         if (!alive) return;
         const fromUrl = readUrl();
+        setFirstDay(h.first_day);
+        setPeriods(h.events);
+        if (fromUrl.day && h.first_day && fromUrl.day >= h.first_day && fromUrl.day < w.start) setPastDayRaw(fromUrl.day);
         setWeek(w);
         setDayRaw(fromUrl.day ? clamp(fromUrl.day, w) : w.today);
         setDistrictRaw(fromUrl.district);
@@ -80,15 +97,28 @@ export function ScenarioProvider({ children }: { children: React.ReactNode }) {
       if (!week) return;
       const fromUrl = readUrl();
       setDayRaw(fromUrl.day ? clamp(fromUrl.day, week) : week.today);
+      setPastDayRaw(fromUrl.day && firstDay && fromUrl.day >= firstDay && fromUrl.day < week.start ? fromUrl.day : null);
       setDistrictRaw(fromUrl.district);
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
-  }, [week, clamp]);
+  }, [week, clamp, firstDay]);
 
   useEffect(() => {
-    if (week && day) writeUrl(day, district, week.today);
-  }, [week, day, district]);
+    if (week && day) writeUrl(pastDay ?? day, district, week.today);
+  }, [week, day, pastDay, district]);
+
+  useEffect(() => {
+    if (!pastDay) { setPast({ status: "none", view: null }); return; }
+    let alive = true;
+    setPast({ status: "loading", view: null });
+    getScenarioDay(pastDay)
+      .then((v) => alive && setPast({ status: "ready", view: v }))
+      .catch(() => alive && setPast({ status: "error", view: null }));
+    return () => {
+      alive = false;
+    };
+  }, [pastDay]);
 
   useEffect(() => {
     if (!day) return;
@@ -101,13 +131,17 @@ export function ScenarioProvider({ children }: { children: React.ReactNode }) {
     };
   }, [day]);
 
-  const setDay = useCallback((d: string) => setDayRaw((cur) => (week ? clamp(d, week) : cur)), [week, clamp]);
+  const setDay = useCallback((d: string) => {
+    setPastDayRaw(null);
+    setDayRaw((cur) => (week ? clamp(d, week) : cur));
+  }, [week, clamp]);
+  const setPastDay = useCallback((d: string | null) => setPastDayRaw(d && week && firstDay && d >= firstDay && d < week.start ? d : null), [week, firstDay]);
   const setDistrict = useCallback((p: string | null) => setDistrictRaw(p), []);
 
   const dayData = useMemo(() => week?.days.find((d) => d.date === day) ?? null, [week, day]);
   const value = useMemo<ScenarioState>(
-    () => ({ week, day, setDay, district, setDistrict, dayData, view: view && view.date === day ? view : null, failed }),
-    [week, day, setDay, district, setDistrict, dayData, view, failed]
+    () => ({ week, day, setDay, district, setDistrict, dayData, view: view && view.date === day ? view : null, failed, pastDay, setPastDay, past, firstDay, periods }),
+    [week, day, setDay, district, setDistrict, dayData, view, failed, pastDay, setPastDay, past, firstDay, periods]
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

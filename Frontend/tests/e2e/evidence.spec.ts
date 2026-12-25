@@ -25,6 +25,7 @@ test("an alert's evidence panel shows the same ids, level and status as the Aler
   const first = alerts.alerts[0];
 
   await open(page, ALERT_DAY);
+  await page.getByTestId(`alert-open-${first.district.pcode}`).click();
   const disclosure = page.getByTestId(`evidence-disclosure-${first.district.pcode}`);
   await expect(disclosure).toBeVisible({ timeout: 30_000 });
   await disclosure.getByText("Evidence behind this alert").click();
@@ -131,6 +132,9 @@ test("keyboard: the evidence disclosure opens with Enter and the panel's details
   const alerts = await (await request.get(`${API}/alerts?target_date=${ALERT_DAY}&min_level=watch`)).json();
   const pcode = alerts.alerts[0].district.pcode;
   await open(page, ALERT_DAY);
+  const more = page.getByTestId(`alert-open-${pcode}`);
+  await more.focus();
+  await page.keyboard.press("Enter");
   const summary = page.getByTestId(`evidence-disclosure-${pcode}`).locator("summary");
   await summary.focus();
   await expect(summary).toBeFocused();

@@ -17,8 +17,10 @@ from datetime import date, datetime, timedelta, timezone
 
 from app.modules.alerts import history as alert_history
 from app.modules.alerts import policy
+from app.modules.day_calendar import observed_collection
 from app.modules.geospatial import river_links
 from app.modules.geospatial.repository import get_district_hazard_shares, get_satellite_observations
+from app.modules.history import replay
 from app.modules.ingestion import freshness
 from app.modules.ingestion.repository import latest_forecast_values
 from app.modules.prediction.repository import daily_values, get_static
@@ -66,8 +68,11 @@ def _forecast_section(prediction: dict | None, target: date, thresholds) -> dict
         return {**common, "status": status, "reason": prediction.get("reason"), "level": None, "probability": None,
                 "message": "This district has no model forecast. That is not a low-risk result."}
 
+    replayed = bool(prediction.get("replay"))
+
     return {**common, "status": "available", "reason": None, "level": prediction.get("alert_level"),
-            "probability": prediction.get("probability"), "message": None}
+            "probability": prediction.get("probability"), "replay": replayed,
+            "message": "A replay: what the model says about this past day from earlier data only. It was never issued." if replayed else None}
 
 
 async def _alert_section(prediction: dict | None, target: date, pcode: str, now: datetime) -> dict:
@@ -80,6 +85,10 @@ async def _alert_section(prediction: dict | None, target: date, pcode: str, now:
                 "message": "No forecast, so no alert decision exists for this district and day."}
 
     level = prediction.get("alert_level")
+
+    if prediction.get("replay"):
+        return {"status": "none", "alert_id": None, "level": level, "lifecycle": None, "day": day, "history": events,
+                "message": "This day is a replay. No alert was issued."}
 
     if level not in ("watch", "alert"):
         return {"status": "none", "alert_id": None, "level": level, "lifecycle": None, "day": day, "history": events,
@@ -250,13 +259,15 @@ async def district_evidence(pcode: str, target: date, now: datetime | None = Non
 
     # The same stored documents /predictions and /alerts read.
     stored = await stored_predictions(target)
+    if stored is None and target < now.astimezone(policy.DHAKA).date():
+        stored = replay.predictions(target)
     prediction = next((p for p in (stored or {"predictions": []})["predictions"] if p["pcode"] == pcode), None)
     thresholds = (stored or {}).get("alert_thresholds")
 
     rain_window = None
     if prediction is None or not prediction.get("features"):
-        rain_window = (await daily_values("rain_daily", "precipitation_mm", [static["rain_site_id"]], target - timedelta(days=31), target - timedelta(days=1))).get(static["rain_site_id"])
-        recent = (await daily_values("rain_recent_daily", "precipitation_mm", [static["rain_site_id"]], target - timedelta(days=31), target - timedelta(days=1))).get(static["rain_site_id"], {})
+        rain_window = (await daily_values(observed_collection("rain_history"), "precipitation_mm", [static["rain_site_id"]], target - timedelta(days=31), target - timedelta(days=1))).get(static["rain_site_id"])
+        recent = (await daily_values(observed_collection("rain_recent"), "precipitation_mm", [static["rain_site_id"]], target - timedelta(days=31), target - timedelta(days=1))).get(static["rain_site_id"], {})
         merged = {**{d: v for d, v in recent.items() if v is not None}, **{d: v for d, v in (rain_window or {}).items() if v is not None}}
         rain_window = merged or None
 
