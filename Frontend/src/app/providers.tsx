@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "sonner";
+import { LiveAlertsProvider } from "@/state/liveAlerts";
 import { ScenarioProvider } from "@/state/scenario";
 
 export function Providers({ children }: { children: React.ReactNode }) {
@@ -21,7 +22,9 @@ export function Providers({ children }: { children: React.ReactNode }) {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <ScenarioProvider>{children}</ScenarioProvider>
+      <ScenarioProvider>
+        <LiveAlertsProvider>{children}</LiveAlertsProvider>
+      </ScenarioProvider>
       <Toaster position="top-right" richColors />
     </QueryClientProvider>
   );

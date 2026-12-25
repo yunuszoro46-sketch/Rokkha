@@ -6,6 +6,8 @@
 // docs/ROKKHA_DESIGN_SYSTEM.md §2 (MapLibre needs literal colours). Missing data is always its own class,
 // drawn grey with a dashed edge, never "low".
 
+import { WATCH } from "@/lib/watchText";
+import type { WatchSignal } from "@/services/outlook";
 import type { DistrictPrediction } from "../../types/api";
 import { RIVER_PAUSED_TEXT, riverComparisonPaused } from "../../lib/riverBreak";
 
@@ -18,7 +20,7 @@ export const GROUP_LABEL: Record<LayerGroup, { en: string; bn: string }> = {
   geography: { en: "Geography", bn: "ভূগোল" },
   impact: { en: "Exposure", bn: "ঝুঁকিতে কী আছে" },
 };
-export type LayerId = "situation" | "forecast" | "observed" | "history" | "rain" | "rainfc" | "river" | "hazard";
+export type LayerId = "situation" | "forecast" | "observed" | "history" | "rain" | "rainfc" | "watch5" | "river" | "hazard";
 
 export type Words = { en: string; bn: string };
 
@@ -70,6 +72,8 @@ export interface LayerData {
   history: Map<string, HistoryRow> | null;
   /** null = not loaded yet; empty map = loaded, nothing stored. */
   rainForecast?: Map<string, RainForecastRow> | null;
+  /** 5-day rain watch by district. null = loading; empty = not available, or a past day. */
+  rainWatch?: Map<string, WatchSignal> | null;
   /** Stored model forecasts from the server (never the simulated week). null = loading; empty = none recent. */
   realPredictions?: Map<string, DistrictPrediction> | null;
 }
@@ -139,7 +143,7 @@ export const LAYERS: LayerDef[] = [
       { id: "ready", color: "#F5A623", label: W("Get ready: flooding possible", "প্রস্তুত থাকুন: বন্যা হতে পারে") },
       { id: "rain", color: "#7C3AED", label: W("Heavy rain coming (75 mm+)", "ভারী বৃষ্টি আসছে (৭৫ মিমি+)") },
       { id: "river", color: "#0F9D9A", label: W("River running high", "নদীতে প্রবাহ বেশি") },
-      { id: "calm", color: "#CFE0D3", label: W("Nothing unusual in the data", "তথ্যে অস্বাভাবিক কিছু নেই") },
+      { id: "calm", color: "#CFE0D3", label: W("No flood signs found", "বন্যার লক্ষণ পাওয়া যায়নি") },
       { id: "seasonal", color: "#94A3B8", label: W("Out-of-season estimate · experimental", "পরীক্ষিত মৌসুমের বাইরের অনুমান · পরীক্ষামূলক") },
       { id: "snone", color: NODATA, label: W("No recent data", "সাম্প্রতিক তথ্য নেই"), nodata: true },
     ],
@@ -159,6 +163,8 @@ export const LAYERS: LayerDef[] = [
       if (inSeason?.alert_level === "watch") return { cls: "ready", text: W("Get ready: flooding possible", "প্রস্তুত থাকুন: বন্যা হতে পারে") };
       if (rain != null && rain >= HEAVY_RAIN_MM) return { cls: "rain", text: W(`Heavy rain coming: ${Math.round(rain)} mm`, `ভারী বৃষ্টি আসছে: ${num(Math.round(rain), true)} মিমি`) };
       if (river != null && river >= HIGH_RIVER_RATIO) return { cls: "river", text: W(`River ×${river.toFixed(1)} its usual flow`, `নদীতে স্বাভাবিকের ×${num(river.toFixed(1), true)} প্রবাহ`) };
+      // Outside the tested season a recent satellite look says more than an experimental score.
+      if (pass && scored && !inValidatedSeason(scored.target_date)) return { cls: "calm", text: W("No flood water in the last satellite look", "শেষ স্যাটেলাইট দেখায় বন্যার পানি নেই") };
       if (scored && !inValidatedSeason(scored.target_date)) return { cls: "seasonal", text: W("Experimental out-of-season estimate", "পরীক্ষিত মৌসুমের বাইরের পরীক্ষামূলক অনুমান") };
       if (scored || pass) return { cls: "calm", text: W("Nothing unusual in the data", "তথ্যে অস্বাভাবিক কিছু নেই") };
       return { cls: "snone", text: W("No recent data", "সাম্প্রতিক তথ্য নেই") };
@@ -326,6 +332,34 @@ export const LAYERS: LayerDef[] = [
       const mm = Math.round(v);
       const part = r.hours_covered < 72 ? ` (${r.hours_covered} h)` : "";
       return { cls, text: W(`${mm} mm${part}`, `${num(mm, true)} মিমি${part ? ` (${num(r.hours_covered, true)} ঘ.)` : ""}`) };
+    },
+  },
+  {
+    id: "watch5",
+    group: "weather",
+    kind: "forecast",
+    label: W("Rain watch, next 5 days", "বৃষ্টির দিকে নজর, সামনের ৫ দিন"),
+    short: W("5-day watch", "৫ দিনের নজর"),
+    what: W(
+      "Districts where the rain forecast says to look out: a day with 44 mm or more, or 100 mm in 5 days (Keep watch), or 150 mm in 5 days (Stay alert). A rain forecast, not a flood level or a flood chance.",
+      "যেসব জেলায় বৃষ্টির পূর্বাভাস নজর রাখতে বলে: এক দিনে ৪৪ মিমি বা ৫ দিনে ১০০ মিমি (নজর রাখুন), অথবা ৫ দিনে ১৫০ মিমি (সতর্ক থাকুন)। এটি বৃষ্টির পূর্বাভাস, বন্যার মাত্রা বা সম্ভাবনা নয়।"
+    ),
+    source: W("Open-Meteo best-match weather forecast, updated hourly", "Open-Meteo আবহাওয়ার পূর্বাভাস, প্রতি ঘণ্টায়"),
+    dateDependent: false,
+    latest: true,
+    needs: "rainforecast",
+    classes: [
+      { id: "wstay_alert", color: WATCH.stay_alert.color, label: W(WATCH.stay_alert.en, WATCH.stay_alert.bn) },
+      { id: "wwatch", color: WATCH.watch.color, label: W(WATCH.watch.en, WATCH.watch.bn) },
+      { id: "wnone", color: WATCH.none.color, label: W(WATCH.none.en, WATCH.none.bn) },
+      { id: "wunknown", color: NODATA, label: W("No forecast", "পূর্বাভাস নেই"), nodata: true },
+    ],
+    value: (pcode, d) => {
+      if (d.rainWatch == null) return { cls: "wunknown", text: W("Loading…", "লোড হচ্ছে…") };
+      const w = d.rainWatch.get(pcode);
+      if (!w || w.level === "unknown") return { cls: "wunknown", text: W("No forecast", "পূর্বাভাস নেই") };
+      const mm = Math.round(w.total_mm ?? 0);
+      return { cls: `w${w.level}`, text: W(`${WATCH[w.level].en} · ${mm} mm in 5 days`, `${WATCH[w.level].bn} · ৫ দিনে ${num(mm, true)} মিমি`) };
     },
   },
   {

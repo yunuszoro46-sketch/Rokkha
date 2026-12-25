@@ -127,10 +127,10 @@ export function TodayGlance({ bn }: { bn: boolean }) {
 
   return (
     <section aria-label={tr("Today at a glance", "আজ এক নজরে")} className="grid gap-3" data-testid="today-glance">
-      <Card testid="glance-rain" icon={CloudRain} iconClass="bg-rk-info-soft text-rk-river-text" title={tr("Rain, next 24 hours", "বৃষ্টি, আগামী ২৪ ঘণ্টা")} kindLabel={tr("Forecast", "পূর্বাভাস")} href="/hydro?section=rain" foot={rainFoot}>
+      <Card testid="glance-rain" icon={CloudRain} iconClass="bg-rk-info-soft text-rk-river-text" title={tr("Rain, next 24 hours", "বৃষ্টি, আগামী ২৪ ঘণ্টা")} kindLabel={tr("Forecast", "পূর্বাভাস")} href="/map?view=rain" foot={rainFoot}>
         {rainBody}
       </Card>
-      <Card testid="glance-rivers" icon={Waves} iconClass="bg-rk-brand-soft text-rk-brand-strong" title={tr("River flow", "নদীর প্রবাহ")} kindLabel={tr("Modelled", "মডেলের অনুমান")} href="/hydro?section=rivers" foot={riverFoot}>
+      <Card testid="glance-rivers" icon={Waves} iconClass="bg-rk-brand-soft text-rk-brand-strong" title={tr("River flow", "নদীর প্রবাহ")} kindLabel={tr("Modelled", "মডেলের অনুমান")} href="/map?view=rivers" foot={riverFoot}>
         {riverBody}
       </Card>
     </section>

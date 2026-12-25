@@ -14,6 +14,7 @@
 // and modelled hazard shares (src/data/district_flood_history.json), district list and model coverage are
 // static records. Other network use: map tiles and static files under /geo.
 
+import { getCountryWatch, type WatchSignal } from "@/services/outlook";
 import { MappedPlacesNear } from "@/components/map/MappedPlacesNear";
 import { getAllOfficialShelters, SHELTER_CATEGORY, type ShelterCategory } from "@/services/official";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -753,6 +754,14 @@ const FloodMapView: React.FC<Props & { week: ScenarioWeek }> = ({ lang, week, on
     getRainForecastSummary(72).then((d) => { if (!cancelled) setRealRain((d?.districts as RainForecastRow[] | undefined) ?? []); }).catch(() => { if (!cancelled) setRealRain([]); });
     return () => { cancelled = true; };
   }, []);
+  const [realWatch, setRealWatch] = useState<Map<string, WatchSignal> | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    getCountryWatch().then((r) => { if (!cancelled) setRealWatch(new Map(r.kind === "ok" ? r.data.districts.map((d) => [d.pcode, d]) : [])); });
+    return () => { cancelled = true; };
+  }, []);
+  // Always the next 5 days from now, so a past day has none.
+  const rainWatch = useMemo(() => (isPast ? new Map<string, WatchSignal>() : realWatch), [isPast, realWatch]);
   const satellite = useMemo(() => {
     if (futureDay) return new Map<string, SatelliteLatest>();
     if (!realSat) return null;
@@ -900,8 +909,8 @@ const FloodMapView: React.FC<Props & { week: ScenarioWeek }> = ({ lang, week, on
   const layer = getLayer(layerId);
   const predictionMap = useMemo(() => new Map(dayData.predictions.map((p) => [p.pcode, p])), [dayData]);
   const data: LayerData = useMemo(
-    () => ({ predictions: predictionMap, forecastLoaded: true, satellite, history, rainForecast, realPredictions: realForecast?.rows ?? null }),
-    [predictionMap, satellite, history, rainForecast, realForecast]
+    () => ({ predictions: predictionMap, forecastLoaded: true, satellite, history, rainForecast, rainWatch, realPredictions: realForecast?.rows ?? null }),
+    [predictionMap, satellite, history, rainForecast, rainWatch, realForecast]
   );
   const issuedAt = dayData.predictions.find((p) => p.issued_at)?.issued_at;
   const byPcode = useMemo(() => new Map((index || []).map((p) => [p.pcode, p])), [index]);
@@ -2379,8 +2388,8 @@ const FloodMapView: React.FC<Props & { week: ScenarioWeek }> = ({ lang, week, on
     if (L.id === "situation") return { en: "Real data from the server", bn: "সার্ভারের প্রকৃত তথ্য", tone: "bg-rk-success-soft text-rk-success" };
     if (L.id === "history" || L.id === "hazard") return { en: "Fixed record", bn: "স্থায়ী রেকর্ড", tone: "bg-rk-secondary text-rk-clay-text" };
     if (L.id === "observed" && isForecastDay) return { en: "No pass yet for this day", bn: "এই দিনের ছবি এখনো নেই", tone: "bg-rk-secondary text-rk-muted" };
-    if (L.id === "observed" || L.id === "rainfc") {
-      const rows = L.id === "observed" ? satellite : rainForecast;
+    if (L.id === "observed" || L.id === "rainfc" || L.id === "watch5") {
+      const rows = L.id === "observed" ? satellite : L.id === "watch5" ? rainWatch : rainForecast;
       if (rows === null) return { en: "Loading…", bn: "লোড হচ্ছে…", tone: "bg-rk-secondary text-rk-muted" };
       if (rows.size === 0) return { en: "Not available", bn: "পাওয়া যাচ্ছে না", tone: "border border-dashed border-rk-muted text-rk-muted" };
       if (L.id === "observed" && sampleParts.includes("satellite")) return { ...STATUS.saved, tone: STATUS_TONE.saved };
@@ -2560,7 +2569,7 @@ const FloodMapView: React.FC<Props & { week: ScenarioWeek }> = ({ lang, week, on
   const FACT_GROUPS: { title: { en: string; bn: string }; ids: LayerId[] }[] = [
     { title: { en: "Conditions now", bn: "এখনকার অবস্থা" }, ids: ["observed"] },
     { title: { en: "Forecast", bn: "পূর্বাভাস" }, ids: ["forecast"] },
-    { title: { en: "Rain and rivers", bn: "বৃষ্টি ও নদী" }, ids: ["rain", "rainfc", "river"] },
+    { title: { en: "Rain and rivers", bn: "বৃষ্টি ও নদী" }, ids: ["rain", "rainfc", "watch5", "river"] },
     { title: { en: "Background", bn: "পটভূমি" }, ids: ["history", "hazard"] },
   ];
 const factRow = (id: LayerId, pcode: string) => {
@@ -3838,6 +3847,9 @@ const PanelBody = ({ only }: { only?: "status" | "layers" } = {}) => {
     rainfc: {
       desc: { en: "Short-range precipitation forecast", bn: "স্বল্পমেয়াদী বৃষ্টির পূর্বাভাস" },
     },
+    watch5: {
+      desc: { en: "Where heavy rain says to look out", bn: "ভারী বৃষ্টির কারণে কোথায় নজর রাখবেন" },
+    },
     river: {
       desc: { en: "Modelled river flow vs its 30-day average", bn: "মডেলের নদী-প্রবাহ বনাম ৩০ দিনের গড়" },
     },
@@ -3960,9 +3972,9 @@ const PanelBody = ({ only }: { only?: "status" | "layers" } = {}) => {
               </div>
             </details>
 
-            <details open={layerId === "rain" || layerId === "rainfc"} className={sectionCls}>
+            <details open={layerId === "rain" || layerId === "rainfc" || layerId === "watch5"} className={sectionCls}>
               <summary className={summaryCls}>{tr("Rainfall distribution map", "বৃষ্টিপাতের মানচিত্র")}{chevron}</summary>
-              <div className="space-y-1.5 p-2.5">{radios(["rain", "rainfc"])}</div>
+              <div className="space-y-1.5 p-2.5">{radios(["watch5", "rainfc", "rain"])}</div>
             </details>
 
             <details open={layerId === "river"} className={sectionCls}>
@@ -4105,7 +4117,10 @@ const peakDay = scenario.days
   .reduce<DemoDay | null>((best, d) => (d.counts[2] > dangerCount && (!best || d.counts[2] > best.counts[2]) ? d : best), null);
 const isTodayChosen = day === today;
 const hasForecast = dayData.prob.size > 0;
-const headline = isPast && past.status === "loading"
+const ownTopic = !isNow && !ffwcMode && layerId !== "forecast" && !layer.dateDependent; // rain, satellite, history: not about a forecast day
+const headline = ownTopic
+  ? (bn ? layer.label.bn : layer.label.en)
+  : isPast && past.status === "loading"
   ? tr("Loading that day…", "সেই দিনের তথ্য লোড হচ্ছে…")
   : !hasForecast
   ? tr("No forecast was issued for this day", "এই দিনের জন্য কোনো পূর্বাভাস দেওয়া হয়নি")
@@ -4514,7 +4529,7 @@ return (
                     );
                   })()}
                   <dl className="mt-3 space-y-2.5 text-[13px]">
-                    {(["observed", "rainfc"] as LayerId[]).map((id) => {
+                    {(["observed", "rainfc", "watch5"] as LayerId[]).map((id) => {
                       const L = getLayer(id);
                       const v = L.value(sel.district!.pcode, data, bn);
                       return <div key={id}><dt className="font-semibold text-rk-forest">{bn ? L.label.bn : L.label.en}</dt><dd className="text-rk-ink">{bn ? v.text.bn : v.text.en}</dd></div>;
@@ -4572,7 +4587,7 @@ return (
           {!isPast && <button type="button" onClick={() => setLayerId("forecast")} className="mt-2.5 min-h-10 w-full rounded-xl border border-rk-line bg-white text-[13.5px] font-bold text-rk-forest hover:bg-rk-secondary">{week.simulated ? tr("See the simulated flood week", "সিমুলেটেড বন্যার সপ্তাহ দেখুন") : tr("See the model's week", "মডেলের সপ্তাহ দেখুন")}</button>}
         </div>
       )}
-      <div className={`${routeMode || isNow ? "hidden" : "hidden lg:block"} absolute right-3 top-3 z-20 w-[320px] rounded-2xl border border-rk-line bg-white p-3.5 shadow-[var(--rk-shadow-float)]`} role="group" aria-label={tr("Choose a forecast day", "পূর্বাভাসের দিন বেছে নিন")}>
+      <div className={`${routeMode || isNow || ownTopic ? "hidden" : "hidden lg:block"} absolute right-3 top-3 z-20 w-[320px] rounded-2xl border border-rk-line bg-white p-3.5 shadow-[var(--rk-shadow-float)]`} role="group" aria-label={tr("Choose a forecast day", "পূর্বাভাসের দিন বেছে নিন")}>
         <div className="flex items-center gap-2">
           <h2 className="flex-1 text-[15px] font-bold text-rk-forest">{isPast ? dateLabel : tr("Danger districts by day", "দিন অনুযায়ী বিপদের জেলা")}</h2>
           {!isPast && <button

@@ -114,6 +114,7 @@ test("the alert card says what is expected, why it matters, what to do, its basi
   await page.addInitScript(() => localStorage.setItem("rokkha_lang", "en"));
   await page.goto(`/alerts?adate=${ALERT_DAY}`);
   await expect(page.getByTestId("stored-alerts")).toBeVisible({ timeout: 30_000 });
+  await page.getByTestId(/^alert-open-/).first().click();
   const first = page.getByTestId(/^alert-basis-/).first();
   await expect(first).toContainText("Forecast, not an observation");
   await expect(first).toContainText("district-wide");

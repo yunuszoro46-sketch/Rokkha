@@ -188,3 +188,28 @@ export function getScenarioShelters(): Promise<ScenarioShelter[]> {
     });
   return shelters;
 }
+
+/** A real past flood played day by day (GET /scenario/simulation). Real dates and data; always labelled as simulated. */
+export interface FloodChoice { id: string; day: string; name: string; name_bn: string }
+export type SimulationDay = ScenarioDay & { comparison: DayComparison };
+export interface Simulation {
+  simulated: true;
+  flood: FloodChoice;
+  floods: FloodChoice[];
+  today: string;
+  days: SimulationDay[];
+  before: SimulationDay;
+  rivers: RiverSeries[];
+}
+
+const simulations = new Map<string, Promise<Simulation>>();
+
+export function getSimulation(flood = ""): Promise<Simulation> {
+  let found = simulations.get(flood);
+  if (!found) {
+    found = getJson<Simulation>(`/scenario/simulation${flood ? `?flood=${encodeURIComponent(flood)}` : ""}`);
+    found.catch(() => simulations.delete(flood));
+    simulations.set(flood, found);
+  }
+  return found;
+}

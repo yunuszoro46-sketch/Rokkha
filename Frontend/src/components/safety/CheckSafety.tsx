@@ -22,7 +22,8 @@ import type { ActionIcon, SafetyKind } from "@/lib/safetyResult";
 import { EVENT_WORD, NOT_OFFICIAL, STATUS_WORD, levelName } from "@/lib/alertText";
 import { DistrictEvidence } from "../evidence/DistrictEvidence";
 import type { NavAction } from "../site/SiteNavigation";
-import { getDistrictOutlook, type DistrictOutlook } from "@/services/outlook";
+import { WATCH, watchSentence } from "@/lib/watchText";
+import { getDistrictOutlook, type DistrictOutlook, type WatchSignal } from "@/services/outlook";
 import { useScenario } from "@/state/scenario";
 import { DistrictMiniMap } from "./DistrictMiniMap";
 import { RiverCard, WeatherCard, type Span } from "./OutlookPanel";
@@ -220,7 +221,7 @@ export function CheckSafety({ lang, onAction }: { lang: Language; onAction: (a: 
               </SafetyCard>
               <div className="grid min-w-0 content-start gap-4">
                 {past ? <PastConditions e={e} bn={bn} />
-                  : o ? <><WeatherCard data={o} name={name} bn={bn} span={span} onSpan={setSpan} /><RiverCard data={o} bn={bn} span={span} /></>
+                  : o ? <>{o.watch && <WatchLine w={o.watch} bn={bn} />}<WeatherCard data={o} name={name} bn={bn} span={span} onSpan={setSpan} /><RiverCard data={o} bn={bn} span={span} /></>
                   : outlook && outlook.kind !== "ok" ? <p className="rounded-2xl border border-rk-line bg-white p-4 text-[14px] text-rk-ink" data-testid="cs-outlook-error">{tr("The rain and river outlook could not be loaded right now. This is not the same as no rain.", "এই মুহূর্তে বৃষ্টি ও নদীর পূর্বাভাস পাওয়া যায়নি। এর মানে বৃষ্টি নেই, তা নয়।")}</p>
                   : <Skeleton className="h-80 w-full" label={tr("Loading the outlook", "পূর্বাভাস লোড হচ্ছে")} />}
               </div>
@@ -304,6 +305,20 @@ export function pastHeadline(e: Evidence, r: { satellite?: { ageDays: number | n
 }
 
 /** What Rokkha has for this district and day. Amber means missing, old or partial; it is never hidden. */
+/** The 5-day rain watch for this district, in its own colours. Not a flood level. */
+function WatchLine({ w, bn }: { w: WatchSignal; bn: boolean }) {
+  const look = WATCH[w.level];
+  return (
+    <a href="/alerts?source=stored#rain-watch" data-testid="cs-watch" className="flex items-start gap-3 rounded-2xl p-4 hover:shadow-sm" style={{ background: look.soft, borderLeft: `6px solid ${look.color}` }}>
+      <CloudRain className="mt-0.5 h-6 w-6 shrink-0" style={{ color: look.ink }} aria-hidden="true" />
+      <span>
+        <span className="block text-[13px] font-bold" style={{ color: look.ink }}>{bn ? "সামনের ৫ দিন" : "Next 5 days"}: {look[bn ? "bn" : "en"]}</span>
+        <span className="block text-[14.5px] font-semibold leading-snug text-rk-forest">{watchSentence(w, bn)}</span>
+      </span>
+    </a>
+  );
+}
+
 function DataTiles({ e, r, o, past, waiting, bn }: { e: Evidence; r: ReturnType<typeof safetyResult>; o: DistrictOutlook | null; past: boolean; waiting: boolean; bn: boolean }) {
   const tr = (en: string, b: string) => (bn ? b : en);
   const available = tr("Available", "আছে"), partial = tr("Partial", "আংশিক"), missing = tr("Missing", "নেই");

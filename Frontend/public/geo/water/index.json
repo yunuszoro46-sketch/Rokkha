@@ -1,0 +1,105 @@
+{
+ "bounds": [
+  87.998171,
+  20.580333,
+  92.688171,
+  26.6445
+ ],
+ "events": [
+  {
+   "id": "2016-07-monsoon",
+   "file": "/geo/water/2016-07-monsoon.png",
+   "name": "Monsoon flood, central and eastern Bangladesh",
+   "start": "2016-06-30",
+   "end": "2016-07-24",
+   "area_sqkm": 10830,
+   "looked_share": 0.3
+  },
+  {
+   "id": "2017-08-monsoon",
+   "file": "/geo/water/2017-08-monsoon.png",
+   "name": "Monsoon flood, central, northern and southern Bangladesh",
+   "start": "2017-08-12",
+   "end": "2017-08-22",
+   "area_sqkm": 21492,
+   "looked_share": 0.35
+  },
+  {
+   "id": "2018-06-sylhet",
+   "file": "/geo/water/2018-06-sylhet.png",
+   "name": "Flash flood, Sylhet Division",
+   "start": "2018-06-15",
+   "end": "2018-06-15",
+   "area_sqkm": 5968,
+   "looked_share": 0.09
+  },
+  {
+   "id": "2020-05-cyclone-amphan",
+   "file": "/geo/water/2020-05-cyclone-amphan.png",
+   "name": "Cyclone Amphan, Khulna Division",
+   "start": "2020-05-25",
+   "end": "2020-05-31",
+   "area_sqkm": 1367,
+   "looked_share": 0.05
+  },
+  {
+   "id": "2020-07-monsoon",
+   "file": "/geo/water/2020-07-monsoon.png",
+   "name": "Monsoon flood, nationwide",
+   "start": "2020-07-09",
+   "end": "2020-08-08",
+   "area_sqkm": 30623,
+   "looked_share": 0.74
+  },
+  {
+   "id": "2021-07-chattogram",
+   "file": "/geo/water/2021-07-chattogram.png",
+   "name": "Flood, Chattogram Division",
+   "start": "2021-07-27",
+   "end": "2021-08-10",
+   "area_sqkm": 8471,
+   "looked_share": 0.13
+  },
+  {
+   "id": "2022-05-northeast",
+   "file": "/geo/water/2022-05-northeast.png",
+   "name": "Flood, Sylhet and north-east Bangladesh",
+   "start": "2022-05-25",
+   "end": "2022-06-21",
+   "area_sqkm": 15424,
+   "looked_share": 0.39
+  },
+  {
+   "id": "2024-05-cyclone-remal",
+   "file": "/geo/water/2024-05-cyclone-remal.png",
+   "name": "Cyclone Remal, southern Bangladesh",
+   "start": "2024-06-01",
+   "end": "2024-06-01",
+   "area_sqkm": 1030,
+   "looked_share": 0.34
+  },
+  {
+   "id": "2024-06-monsoon",
+   "file": "/geo/water/2024-06-monsoon.png",
+   "name": "Monsoon flood, Sylhet then nationwide",
+   "start": "2024-06-19",
+   "end": "2024-07-23",
+   "area_sqkm": 17284,
+   "looked_share": 0.96
+  },
+  {
+   "id": "2024-08-eastern",
+   "file": "/geo/water/2024-08-eastern.png",
+   "name": "Flash flood, eastern Bangladesh",
+   "start": "2024-08-18",
+   "end": "2024-09-04",
+   "area_sqkm": 13466,
+   "looked_share": 0.96
+  }
+ ],
+ "possible": {
+  "file": "/geo/water/possible.png",
+  "return_period_years": 100
+ },
+ "attribution": "Flood water: UNOSAT (CC BY-SA). Modelled depth: JRC, \u00a9 European Union."
+}
