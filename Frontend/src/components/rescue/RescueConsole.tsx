@@ -3,28 +3,22 @@
 // The rescue panel. Only for rescue teams and moderators: everyone else sees
 // the Rescue login (one click, no password) instead. Inside, one clear row of
 // panels, all reading the same shared live data:
-//   Mission board     (moderators) zones, teams and routes on one map: the default
-//   All requests      (moderators) the request desk: every request, team settings, approvals, AI help
+//   Moderator panel   (moderators) the Command centre: teams, needs, chat, AI tips
 //   My team           (rescue teams) my order, my route and chat
 //   Live missions map every team and mission on one read-only map
 //   SOS board         the real requests sent with the SOS button
-// "?view=live" opens the Live missions map directly, "?view=desk" the request desk.
+// "?view=live" opens the Live missions map directly.
 
 import React, { useEffect, useState } from "react";
-import dynamic from "next/dynamic";
-import { ArrowLeft, ShieldCheck } from "lucide-react";
+import { ShieldCheck } from "lucide-react";
 import { AccountUser } from "@/services/auth";
 import { Language } from "@/lib/translations";
 import { QuickEntry } from "../QuickEntry";
 import { MemberMissions } from "./MemberMissions";
 import { OpsStateProvider } from "./useOpsState";
+import { CommandCentre } from "./CommandCentre";
+import { PublicLiveMap } from "./PublicLiveMap";
 import { LIVE_MISSIONS_EVENT } from "./panels/ccShared";
-
-// Each view carries its own map code: only the one on screen is downloaded.
-const Loading = () => <div role="status" className="flex min-h-[420px] items-center justify-center rounded-2xl border border-rk-line bg-white text-sm font-bold text-rk-forest">Rokkha…</div>;
-const MissionBoard = dynamic(() => import("./mission/MissionBoard").then((m) => m.MissionBoard), { ssr: false, loading: Loading });
-const CommandCentre = dynamic(() => import("./CommandCentre").then((m) => m.CommandCentre), { ssr: false, loading: Loading });
-const PublicLiveMap = dynamic(() => import("./PublicLiveMap").then((m) => m.PublicLiveMap), { ssr: false, loading: Loading });
 
 interface Props {
   user: AccountUser | null;
@@ -32,7 +26,7 @@ interface Props {
   onEntered: (user: AccountUser) => void;
 }
 
-type View = "board" | "desk" | "team" | "live";
+type View = "command" | "team" | "live";
 
 export function RescueConsole({ user, lang, onEntered }: Props) {
   const bn = lang === "bn";
@@ -41,16 +35,14 @@ export function RescueConsole({ user, lang, onEntered }: Props) {
   const localPreview = user?.email === "moderator@local-demo.rokkha.app";
   const [view, setView] = useState<View>(() => {
     try {
-      const asked = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("view");
-      if (asked === "live" || asked === "desk") return asked;
+      if (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("view") === "live") return "live";
     } catch {
       // no URL access: keep the default panel
     }
-    return moderator ? "board" : "team";
+    return moderator ? "command" : "team";
   });
   useEffect(() => {
-    // The login may arrive after the page: an address that asked for a view keeps it ("desk" is shown to moderators only, below).
-    setView((v) => (v === "live" || v === "desk" ? v : moderator ? "board" : "team"));
+    setView((v) => (v === "live" ? v : moderator ? "command" : "team"));
   }, [moderator]);
   useEffect(() => {
     const toLive = () => setView("live");
@@ -84,7 +76,7 @@ export function RescueConsole({ user, lang, onEntered }: Props) {
               </span>
               <div>
                 <h2 className="text-lg font-extrabold text-rk-forest">{tr("Rescue teams and moderators only", "শুধু উদ্ধারকারী দল ও মডারেটরদের জন্য")}</h2>
-                <p className="text-sm text-rk-muted">{tr("One click opens the mission board. No password.", "এক ক্লিকে মিশন বোর্ড খুলুন। পাসওয়ার্ড লাগবে না।")}</p>
+                <p className="text-sm text-rk-muted">{tr("Open the moderator UI preview without a server login.", "সার্ভার লগ-ইন ছাড়াই মডারেটর UI প্রিভিউ খুলুন।")}</p>
               </div>
             </div>
             {user && <p className="mb-3 text-sm text-rk-muted">{tr("This account is not a rescue account.", "এই অ্যাকাউন্টটি উদ্ধারকারীর নয়।")}</p>}
@@ -97,25 +89,18 @@ export function RescueConsole({ user, lang, onEntered }: Props) {
 
   const opsMode = moderator ? "moderator" : "member";
   // A rescuer who signs in after a moderator must not land on the moderators' panel (and the other way round).
-  const shown: View = (view === "board" || view === "desk") && !moderator ? "team" : view === "team" && moderator ? "board" : view;
+  const shown: View = view === "command" && !moderator ? "team" : view === "team" && moderator ? "command" : view;
 
   return (
     <OpsStateProvider mode={opsMode} localPreview={localPreview}>
       <div>
         {pageTitle}
-        {shown === "board" && !localPreview ? (
-          <div className="lg:h-[calc(100dvh-92px)] lg:min-h-[600px]"><MissionBoard bn={bn} onDesk={() => setView("desk")} /></div>
-        ) : shown === "desk" || shown === "board" ? (
+        {shown === "command" ? (
           <div className="h-[calc(100dvh-125px)] min-h-[640px] lg:h-[calc(100dvh-150px)] lg:min-h-[720px]">
-            {!localPreview && (
-              <button type="button" onClick={() => setView("board")} className="mb-2 inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-rk-line bg-white px-3 text-sm font-bold text-rk-forest hover:bg-rk-page">
-                <ArrowLeft className="h-4 w-4" aria-hidden="true" />{tr("Mission board", "মিশন বোর্ড")}
-              </button>
-            )}
-            <div className={localPreview ? "h-full" : "h-[calc(100%-48px)]"}><CommandCentre bn={bn} /></div>
+            <CommandCentre bn={bn} />
           </div>
         ) : shown === "live" ? (
-          <PublicLiveMap bn={bn} mode={opsMode} fullscreen onExit={() => setView(moderator ? "board" : "team")} />
+          <PublicLiveMap bn={bn} mode={opsMode} fullscreen onExit={() => setView(moderator ? "command" : "team")} />
         ) : <MemberMissions bn={bn} demo={/@(ops|demo)\.rokkha\.app$/i.test(user?.email ?? "")} />}
       </div>
     </OpsStateProvider>

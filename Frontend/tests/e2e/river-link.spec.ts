@@ -12,7 +12,7 @@ test.skip(!ADMIN.email, "local test accounts not set up");
 async function openDistrict(page: Page, token: string, lang: "en" | "bn", search: string, width = 1440) {
   await page.setViewportSize({ width, height: 900 });
   await page.addInitScript(([t, l]) => { localStorage.setItem("rokkha_token", t); localStorage.setItem("rokkha_lang", l); localStorage.removeItem("rk.cc.panels"); }, [token, lang]);
-  await page.goto("/rescue?view=desk");
+  await page.goto("/rescue");
   await page.getByRole("tab", { name: lang === "en" ? /^Districts/ : /জেলা/ }).click();
   await page.getByPlaceholder(lang === "en" ? "Find a district" : /জেলা/).fill(search);
   await page.getByRole("list", { name: lang === "en" ? "Districts" : /জেলা/ }).locator("button").first().click();

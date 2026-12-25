@@ -55,8 +55,6 @@ class TeamPatch(BaseModel):
     size: int | None = Field(default=None, ge=1, le=200)
     equipment: list[Equipment] | None = Field(default=None, max_length=20)
     base: Point | None = None
-    # The district this team works in (its P-code), and nowhere else. Send null to take the team out of its zone.
-    zone: str | None = Field(default=None, min_length=4, max_length=12)
 
 
 class DemoWorldToggle(BaseModel):

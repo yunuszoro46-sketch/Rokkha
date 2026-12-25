@@ -13,7 +13,6 @@ from app.core.config import settings
 from app.core.database import get_db
 from app.modules.operations import geo, repository
 from app.modules.scenario import clock as scenario_clock
-from app.modules.scenario import data as scenario_data
 from app.modules.scenario.derived import operating_areas
 
 ORGANIZATION = "Rokkha Response Network"
@@ -50,22 +49,13 @@ TEAM_NAMES = [
     ("Rescue Team Alpha", "#0ea5e9", ["boat", "evacuation", "swimming"]),
     ("Rescue Team Beta", "#f97316", ["food_water", "boat"]),
     ("Rescue Team Gamma", "#ef4444", ["medical", "first_aid"]),
-    ("Rescue Team Delta", "#7c3aed", ["boat", "evacuation", "medical"]),
-    ("Rescue Team Echo", "#db2777", ["food_water", "evacuation"]),
-    ("Rescue Team Foxtrot", "#0f766e", ["boat", "swimming", "first_aid"]),
-    ("Rescue Team Kilo", "#a16207", ["evacuation", "food_water", "first_aid"]),
-    ("Rescue Team Hotel", "#1d4ed8", ["boat", "evacuation", "medical"]),
+
 ]
 # Each demo team's roster: rescuers on duty and what they carry.
 ROSTER = {
     "Rescue Team Alpha": (6, ["2 country boats", "life jackets x12", "throw ropes"]),
     "Rescue Team Beta": (5, ["engine boat", "dry food for 60", "water purification tablets"]),
     "Rescue Team Gamma": (4, ["trauma kit", "stretcher", "oxygen cylinder"]),
-    "Rescue Team Delta": (8, ["2 engine boats", "medical kit", "life jackets x20"]),
-    "Rescue Team Echo": (6, ["relief van", "dry food for 80", "water for 80"]),
-    "Rescue Team Foxtrot": (5, ["speed boat", "life rings", "first-aid kits"]),
-    "Rescue Team Kilo": (7, ["pickup truck", "relief packs", "first-aid kits"]),
-    "Rescue Team Hotel": (6, ["engine boat", "stretcher", "medical kit"]),
     "Jaago Boat Unit": (6, ["2 country boats", "life jackets x12", "throw ropes"]),
     "Haor Relief Squad": (5, ["engine boat", "dry food for 60", "water purification tablets"]),
     "Medic Mercy Team": (4, ["trauma kit", "stretcher", "oxygen cylinder"]),
@@ -195,34 +185,6 @@ async def enabled() -> bool:
     return settings.DEMO_WORLD_ENABLED and await repository.demo_enabled()
 
 
-def is_simulated(team_id: str) -> bool:
-
-    return str(team_id).startswith(ID_PREFIX)
-
-
-def station(team_id: str, zone: str | None) -> dict:
-
-    """Where a simulated team waits: a post near the middle of its zone, or its usual area without one."""
-
-    names = [ID_PREFIX + name for name, *_ in TEAM_NAMES]
-    index = names.index(team_id) if team_id in names else 0
-
-    if zone is None:
-        area = OPERATING_AREAS[index % len(OPERATING_AREAS)]
-        # The first team of an area waits at its centre; the next ones a little apart, so both can be seen.
-        distance = 0 if index < len(OPERATING_AREAS) else 3
-        centre = (area["lng"], area["lat"])
-    else:
-        distance, centre = 3, scenario_data.centres()[zone]
-
-    if not distance:
-        return {"lng": centre[0], "lat": centre[1]}
-
-    lng, lat = _destination(*centre, 360 * index / max(1, len(names)), distance)
-
-    return {"lng": round(lng, 5), "lat": round(lat, 5)}
-
-
 async def ensure_demo_teams() -> None:
 
     global _ensured_for
@@ -231,34 +193,19 @@ async def ensure_demo_teams() -> None:
     if _ensured_for is db:
         return
 
-    for name, color, capabilities in TEAM_NAMES:
-        home = station(ID_PREFIX + name, None)
+    for (name, color, capabilities), area in zip(TEAM_NAMES, OPERATING_AREAS + OPERATING_AREAS[:2]):
         await repository.ensure_team(ID_PREFIX + name, name, ORGANIZATION, {
             "color": color, "capabilities": capabilities, "demo": True, "status": "available", "order": None,
-            "position": None, "base": home,
+            "position": None, "base": {"lng": area["lng"], "lat": area["lat"]},
         })
-        # Bases follow the scenario's areas (teams made before the scenario existed are moved
-        # once); a team that was given a zone stays stationed there.
-        await db[repository.TEAMS].update_one({"_id": ID_PREFIX + name, "zone": None}, {"$set": {"base": home}})
+        # Bases follow the scenario's areas (teams made before the scenario existed are moved once).
+        await db[repository.TEAMS].update_one({"_id": ID_PREFIX + name}, {"$set": {"base": {"lng": area["lng"], "lat": area["lat"]}}})
         # Roster and capabilities for teams made before they were recorded (an edited roster is kept).
         size, equipment = ROSTER.get(name, (4, []))
         await db[repository.TEAMS].update_one({"_id": ID_PREFIX + name, "size": {"$exists": False}},
                                               {"$set": {"size": size, "equipment": equipment, "capabilities": capabilities}})
 
     _ensured_for = db
-
-
-async def send_home() -> None:
-
-    """Every simulated team back at its usual base, free and without a zone."""
-
-    for name, *_ in TEAM_NAMES:
-        team_id = ID_PREFIX + name
-        await get_db()[repository.TEAMS].update_one(
-            {"_id": team_id},
-            {"$set": {"status": "available", "order": None, "position": None, "zone": None, "base": station(team_id, None),
-                      "updated_at": datetime.now(timezone.utc)}, "$inc": {"rev": 1}},
-        )
 
 
 def _aware(moment: datetime) -> datetime:

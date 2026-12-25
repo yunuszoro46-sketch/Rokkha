@@ -35,7 +35,7 @@ test("coordinator journey: district, evidence, real SOS, why, assign, mission, c
   // 1-2. open the panel, pick the district
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.addInitScript((t) => { localStorage.setItem("rokkha_token", t); localStorage.setItem("rokkha_lang", "en"); localStorage.removeItem("rk.cc.panels"); }, adminToken);
-  await page.goto("/rescue?view=desk");
+  await page.goto("/rescue");
   await page.getByRole("tab", { name: /^Districts/ }).click({ timeout: 60_000 });
   await page.getByPlaceholder("Find a district").fill("Sunamganj");
   await page.getByRole("list", { name: "Districts" }).locator("button").first().click();

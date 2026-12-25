@@ -209,8 +209,6 @@ def suggest(areas: list[dict], teams: list[dict], now: datetime) -> list[dict]:
         for team in pool.values():
             if team["id"] in used or bool(team.get("demo")) != area["demo"] or not _covers(team, needs):
                 continue
-            if team.get("zone") and team["zone"] != area["district_pcode"]:  # it works in its own zone only
-                continue
             pos = (team["position"]["lng"], team["position"]["lat"])
             distance = geo.haversine_m(pos, target) * DETOUR
             ranked.append((distance / SPEED_MS / 60, -_match(team, needs), team["id"], team, distance))

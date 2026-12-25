@@ -48,7 +48,7 @@ async function open(page: Page, token: string) {
   });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.addInitScript((t) => { localStorage.setItem("rokkha_token", t); localStorage.setItem("rokkha_lang", "en"); localStorage.removeItem("rk.cc.panels"); }, token);
-  await page.goto("/rescue?view=desk");
+  await page.goto("/rescue");
   await page.getByTestId("queue-request").first().click({ timeout: 60_000 });
   await page.getByTestId("dispatch-view-plans").click();
   await expect(page.getByTestId("ops-assistant")).toBeVisible({ timeout: 30_000 });

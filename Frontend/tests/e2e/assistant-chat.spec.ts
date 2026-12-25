@@ -12,7 +12,7 @@ test.skip(!ADMIN.email, "local test accounts not set up");
 async function open(page: Page, token: string, lang: "en" | "bn") {
   await page.addInitScript(([t, l]) => { localStorage.setItem("rokkha_token", t); localStorage.setItem("rokkha_lang", l); localStorage.removeItem("rk.cc.panels"); }, [token, lang]);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/rescue?view=desk");
+  await page.goto("/rescue");
   await page.getByRole("button", { name: lang === "en" ? /Open Rokkha AI Assistant/ : /রক্ষা এআই সহকারী খুলুন/ }).click({ timeout: 60_000 });
   await expect(page.getByTestId("assistant-chat")).toBeVisible();
 }

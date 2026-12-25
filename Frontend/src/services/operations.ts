@@ -57,8 +57,6 @@ export interface OpsTeam {
   /** Rescuers on duty and what they carry, as recorded (null / empty when not recorded). */
   size?: number | null;
   equipment?: string[];
-  /** The district (P-code) this team works in and nowhere else; the server enforces it. */
-  zone?: string | null;
   /** The active assignment holding this team, if any. */
   assignment?: AssignmentLink | null;
 }
@@ -296,7 +294,7 @@ export function setMyStatus(
 
 export function patchTeam(
   teamId: string,
-  changes: { color?: string; capabilities?: Capability[]; base?: LngLatPoint; size?: number; equipment?: string[]; zone?: string | null }
+  changes: { color?: string; capabilities?: Capability[]; base?: LngLatPoint; size?: number; equipment?: string[] }
 ): Promise<OpsTeam> {
   return call<OpsTeam>(`/ops/teams/${encodeURIComponent(teamId)}`, { method: "PATCH", body: JSON.stringify(changes) });
 }
@@ -316,11 +314,6 @@ export function approveAccount(
 
 export function rejectAccount(id: string): Promise<AccountUser> {
   return call<AccountUser>(`/ops/accounts/${encodeURIComponent(id)}/reject`, post({}));
-}
-
-/** Start the demo again: simulated teams home, simulated people waiting. Real work is never touched. */
-export function resetDemoWorld(): Promise<{ missions_closed: number }> {
-  return call<{ missions_closed: number }>("/ops/demo-world/reset", { method: "POST" });
 }
 
 export function setDemoWorld(enabled: boolean): Promise<{ enabled: boolean }> {
@@ -344,18 +337,6 @@ type RouteBody = { coordinates: [number, number][]; distance_m: number; eta_s: n
 function routeBody(route?: RoadRoute): RouteBody | undefined {
   const coords = route && !route.estimated ? decimateRoute(route.coords) : [];
   return route && coords.length >= 2 ? { coordinates: coords, distance_m: Math.round(route.km * 1000), eta_s: Math.round(route.min * 60) } : undefined;
-}
-
-/** One line of a zone's plan: this team to this group, and why. Nothing is assigned by reading it. */
-export interface ZonePair {
-  team_id: string; team_name: string; color: string | null; group_id: string; people: number; priority: Priority; needs: Need[];
-  lng: number; lat: number; from: LngLatPoint; score: number; distance_m: number; eta_s: number;
-  reasons: string[]; reasons_bn: string[]; route_safety: "unverified";
-}
-export interface ZonePlan { zone: string; name: string; teams: number; waiting_groups: number; pairs: ZonePair[]; idle_team_ids: string[] }
-
-export function getZonePlan(pcode: string): Promise<ZonePlan> {
-  return call<ZonePlan>(`/ops/zones/${encodeURIComponent(pcode)}/plan`);
 }
 
 export function getRecommendations(groupId: string): Promise<Recommendations> {

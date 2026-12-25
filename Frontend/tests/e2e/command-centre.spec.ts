@@ -77,7 +77,7 @@ async function openAs(page: Page, token: string | null) {
       localStorage.removeItem("rk.cc.panels");
     } catch {}
   }, token);
-  await page.goto("/rescue?view=desk");
+  await page.goto("/rescue");
 }
 
 /** The Rescue panel is the left aside on a wide screen. Its SOS tab holds the Rescue Ops panel. */
@@ -236,15 +236,14 @@ test("an unreachable backend shows an error with Retry, never an empty SOS list"
   await page.unrouteAll({ behavior: "ignoreErrors" });
 });
 
-test("without a server, quick entry still opens a preview that is labelled sample data and shows no real request", async ({ page }) => {
+test("the no-login preview is labelled sample data and shows no real request", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   let opsCalls = 0;
   page.on("request", (r) => {
     if (r.url().includes("/ops/state") || /\/sos(\?|$)/.test(r.url())) opsCalls++;
   });
-  await page.route("**/auth/demo", (route) => route.abort()); // the server cannot be reached: only then is the sample shown
   await openAs(page, null);
-  await page.getByRole("button", { name: /^Rescue login Mission board/ }).click();
+  await page.getByRole("button", { name: /local moderator UI preview/ }).click();
   await page.getByRole("tab", { name: /^SOS/ }).click();
   const preview = page.getByTestId("sos-preview");
   await expect(preview).toBeVisible({ timeout: 60_000 });
@@ -268,24 +267,17 @@ test("real and demo numbers are never added together", async ({ page, request })
   const ops = await openSosTab(page);
   const unassigned = ops.getByText("Unassigned groups", { exact: true }).locator("xpath=preceding-sibling::div[1]");
   await expect(unassigned).toHaveText(String(real));
+  await expect(page.getByRole("region", { name: "Live numbers" }).first()).toContainText(/\+\d+ demo/);
   // the SOS tab counts real critical requests only
   const realCritical = state.people.filter((p: { demo: boolean; assignment: unknown; status: string; priority: string }) => !p.demo && !p.assignment && p.status === "available" && p.priority === "critical").length;
   const label = (await page.getByRole("tab", { name: /^SOS/ }).textContent())!.trim();
   expect(label).toBe(realCritical > 0 ? `SOS (${realCritical})` : "SOS");
-
-  // The Mission board opens on real work: its totals are the real people only, and simulated practice is a separate choice.
-  await page.goto("/rescue");
-  const numbers = page.getByRole("region", { name: "Live numbers" });
-  await expect(numbers).toContainText(`${state.counts.people_waiting.real} waiting`, { timeout: 60_000 });
-  await page.getByRole("button", { name: "Practice", exact: true }).click();
-  await expect(page.getByTestId("demo-counts-label")).toBeVisible();
 });
 
 test("on a 390px phone the no-login preview still reaches the labelled samples", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.route("**/auth/demo", (route) => route.abort()); // the server cannot be reached: only then is the sample shown
   await openAs(page, null);
-  await page.getByRole("button", { name: /^Rescue login Mission board/ }).click();
+  await page.getByRole("button", { name: /local moderator UI preview/ }).click();
   await page.getByRole("tab", { name: /^Assign/ }).click();
   const preview = page.getByTestId("sos-preview");
   await expect(preview).toBeVisible({ timeout: 60_000 });
@@ -299,7 +291,7 @@ test("Bangla: the SOS tab, the offline error and the preview label are in Bangla
   await page.addInitScript(() => localStorage.setItem("rokkha_lang", "bn"));
   await page.route("**/ops/state*", (route) => route.abort());
   await page.addInitScript((t) => localStorage.setItem("rokkha_token", t), admin.token);
-  await page.goto("/rescue?view=desk");
+  await page.goto("/rescue");
   await page.getByRole("tab", { name: /^এসওএস/ }).click({ timeout: 60_000 });
   await expect(page.getByRole("alert").filter({ hasText: /এসওএস/ })).toBeVisible({ timeout: 30_000 });
   await page.unrouteAll({ behavior: "ignoreErrors" });

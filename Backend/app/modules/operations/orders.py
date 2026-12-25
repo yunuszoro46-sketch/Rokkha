@@ -11,7 +11,7 @@ from datetime import datetime
 from functools import partial
 
 from app.modules.admin import audit
-from app.modules.operations import access, demo_world, geo, repository, teams, zone_rule
+from app.modules.operations import access, demo_world, geo, repository, teams
 from app.modules.rescue import repository as rescue_repository
 from app.modules.rescue import service as rescue_service
 
@@ -271,10 +271,6 @@ async def send(team_id: str, target: dict, route: list | None, distance_m: float
             raise OrderError(404, "Demo person not found")
 
         target.update(lng=person["lng"], lat=person["lat"], label=target["label"] or person["place"])
-
-    outside = zone_rule.refusal(team, target["lng"], target["lat"])
-    if outside:
-        raise OrderError(409, {"message": f"{team['name']} cannot go there: {outside[0].lower()}{outside[1:]}.", "reason": "outside_zone"})
 
     end = (target["lng"], target["lat"])
 

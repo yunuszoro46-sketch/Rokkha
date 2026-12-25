@@ -28,7 +28,7 @@ from pymongo.errors import DuplicateKeyError
 from app.core.config import settings
 from app.core.database import get_db
 from app.modules.admin import audit
-from app.modules.operations import access, demo_world, orders, recommend, zone_rule
+from app.modules.operations import access, demo_world, orders, recommend
 from app.modules.rescue import repository as rescue_repository
 from app.modules.rescue import service as rescue_service
 
@@ -239,7 +239,7 @@ async def _held() -> dict[str, str]:
     return {d["team"]["id"]: d["_id"] async for d in cursor}
 
 
-def _free_reason(team: dict, held: dict, group: dict | None = None) -> str | None:
+def _free_reason(team: dict, held: dict) -> str | None:
 
     if team["id"] in held:
         return "Already assigned to another group"
@@ -248,8 +248,7 @@ def _free_reason(team: dict, held: dict, group: dict | None = None) -> str | Non
     if not team.get("position"):
         return "No base or position recorded"
 
-    # A team that was given a zone works there only.
-    return zone_rule.refusal(team, group["lng"], group["lat"]) if group else None
+    return None
 
 
 async def _road_distances(group: dict, teams: list[dict]) -> list[float | None]:
@@ -300,7 +299,7 @@ async def recommendations(user: dict, group_id: str) -> dict:
     for team in picture["teams"]:
         if bool(team.get("demo")) != bool(group["demo"]) or (demo_view and not team.get("demo")):
             continue
-        reason = _free_reason(team, held, group)
+        reason = _free_reason(team, held)
         if reason:
             unavailable.append({"team_id": team["id"], "name": team["name"], "status": team["status"], "reason": reason})
         else:
@@ -363,9 +362,9 @@ async def create(user: dict, team_id: str, group_id: str, route: dict | None = N
     if group["status"] != "available":
         raise AssignmentError(409, "A team is already responding to this group on the SOS board.")
 
-    reason = _free_reason(team, await _held(), group)
+    reason = _free_reason(team, await _held())
     if reason:
-        raise AssignmentError(409, {"message": f"{team['name']} cannot take this: {reason[0].lower()}{reason[1:]}.", "reason": reason})
+        raise AssignmentError(409, {"message": f"{team['name']} cannot take this: {reason.lower()}.", "reason": reason})
 
     # The model's view of this choice, kept with the assignment (and whether the moderator overrode it).
     ranked = (await recommendations(user, group_id))["recommendations"]
@@ -456,9 +455,9 @@ async def reassign(user: dict, assignment_id: str, team_id: str, route: dict | N
         raise AssignmentError(404, "Team not found")
 
     held = await _held()
-    reason = _free_reason(team, held, doc["group"])
+    reason = _free_reason(team, held)
     if reason:
-        raise AssignmentError(409, {"message": f"{team['name']} cannot take this: {reason[0].lower()}{reason[1:]}.", "reason": reason})
+        raise AssignmentError(409, {"message": f"{team['name']} cannot take this: {reason.lower()}.", "reason": reason})
 
     await cancel(user, assignment_id, "reassigned", f"Reassigned to {team['name']}" + (f": {note}" if note else ""))
 
@@ -627,8 +626,7 @@ async def for_picture() -> list[dict]:
     """Active assignments and those closed in the last day, for the shared picture (one query)."""
 
     cursor = get_db()[ASSIGNMENTS].find(
-        {"demo_reset": {"$ne": True},
-         "$or": [{"status": {"$in": list(ACTIVE)}}, {"closed_at": {"$gte": rescue_repository.now() - RECENT}}]}
+        {"$or": [{"status": {"$in": list(ACTIVE)}}, {"closed_at": {"$gte": rescue_repository.now() - RECENT}}]}
     ).sort("updated_at", -1).limit(500)
 
     return [_out(d) async for d in cursor]
@@ -737,30 +735,12 @@ async def _tick_one(doc: dict, now) -> None:
             await _complete(doc, actor, int(doc["group"].get("people") or 1), "Confirmed on the team app")
 
 
-async def reset_demo() -> int:
-
-    """The demo world starts over: open demo missions are closed and finished ones no longer count, so their
-    people wait again. Only simulated teams' records; nothing is deleted (the history stays readable by id)."""
-
-    now = rescue_repository.now()
-    demo_only = {"demo": True, "team.id": {"$regex": f"^{demo_world.ID_PREFIX}"}, "demo_reset": {"$ne": True}}
-    step = _step("cancelled", SYSTEM, reason="demo_reset", note="The demo was started again.")
-    await get_db()[ASSIGNMENTS].update_many(
-        {**demo_only, "status": {"$in": list(ACTIVE)}},
-        {"$set": {"status": "cancelled", "closed_at": now}, "$push": {"history": step}, "$inc": {"rev": 1},
-         "$unset": {"active_team": "", "active_group": ""}},
-    )
-    result = await get_db()[ASSIGNMENTS].update_many(demo_only, {"$set": {"demo_reset": True, "updated_at": now}})
-
-    return result.modified_count
-
-
 async def rescued_demo_groups() -> set[str]:
 
     """Demo groups already rescued through an assignment today: they are no longer waiting."""
 
     since = rescue_repository.now() - RECENT
-    cursor = get_db()[ASSIGNMENTS].find({"demo": True, "status": "rescued", "closed_at": {"$gte": since}, "demo_reset": {"$ne": True}}, {"group.id": 1})
+    cursor = get_db()[ASSIGNMENTS].find({"demo": True, "status": "rescued", "closed_at": {"$gte": since}}, {"group.id": 1})
 
     return {d["group"]["id"] async for d in cursor}
 

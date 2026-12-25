@@ -62,7 +62,7 @@ test("the rescue panel marks Netrakona with the map's level for the scenario's t
   const today = await (await request.get(`${API}/scenario`)).json();
   const row = today.days.find((d: { date: string }) => d.date === today.today).predictions.find((p: Row) => p.pcode === NETRAKONA);
   await page.addInitScript((t) => localStorage.setItem("rokkha_token", t), token);
-  await page.goto("/rescue?view=desk");
+  await page.goto("/rescue");
   const item = page.locator(`[data-cc-district="${NETRAKONA}"]`);
   await expect(item).toBeVisible({ timeout: 60_000 });
   await expect(item).toContainText(WORD[row.level]);

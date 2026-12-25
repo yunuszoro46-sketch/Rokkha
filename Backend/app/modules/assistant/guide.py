@@ -67,9 +67,6 @@ GUIDE = [
     {"id": "account", "link": "/login", "keys": ["log in", "login", "sign up", "account", "volunteer", "password", "register", "লগইন", "অ্যাকাউন্ট", "স্বেচ্ছাসেবক"],
      "en": "You do not need an account to see the map, alerts or shelters, or to ask for help. Rescue teams and moderators sign in with Rescue login.",
      "bn": "মানচিত্র, সতর্কতা, আশ্রয়কেন্দ্র দেখতে বা সাহায্য চাইতে অ্যাকাউন্ট লাগে না। উদ্ধারকারী দল ও মডারেটররা উদ্ধার লগইন দিয়ে ঢোকেন।"},
-    {"id": "mission", "link": "/rescue", "keys": ["mission board", "rescue panel", "moderator", "assign team", "send teams", "team zone", "mission", "3d map", "মিশন", "মডারেটর", "উদ্ধার প্যানেল", "দল পাঠান"],
-     "en": "The Mission board is for moderators: open Rescue login. Every flooded district is a zone. Drag a team onto a zone (or tap the team, then the zone) and it works only there. Open the zone to see who goes where, with the routes on the map, then press Send. You can switch the map between 2D and 3D. The teams and people in the demo are simulated, and road safety is not checked.",
-     "bn": "মিশন বোর্ড মডারেটরদের জন্য: উদ্ধার লগইন খুলুন। প্রতিটি বন্যাকবলিত জেলা একটি এলাকা। একটি দলকে টেনে এলাকায় দিন (অথবা দল, তারপর এলাকা চাপুন), দলটি শুধু সেখানেই কাজ করবে। কে কোথায় যাবে ও পথ মানচিত্রে দেখে পাঠান চাপুন। মানচিত্র টুডি বা থ্রিডিতে দেখা যায়। ডেমোর দল ও মানুষ সিমুলেটেড, আর পথের নিরাপত্তা যাচাই করা হয় না।"},
 ]
 
 
