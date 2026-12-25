@@ -1,0 +1,18 @@
+{
+ "study": "m08: a 5-day watch signal from forecast rain and river flow",
+ "written_before_scoring": true,
+ "question": "On a day a district is flagged, is a new satellite-observed flood in the next days more likely than on an unflagged day?",
+ "forecasts": "archived ECMWF rain (rain_forecast_archive), April-November 2024 and 2025; day +d uses the run issued at least d+1 days before the valid time, so nothing issued after the signal day is used",
+ "river": "GloFAS stored flow for the days ahead stands in for the river forecast (no archive of past river forecasts exists), so river results are an upper limit",
+ "outcome": "first pass 1 to 7 days ahead that saw at least half the district shows flooding, while the last pass before the signal day did not (a new flood)",
+ "candidate_rules": {
+  "rain44": "any of the next 5 days at 44 mm or more (BMD heavy rain)",
+  "rain89": "any of the next 5 days at 89 mm or more (BMD very heavy rain)",
+  "total100": "at least 100 mm in the next 5 days",
+  "total150": "at least 150 mm in the next 5 days",
+  "river25": "local river: highest flow in the next 5 days at least 25% above today",
+  "rain44_or_total100": "either", "rain44_and_river25": "both"
+ },
+ "choice": "on 2024 only: Watch = the rule with the best F1 for new floods; Stay alert = the rule with the highest precision that still flags at least 10 new floods",
+ "check": "2025 once, no changes afterwards. The signal is shown without a percentage whatever the result; if 2025 lift is under 1.5 it is described only as a weather and river notice"
+}

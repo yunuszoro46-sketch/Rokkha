@@ -13,6 +13,7 @@ A source that fails is reported as unavailable on its own; the other part is sti
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import time
 from datetime import date, datetime, timedelta, timezone
@@ -22,6 +23,7 @@ from app.core.database import get_db
 from app.modules.geospatial import river_links
 from app.modules.ingestion.sources import FLOOD_API, SourceError, _get
 from app.modules.day_calendar import dhaka_today, observed_collection, observed_timezone
+from app.modules.outlook import watch
 from app.modules.prediction.repository import get_static
 
 FORECAST_API = "https://api.open-meteo.com/v1/forecast"
@@ -37,7 +39,12 @@ LOCAL_RIVER_CLASSES = ("verified_local", "verified_catchment")
 RAIN_SOURCE = "Open-Meteo weather forecast (best-match of ECMWF IFS, GFS and other models), CC BY 4.0"
 RIVER_SOURCE = "GloFAS v4 (Copernicus Emergency Management Service) via Open-Meteo Flood API, CC BY 4.0"
 
+# When the sources fail, the last country-wide answer may still be shown (with its time) for this long.
+STALE_SECONDS = 6 * 3600
+
 _cache: dict[str, tuple[float, dict]] = {}
+_country: dict = {}
+_country_lock = asyncio.Lock()
 
 
 class UnknownDistrict(LookupError):
@@ -58,15 +65,26 @@ def _at(values, index):
 
 
 async def _rain(point: list[float]) -> dict:
-    lon, lat = point
     try:
-        body = (await _get(FORECAST_API, {
-            "latitude": f"{lat:.5f}", "longitude": f"{lon:.5f}",
-            "daily": "precipitation_sum,precipitation_probability_max",
-            "forecast_days": RAIN_DAYS, "timezone": "Asia/Dhaka",
-        }))[0]
+        body = (await _rain_bodies([point]))[0]
     except SourceError as error:
         return {"status": "unavailable", "reason": str(error)[:200], "source": RAIN_SOURCE}
+    return _read_rain(point, body)
+
+
+async def _rain_bodies(points: list[list[float]]) -> list[dict]:
+    bodies = await _get(FORECAST_API, {
+        "latitude": ",".join(f"{lat:.5f}" for _, lat in points), "longitude": ",".join(f"{lon:.5f}" for lon, _ in points),
+        "daily": "precipitation_sum,precipitation_probability_max",
+        "forecast_days": RAIN_DAYS, "timezone": "Asia/Dhaka",
+    })
+    if len(bodies) != len(points):
+        raise SourceError("the rain source answered for a different number of places than asked")
+    return bodies
+
+
+def _read_rain(point: list[float], body: dict) -> dict:
+    lon, lat = point
     d = body.get("daily", {})
     days = []
     for i, t in enumerate(d.get("time", [])):
@@ -94,17 +112,32 @@ async def _river(pcode: str, sites: dict) -> dict:
     link = river_links.link_for(pcode)
     if not link or not link.get("site_id") or link["site_id"] not in sites:
         return {"status": "unavailable", "reason": "no river site is linked to this district", "source": RIVER_SOURCE}
-    # Query the same GloFAS cell the stored history uses, so the outlook and the stored record describe one place.
-    doc = await get_db()[observed_collection("river_history")].find_one({"site_id": link["site_id"], "grid_location": {"$exists": True}}, {"grid_location": 1})
-    lon, lat = (doc["grid_location"]["coordinates"] if doc else sites[link["site_id"]]["location"]["coordinates"])
     try:
-        body = (await _get(FLOOD_API, {
-            "latitude": f"{lat:.5f}", "longitude": f"{lon:.5f}",
-            "daily": "river_discharge,river_discharge_median,river_discharge_p25,river_discharge_p75,river_discharge_min,river_discharge_max",
-            "forecast_days": RIVER_DAYS, "past_days": 14, "timezone": observed_timezone(),
-        }))[0]
+        body = (await _river_bodies([link["site_id"]], sites))[0]
     except SourceError as error:
         return {"status": "unavailable", "reason": str(error)[:200], "source": RIVER_SOURCE, "site_name": link.get("site_name")}
+    return _read_river(link, body)
+
+
+async def _river_point(site_id: str, sites: dict) -> list[float]:
+    # Query the same GloFAS cell the stored history uses, so the outlook and the stored record describe one place.
+    doc = await get_db()[observed_collection("river_history")].find_one({"site_id": site_id, "grid_location": {"$exists": True}}, {"grid_location": 1})
+    return doc["grid_location"]["coordinates"] if doc else sites[site_id]["location"]["coordinates"]
+
+
+async def _river_bodies(site_ids: list[str], sites: dict) -> list[dict]:
+    points = [await _river_point(site_id, sites) for site_id in site_ids]
+    bodies = await _get(FLOOD_API, {
+        "latitude": ",".join(f"{lat:.5f}" for _, lat in points), "longitude": ",".join(f"{lon:.5f}" for lon, _ in points),
+        "daily": "river_discharge,river_discharge_median,river_discharge_p25,river_discharge_p75,river_discharge_min,river_discharge_max",
+        "forecast_days": RIVER_DAYS, "past_days": 14, "timezone": observed_timezone(),
+    })
+    if len(bodies) != len(points):
+        raise SourceError("the river source answered for a different number of places than asked")
+    return bodies
+
+
+def _read_river(link: dict, body: dict) -> dict:
     d = body.get("daily", {})
     today = dhaka_today().isoformat()
     keys = ("river_discharge", "river_discharge_median", "river_discharge_p25", "river_discharge_p75", "river_discharge_min", "river_discharge_max")
@@ -143,6 +176,13 @@ async def district_outlook(pcode: str) -> dict:
     rain_site = sites.get(static["rain_site_id"])
     rain = await _rain(rain_site["location"]["coordinates"]) if rain_site else {"status": "unavailable", "reason": "no rain point", "source": RAIN_SOURCE}
     river = await _river(pcode, sites)
+    result = _compose(pcode, static, rain, river)
+    if rain.get("status") == "available" or river.get("status") == "available":
+        _cache[pcode] = (time.time(), result)
+    return result
+
+
+def _compose(pcode: str, static: dict, rain: dict, river: dict) -> dict:
     signals = {
         "heavy_rain_next_5_days": bool(rain.get("heavy_days_5d")),
         "heavy_rain_next_15_days": bool(rain.get("heavy_days_15d")),
@@ -150,10 +190,11 @@ async def district_outlook(pcode: str) -> dict:
         "rain_known": rain.get("status") == "available",
         "river_known": river.get("status") == "available",
     }
-    result = {
+    return {
         "district": {"pcode": pcode, "name": static["name"], "division": static["division"]},
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "rain": rain, "river": river, "signals": signals,
+        "watch": {**watch.signal(rain.get("days"), river), "rule": watch.RULE},
         "is_flood_probability": False,
         "limitations": [
             "These are weather and river forecasts, not a flood probability. Rokkha's flood model is validated for the day it is issued only.",
@@ -162,6 +203,55 @@ async def district_outlook(pcode: str) -> dict:
         ],
         "attribution": ["Weather data by Open-Meteo.com (CC BY 4.0).", "GloFAS: Copernicus Emergency Management Service."],
     }
-    if rain.get("status") == "available" or river.get("status") == "available":
-        _cache[pcode] = (time.time(), result)
-    return result
+
+
+async def country_watch() -> dict:
+    """The 5-day watch signal of all 64 districts, from one rain request and one river request.
+
+    The same answers fill the district cache, so the map and a district's page describe the same forecast.
+    """
+    async with _country_lock:
+        age = time.time() - _country["at"] if _country else None
+        if age is not None and age < CACHE_SECONDS:
+            return _country["body"]
+        try:
+            body = await _fetch_country()
+        except SourceError as error:
+            if age is not None and age < STALE_SECONDS:
+                return {**_country["body"], "stale": True}
+            return {"status": "unavailable", "reason": str(error)[:200], "stale": False, "generated_at": None, "districts": [],
+                    "rule": watch.RULE, "is_flood_probability": False}
+        _country.update(at=time.time(), body=body)
+        return body
+
+
+async def _fetch_country() -> dict:
+    sites, static = _sites(), get_static()
+    pcodes = sorted(static)
+    points = [sites[static[p]["rain_site_id"]]["location"]["coordinates"] for p in pcodes]
+    links = {p: river_links.link_for(p) or {} for p in pcodes}
+    river_sites = sorted({link["site_id"] for link in links.values() if link.get("site_id") in sites})
+
+    async def rivers() -> dict:
+        try:
+            return dict(zip(river_sites, await _river_bodies(river_sites, sites)))
+        except SourceError:
+            return {}  # the signal's level comes from rain alone; a missing river is reported as missing
+
+    bodies, flows = await asyncio.gather(_rain_bodies(points), rivers())
+    rows, now = [], time.time()
+    for p, point, body in zip(pcodes, points, bodies):
+        link = links[p]
+        river = (_read_river(link, flows[link["site_id"]]) if link.get("site_id") in flows
+                 else {"status": "unavailable", "reason": "the river source did not answer or no river site is linked", "source": RIVER_SOURCE})
+        outlook = _compose(p, static[p], _read_rain(point, body), river)
+        # A district page keeps its own river retry when the shared river request failed.
+        if river["status"] == "available":
+            _cache[p] = (now, outlook)
+        rows.append({**outlook["district"], **{k: v for k, v in outlook["watch"].items() if k != "rule"}})
+    return {
+        "status": "available", "stale": False, "generated_at": datetime.now(timezone.utc).isoformat(),
+        "is_flood_probability": False, "rule": watch.RULE, "river_known": bool(flows),
+        "counts": {level: sum(r["level"] == level for r in rows) for level in ("stay_alert", "watch", "none", "unknown")},
+        "source": RAIN_SOURCE, "river_source": RIVER_SOURCE, "districts": rows,
+    }

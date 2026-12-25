@@ -1,8 +1,8 @@
 from datetime import date
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 
-from app.modules.scenario import service
+from app.modules.scenario import service, simulation
 
 router = APIRouter(prefix="/scenario", tags=["Scenario"])
 
@@ -29,6 +29,17 @@ async def get_history():
     """The first past day that can be opened, and past flood periods with the day satellites saw most flooding."""
 
     return service.history_range()
+
+
+@router.get("/simulation")
+async def get_simulation(flood: str | None = None):
+
+    """A real past flood played day by day: the model's levels for each date and what the satellites saw. Always labelled `simulated`."""
+
+    found = await simulation.week(flood)
+    if found is None:
+        raise HTTPException(status_code=404, detail="Unknown flood. The answer without `flood` lists the ones to choose from.")
+    return found
 
 
 @router.get("/rivers")

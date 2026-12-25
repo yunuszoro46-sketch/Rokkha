@@ -109,6 +109,8 @@ READ_ONLY_ALLOWED = (
     "/geospatial/flood/check",
     # Only words facts the page sent; stores nothing.
     "/assistant/explain",
+    # The public assistant: answers from facts the server collects; stores nothing.
+    "/assistant/chat",
     # Coordinator question to the assistant: checks for an admin login itself; stores nothing.
     "/assistant/ask",
     "/geospatial/boundaries/locate",

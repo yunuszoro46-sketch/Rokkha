@@ -71,7 +71,9 @@ class Settings(BaseSettings):
     # Groq writes plain-language answers from facts the page already holds (never forecasts or
     # places). Leave the key empty to switch it off; the pages keep their own answers.
     GROQ_API_KEY: str = ""
-    GROQ_MODEL: str = "llama-3.1-8b-instant"
+    GROQ_MODEL: str = "openai/gpt-oss-120b"
+    # Asked in turn when the model above has used up its daily limit or is gone. Each model has its own limit.
+    GROQ_FALLBACK_MODELS: str = "openai/gpt-oss-20b,qwen/qwen3.8-27b"
 
     # Off by default. When on, each new help request is sent (without name, phone or
     # coordinates) to Groq AFTER it has been saved, to write a short summary for
