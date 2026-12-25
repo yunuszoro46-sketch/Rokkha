@@ -782,8 +782,22 @@ the district report and the rescue panel all read it, so they always agree for a
 | --- | --- | --- |
 | GET | `/scenario` | Mode (`demo` / `live`), the scenario's `today`, and every day of the week (today −2 … +5) with each district's `level` and the day's `counts` |
 | GET | `/scenario/day?day=YYYY-MM-DD` | One day: the same rows and counts, plus `alerts`, and in demo mode `satellite`, `rain` and `facilities` |
+| GET | `/scenario/history` | The first past day that can be opened and the past flood periods, each with the day most districts were flooded |
 | GET | `/scenario/rivers` | Daily river flow for the followed river sites (demo only; empty in live mode) |
 | GET | `/scenario/shelters` | Demo shelters near each demo rescue area (`demo: true`, name in English and Bangla, capacity, status); empty in live mode |
+
+**Past days.** `/scenario/day` also answers for any day from 31 January 2016 on. When no forecast was stored for that
+day it returns a *replay*: what the model says from data dated before that day only (`replay: true`, no issue time, no
+alerts). `observed` is each district's closest satellite pass within 6 days, and `comparison` counts floods caught,
+missed and false alarms. 2016-2021 are replayed by the same recipe trained without that year; 2022 set the model's
+thresholds, so it flatters a little; 2023 onwards was never seen by the model. Built offline by
+`scripts/forecasting/build_history.py` into `data/history/`; rerun it whenever the delivered model changes (a replay
+from another model version is not served).
+
+**Study m07 (December 2026), not promoted.** Refitting on every year to 2024 ranked 2025-26 floods no better (PR-AUC
+0.562 against 0.559) and nearly doubled false alarms at Danger (83 against 43), so the delivered model stays. Winter:
+6,181 passes over five winters gave 2 false alarms and one flood, which was missed; that is too few floods to call
+December to March tested. Results: `data/ml/experiments/m07_result.json` and `m07_dry_season.json`.
 
 - **Three levels** (`scenario/levels.py`, mirrored by `Frontend/src/lib/levels.ts`): `low` "Low risk", `get_ready`
   "Get ready", `danger` "Danger", plus `no_data`. They are the model's own `none` / `watch` / `alert` (cut-offs

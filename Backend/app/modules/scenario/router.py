@@ -23,6 +23,14 @@ async def get_day(day: date):
     return await service.day_view(day)
 
 
+@router.get("/history")
+async def get_history():
+
+    """The first past day that can be opened, and past flood periods with the day satellites saw most flooding."""
+
+    return service.history_range()
+
+
 @router.get("/rivers")
 async def get_rivers():
 

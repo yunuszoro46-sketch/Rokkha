@@ -7,6 +7,7 @@ Live mode answers from the real model's stored predictions and never mixes in si
 
 from datetime import date
 
+from app.modules.history import replay
 from app.modules.prediction.service import stored_predictions
 from app.modules.scenario import clock, data, derived, levels
 from app.modules.scenario.world import OFFSETS, shift, world
@@ -35,14 +36,16 @@ def _meta(mode: str, today: date) -> dict:
 async def _live_day(day: date, today: date) -> dict:
 
     stored = await stored_predictions(day)
+    replayed = replay.predictions(day) if stored is None and day < today else None
     rows = []
-    for p in (stored or {}).get("predictions", []):
+    for p in (stored or replayed or {}).get("predictions", []):
         row = {k: v for k, v in p.items() if k != "_id"}
         row["target_date"] = str(row["target_date"])
         row["level"] = levels.from_prediction(row)
         rows.append(row)
 
-    return {"date": day.isoformat(), "offset": (day - today).days, "predictions": rows, "counts": levels.counts(rows)}
+    return {"date": day.isoformat(), "offset": (day - today).days, "predictions": rows, "counts": levels.counts(rows),
+            "replay": replayed is not None}
 
 
 async def window() -> dict:
@@ -96,7 +99,8 @@ async def day_view(day: date) -> dict:
 
     mode = await clock.mode()
     today = clock.today_for(mode)
-    simulated = mode == clock.DEMO
+    # Only the scenario's own week is simulated. A day before it is always the real record, in either mode.
+    simulated = mode == clock.DEMO and not (day < shift(today, OFFSETS[0] - 1) and replay.first_day() is not None)
 
     if simulated:
         w = world(today)
@@ -109,17 +113,31 @@ async def day_view(day: date) -> dict:
         picked = await _live_day(day, today)
         satellite, rain, facilities = None, None, None  # live layers come from their own endpoints
 
+    # A finished day can be checked against what the satellites saw around it, before or after.
+    observed = replay.observed_near(day) if not simulated and day < today else None
+
     flagged = sorted((r for r in picked["predictions"] if r["level"] in (levels.DANGER, levels.GET_READY)),
                      key=lambda r: -r["probability"])
 
     return {
         **_meta(mode, today),
+        "simulated": simulated,
         **picked,
-        "alerts": [_alert(r, simulated) for r in flagged],
+        # A replayed day never issued an alert, so none is listed.
+        "alerts": [] if picked.get("replay") else [_alert(r, simulated) for r in flagged],
+        "observed": observed,
+        "comparison": replay.comparison(picked["predictions"], observed) if observed is not None else None,
         "satellite": satellite,
         "rain": rain,
         "facilities": facilities,
     }
+
+
+def history_range() -> dict:
+
+    """The first and last day a person can open, and the past flood periods worth opening."""
+
+    return {"first_day": replay.first_day(), "events": replay.events()}
 
 
 async def rivers() -> dict:

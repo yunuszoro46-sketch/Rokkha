@@ -20,7 +20,8 @@ from pymongo import MongoClient
 # Use another test server with:  TEST_MONGODB_URI=mongodb://host:port pytest
 
 TEST_MONGODB_URI = os.environ.get("TEST_MONGODB_URI", "mongodb://127.0.0.1:27018")
-TEST_DATABASE = "climate_shield_test"
+# Always starts with climate_shield_test. A suffix lets parts of the suite run side by side, each with its own database.
+TEST_DATABASE = "climate_shield_test" + os.environ.get("TEST_DATABASE_SUFFIX", "")
 DOCKER_CONTAINER = "rokkha-test-mongo"
 
 if "mongodb.net" in TEST_MONGODB_URI or TEST_MONGODB_URI.startswith("mongodb+srv"):

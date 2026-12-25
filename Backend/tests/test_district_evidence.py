@@ -34,7 +34,13 @@ def test_an_unknown_district_is_404(client):
     assert client.get(f"{URL}/BD0000", params={"target_date": "2022-06-18"}).status_code == 404
 
 
-def test_no_stored_forecast_is_unavailable_never_low_risk(client):
+@pytest.fixture
+def no_replay(monkeypatch):
+    """TARGET is a past day with a replay; these two tests are about a day that has neither a forecast nor a replay."""
+    monkeypatch.setattr("app.modules.history.replay.predictions", lambda day: None)
+
+
+def test_no_stored_forecast_is_unavailable_never_low_risk(client, no_replay):
     body = evidence(client)
     assert body["forecast"]["status"] == "unavailable" and body["forecast"]["level"] is None and body["forecast"]["probability"] is None
     assert "not a low-risk result" in body["forecast"]["message"]
@@ -43,7 +49,7 @@ def test_no_stored_forecast_is_unavailable_never_low_risk(client):
     assert "rain" in body["missing"]
 
 
-def test_stored_rain_is_shown_even_when_no_forecast_exists(flood_model, client):
+def test_stored_rain_is_shown_even_when_no_forecast_exists(flood_model, client, no_replay):
     store_rain(SUNAMGANJ, 12.0)
     body = evidence(client)
     rain = item(body, "rain")

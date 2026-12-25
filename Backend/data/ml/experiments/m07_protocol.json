@@ -1,0 +1,25 @@
+{
+ "study": "m07: refit on newer years, with neighbour-district satellite inputs and dry-season rows",
+ "declared_on": "2026-12-26",
+ "declared_before": "any score of a candidate on 2025 or 2026 was computed",
+ "question": "Does learning from every completed year up to the one before the tested year, instead of 2016-2021 only, give better district flood estimates?",
+ "design": "Walk-forward. For test year Y a candidate learns only from years before Y. Calibration and thresholds come from leave-one-year-out predictions inside those years.",
+ "candidates": {
+  "R0": "delivered recipe and inputs, more years",
+  "R1": "R0 plus the neighbouring districts' earlier satellite passes and rain",
+  "R2": "R1 without the calendar month (the input that makes January score higher for the same weather)"
+ },
+ "selection_years": [2021, 2022, 2023, 2024],
+ "selection_rule": "highest mean yearly PR-AUC over the selection years; a simpler candidate wins if it is within 0.005",
+ "final_years": [2025, 2026],
+ "final_note": "2025 was looked at once before (check_2025) for the delivered model. 2026 has never been scored by any model.",
+ "promotion_criteria": {
+  "a": "PR-AUC on 2025-2026 pooled is higher than the delivered model",
+  "b": "Brier score on 2025-2026 pooled is not worse",
+  "c": "PR-AUC on 2025-2026 pooled is higher than persistence",
+  "d": "false alarms at Alert are not higher as a rate than 1.25 times the delivered model's, or precision at Alert is not lower",
+  "e": "floods caught at Watch are not fewer"
+ },
+ "reported_not_required": "district-block bootstrap interval of the PR-AUC difference; onset days; each year on its own",
+ "dry_season": "December to March rows (winters 2021-22 to 2025-26) are added to training only if false flags there can be measured; the season counts as tested only when those months were scored by a model that did not learn from that winter."
+}

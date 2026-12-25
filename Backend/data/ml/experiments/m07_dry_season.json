@@ -1,0 +1,166 @@
+{
+ "model_version": "xgb-2026-11-11-60d30b1a",
+ "total": {
+  "passes": 6181,
+  "floods": 1,
+  "brier": 0.00023,
+  "watch": {
+   "caught": 0,
+   "missed": 1,
+   "false_alarms": 2
+  },
+  "alert": {
+   "caught": 0,
+   "missed": 1,
+   "false_alarms": 2
+  }
+ },
+ "by_winter": {
+  "2021-22": {
+   "passes": 1323,
+   "floods": 1,
+   "brier": 0.00092,
+   "watch": {
+    "caught": 0,
+    "missed": 1,
+    "false_alarms": 1
+   },
+   "alert": {
+    "caught": 0,
+    "missed": 1,
+    "false_alarms": 1
+   }
+  },
+  "2022-23": {
+   "passes": 1210,
+   "floods": 0,
+   "brier": 0.0,
+   "watch": {
+    "caught": 0,
+    "missed": 0,
+    "false_alarms": 0
+   },
+   "alert": {
+    "caught": 0,
+    "missed": 0,
+    "false_alarms": 0
+   }
+  },
+  "2023-24": {
+   "passes": 1161,
+   "floods": 0,
+   "brier": 1e-05,
+   "watch": {
+    "caught": 0,
+    "missed": 0,
+    "false_alarms": 0
+   },
+   "alert": {
+    "caught": 0,
+    "missed": 0,
+    "false_alarms": 0
+   }
+  },
+  "2024-25": {
+   "passes": 1251,
+   "floods": 0,
+   "brier": 0.0,
+   "watch": {
+    "caught": 0,
+    "missed": 0,
+    "false_alarms": 0
+   },
+   "alert": {
+    "caught": 0,
+    "missed": 0,
+    "false_alarms": 0
+   }
+  },
+  "2025-26": {
+   "passes": 1236,
+   "floods": 0,
+   "brier": 0.00017,
+   "watch": {
+    "caught": 0,
+    "missed": 0,
+    "false_alarms": 1
+   },
+   "alert": {
+    "caught": 0,
+    "missed": 0,
+    "false_alarms": 1
+   }
+  }
+ },
+ "by_month": {
+  "12": {
+   "passes": 1537,
+   "floods": 0,
+   "brier": 1e-05,
+   "watch": {
+    "caught": 0,
+    "missed": 0,
+    "false_alarms": 0
+   },
+   "alert": {
+    "caught": 0,
+    "missed": 0,
+    "false_alarms": 0
+   }
+  },
+  "1": {
+   "passes": 1608,
+   "floods": 0,
+   "brier": 0.0,
+   "watch": {
+    "caught": 0,
+    "missed": 0,
+    "false_alarms": 0
+   },
+   "alert": {
+    "caught": 0,
+    "missed": 0,
+    "false_alarms": 0
+   }
+  },
+  "2": {
+   "passes": 1465,
+   "floods": 1,
+   "brier": 0.00083,
+   "watch": {
+    "caught": 0,
+    "missed": 1,
+    "false_alarms": 1
+   },
+   "alert": {
+    "caught": 0,
+    "missed": 1,
+    "false_alarms": 1
+   }
+  },
+  "3": {
+   "passes": 1571,
+   "floods": 0,
+   "brier": 0.00013,
+   "watch": {
+    "caught": 0,
+    "missed": 0,
+    "false_alarms": 1
+   },
+   "alert": {
+    "caught": 0,
+    "missed": 0,
+    "false_alarms": 1
+   }
+  }
+ },
+ "floods": [
+  {
+   "date": "2022-02-05",
+   "pcode": "BD5064",
+   "chance": 0.0
+  }
+ ],
+ "enough_floods_to_test": false,
+ "decision": "VALIDATED_MONTHS stays April to November"
+}
