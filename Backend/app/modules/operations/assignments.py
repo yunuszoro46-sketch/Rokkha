@@ -627,7 +627,8 @@ async def for_picture() -> list[dict]:
     """Active assignments and those closed in the last day, for the shared picture (one query)."""
 
     cursor = get_db()[ASSIGNMENTS].find(
-        {"$or": [{"status": {"$in": list(ACTIVE)}}, {"closed_at": {"$gte": rescue_repository.now() - RECENT}}]}
+        {"demo_reset": {"$ne": True},
+         "$or": [{"status": {"$in": list(ACTIVE)}}, {"closed_at": {"$gte": rescue_repository.now() - RECENT}}]}
     ).sort("updated_at", -1).limit(500)
 
     return [_out(d) async for d in cursor]
@@ -736,12 +737,30 @@ async def _tick_one(doc: dict, now) -> None:
             await _complete(doc, actor, int(doc["group"].get("people") or 1), "Confirmed on the team app")
 
 
+async def reset_demo() -> int:
+
+    """The demo world starts over: open demo missions are closed and finished ones no longer count, so their
+    people wait again. Only simulated teams' records; nothing is deleted (the history stays readable by id)."""
+
+    now = rescue_repository.now()
+    demo_only = {"demo": True, "team.id": {"$regex": f"^{demo_world.ID_PREFIX}"}, "demo_reset": {"$ne": True}}
+    step = _step("cancelled", SYSTEM, reason="demo_reset", note="The demo was started again.")
+    await get_db()[ASSIGNMENTS].update_many(
+        {**demo_only, "status": {"$in": list(ACTIVE)}},
+        {"$set": {"status": "cancelled", "closed_at": now}, "$push": {"history": step}, "$inc": {"rev": 1},
+         "$unset": {"active_team": "", "active_group": ""}},
+    )
+    result = await get_db()[ASSIGNMENTS].update_many(demo_only, {"$set": {"demo_reset": True, "updated_at": now}})
+
+    return result.modified_count
+
+
 async def rescued_demo_groups() -> set[str]:
 
     """Demo groups already rescued through an assignment today: they are no longer waiting."""
 
     since = rescue_repository.now() - RECENT
-    cursor = get_db()[ASSIGNMENTS].find({"demo": True, "status": "rescued", "closed_at": {"$gte": since}}, {"group.id": 1})
+    cursor = get_db()[ASSIGNMENTS].find({"demo": True, "status": "rescued", "closed_at": {"$gte": since}, "demo_reset": {"$ne": True}}, {"group.id": 1})
 
     return {d["group"]["id"] async for d in cursor}
 

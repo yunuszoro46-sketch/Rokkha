@@ -170,3 +170,32 @@ def test_suggestions_skip_a_team_that_works_in_another_zone():
     assert coverage.suggest([area], [{**team, "zone": SUNAMGANJ}], now) == []
     assert coverage.suggest([area], [{**team, "zone": SYLHET}], now)[0]["team_id"] == "t"
     assert coverage.suggest([area], [team], now)[0]["team_id"] == "t"
+
+
+def test_demo_starts_again_and_real_work_is_untouched(client):
+    admin, alpha, _, alpha_team, _, _, rid = ready(client)
+    real = client.post(ASG, json={"team_id": alpha_team["id"], "group_id": rid}, headers=admin).json()
+    put_in(client, admin, alpha_team["id"], look(client, admin)["people"] and next(p for p in look(client, admin)["people"] if p["id"] == rid)["area_pcode"][:6])
+    zone_before = database()["rescue_teams"].find_one({"_id": alpha_team["id"]})
+
+    mod = demo_moderator(client)
+    before = look(client, mod)
+    put_in(client, mod, ALPHA, SYLHET)
+    done, going = waiting(before, SYLHET)[:2]
+    first = client.post(ASG, json={"team_id": ALPHA, "group_id": done["id"]}, headers=mod).json()
+    database()["ops_assignments"].update_one({"_id": first["id"]}, {"$set": {"status": "rescued", "closed_at": datetime.now(timezone.utc)},
+                                                                    "$unset": {"active_team": "", "active_group": ""}})
+    assert client.post(ASG, json={"team_id": BETA, "group_id": going["id"]}, headers=mod).status_code == 201
+
+    assert client.post(f"{OPS}/demo-world/reset", headers=alpha).status_code == 403
+    assert client.post(f"{OPS}/demo-world/reset", headers=mod).json() == {"missions_closed": 2}
+
+    after = look(client, mod)
+    demo_teams = [t for t in after["teams"] if t["id"].startswith(demo_world.ID_PREFIX)]
+    assert after["assignments"] == [] and all(t["zone"] is None and t["status"] == "available" and not t["assignment"] for t in demo_teams)
+    assert {p["id"] for p in after["people"] if p["demo"] and p["status"] == "available"} == {p["id"] for p in before["people"] if p["demo"] and p["status"] == "available"}
+    # A team can be sent straight away, to the same people as before.
+    assert client.post(ASG, json={"team_id": ALPHA, "group_id": done["id"]}, headers=mod).status_code == 201
+
+    assert database()["ops_assignments"].find_one({"_id": real["id"]})["status"] == "assigned"
+    assert database()["rescue_teams"].find_one({"_id": alpha_team["id"]}) == zone_before

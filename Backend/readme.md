@@ -683,6 +683,7 @@ confident (section 13).
 | POST | `/ops/assignments/{id}/cancel` · `/reassign` | Moderator: cancel (an accepted mission recalls the team and reopens the SOS), or cancel and assign another team (`replaces` / `replaced_by`) |
 | GET | `/ops/assignments`, `/ops/assignments/mine`, `/ops/assignments/{id}` | Moderators: all; team members: their own team's. Each has its full history (who, when, why) |
 | GET | `/ops/notifications?unread=` · POST `/ops/notifications/{id}/read` | Team: new / cancelled assignments. Moderators: accepted / rejected / rescued. One per assignment, event and recipient |
+| POST | `/ops/demo-world/reset` | Any moderator: starts the demo again (simulated teams home and free, simulated people waiting). Real teams and requests are never touched |
 | PUT | `/ops/demo-world` | Real admin only: `{"enabled": bool}` switches the simulated demo people and demo teams on or off |
 | GET | `/ops/state?since=` | Team members and moderators: the one shared picture (teams with live positions, real SOS + demo people with details per viewer rights, area coverage, suggestions, counts). `since` = last `version` → 304 when nothing changed. An SOS without GPS is drawn at its upazila (else district) centre, marked approximate |
 | GET | `/ops/public?since=` | Anyone: teams, area coverage and counts (real and demo apart) only, for the public live map. No people, no personal data; a real team at or heading to an SOS is shown at the upazila centre, not the person's point |

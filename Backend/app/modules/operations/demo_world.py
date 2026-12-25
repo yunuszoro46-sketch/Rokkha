@@ -248,6 +248,19 @@ async def ensure_demo_teams() -> None:
     _ensured_for = db
 
 
+async def send_home() -> None:
+
+    """Every simulated team back at its usual base, free and without a zone."""
+
+    for name, *_ in TEAM_NAMES:
+        team_id = ID_PREFIX + name
+        await get_db()[repository.TEAMS].update_one(
+            {"_id": team_id},
+            {"$set": {"status": "available", "order": None, "position": None, "zone": None, "base": station(team_id, None),
+                      "updated_at": datetime.now(timezone.utc)}, "$inc": {"rev": 1}},
+        )
+
+
 def _aware(moment: datetime) -> datetime:
 
     return moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)

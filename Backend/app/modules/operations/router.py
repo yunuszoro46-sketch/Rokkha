@@ -4,7 +4,7 @@ from app.modules.accounts import repository as accounts_repository
 from app.modules.accounts.schemas import UserResponse
 from app.modules.admin import audit
 from app.modules.operations import access, repository
-from app.modules.operations import assignments, chat, intelligence, orders, snapshot, teams, zones
+from app.modules.operations import assignments, chat, demo_world, intelligence, orders, snapshot, teams, zones
 from app.modules.accounts.router import current_user
 from app.modules.operations.schemas import (
     AssignmentCancel, AssignmentComplete, AssignmentCreate, AssignmentReassign, AssignmentReject,
@@ -183,6 +183,18 @@ async def set_demo_world(data: DemoWorldToggle, moderator: dict = Depends(access
     await audit.record(moderator, "demo_world_toggled", "setting", "demo_world", "Demo world", details={"enabled": data.enabled})
 
     return {"enabled": data.enabled}
+
+
+@router.post("/demo-world/reset")
+async def reset_demo_world(moderator: dict = Depends(access.moderator)):
+
+    """Start the demo again: simulated teams home and free, simulated people waiting. Real teams and requests are never touched."""
+
+    closed = await assignments.reset_demo()
+    await demo_world.send_home()
+    await audit.record(moderator, "demo_world_reset", "setting", "demo_world", "Demo world", details={"missions": closed})
+
+    return {"missions_closed": closed}
 
 
 # ==========================================
