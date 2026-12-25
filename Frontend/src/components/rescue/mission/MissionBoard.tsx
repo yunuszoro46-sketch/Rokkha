@@ -8,8 +8,8 @@
 // Single requests, approvals, team settings and the assistant are in the request desk ("All requests").
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, Box, Check, ChevronDown, ChevronRight, Clock, HandHelping, Hand, LifeBuoy, ListChecks, Map as MapIcon, Navigation, Send, Shuffle, Undo2, Users, X } from "lucide-react";
-import { cancelAssignment, createAssignment, getZonePlan, patchTeam, recallTeam, type OpsPerson, type OpsState, type OpsTeam, type ZonePair } from "@/services/operations";
+import { ArrowLeft, Box, Check, ChevronDown, ChevronRight, Clock, HandHelping, Hand, LifeBuoy, ListChecks, Map as MapIcon, Navigation, RotateCcw, Send, Shuffle, Undo2, Users, X } from "lucide-react";
+import { cancelAssignment, createAssignment, getZonePlan, patchTeam, recallTeam, resetDemoWorld, type OpsPerson, type OpsState, type OpsTeam, type ZonePair } from "@/services/operations";
 import { roadRoute, type RoadRoute } from "@/services/routing";
 import { loadIndex } from "../../map/geoData";
 import { NEED_TEXT, PRIORITY_STYLE } from "@/lib/rescueLabels";
@@ -181,6 +181,24 @@ export function MissionBoard({ bn, onDesk }: { bn: boolean; onDesk: () => void }
     setNotice({ kind: "ok", text: tr(`Team ${shortName(t.name)} is called back.`, `দল ${shortName(t.name)}-কে ফিরিয়ে আনা হচ্ছে।`) });
   });
 
+  // Demo only: everything back to the first picture. Asks once, because it also stops missions others started.
+  const [sure, setSure] = useState(false);
+  useEffect(() => {
+    if (!sure) return;
+    const t = window.setTimeout(() => setSure(false), 5000);
+    return () => window.clearTimeout(t);
+  }, [sure]);
+  const startAgain = () => {
+    if (!sure) return setSure(true);
+    setSure(false);
+    void run(async () => {
+      await act(() => resetDemoWorld());
+      setFocus(null);
+      setHeld(null);
+      setNotice({ kind: "ok", text: tr("The demo starts again: all teams are free.", "ডেমো আবার শুরু হলো: সব দল মুক্ত।") });
+    });
+  };
+
   // ---------- picking a team up: mouse, touch and pen alike ----------
   const ghost = useRef<HTMLDivElement>(null);
   const [dragging, setDragging] = useState<string | null>(null);
@@ -306,6 +324,11 @@ export function MissionBoard({ bn, onDesk }: { bn: boolean; onDesk: () => void }
           {kind === "moderator" && state.demo_world && (
             <button type="button" aria-pressed={practice} onClick={() => { setPractice((v) => !v); setFocus(null); setHeld(null); }} className="min-h-[40px] rounded-xl border border-rk-line px-3 text-sm font-bold text-rk-forest hover:bg-rk-page">
               {practice ? tr("Back to real work", "আসল কাজে ফিরুন") : tr("Practice", "অনুশীলন")}
+            </button>
+          )}
+          {demo && (
+            <button type="button" onClick={startAgain} disabled={busy} className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border px-3 text-sm font-bold ${sure ? "border-[#A61B1B] bg-[#A61B1B] text-white" : "border-rk-line text-rk-forest hover:bg-rk-page"}`}>
+              <RotateCcw className="h-4 w-4" aria-hidden="true" />{sure ? tr("Tap again to restart", "আবার চাপুন") : tr("Start again", "আবার শুরু")}
             </button>
           )}
           <button type="button" onClick={onDesk} className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-rk-line px-3 text-sm font-bold text-rk-forest hover:bg-rk-page">

@@ -14,29 +14,19 @@ let headers: { Authorization: string };
 let token: string;
 
 const teams = async (r: APIRequestContext) => ((await (await r.get(`${API}/ops/state`, { headers })).json()).teams as Team[]).filter((t) => t.demo);
-async function reset(r: APIRequestContext) {
-  for (const t of await teams(r)) {
-    if (t.assignment) await r.post(`${API}/ops/assignments/${t.assignment.id}/cancel`, { headers, data: { reason: "other" } });
-    await r.patch(`${API}/ops/teams/${encodeURIComponent(t.id)}`, { headers, data: { zone: null } });
-  }
-}
+const reset = (r: APIRequestContext) => r.post(`${API}/ops/demo-world/reset`, { headers });
 async function open(page: Page, lang = "en") {
   await page.addInitScript(([t, l]) => { localStorage.setItem("rokkha_token", t); localStorage.setItem("rokkha_lang", l); }, [token, lang]);
   await page.goto("/rescue");
   await expect(page.locator('[data-testid="mission-map"][data-ready="true"]')).toBeVisible({ timeout: 60_000 });
 }
-/** Teams called back in an earlier test or run drive home first. */
-const allHome = (r: APIRequestContext) =>
-  expect.poll(async () => (await teams(r)).filter((t) => t.status !== "available" || t.assignment).length, { timeout: 170_000, intervals: [3000] }).toBe(0);
 const card = (page: Page, name: string) => page.getByTestId("zone-card").filter({ hasText: name });
 
 test.beforeAll(async ({ playwright }) => {
-  test.setTimeout(200_000);
   const r = await playwright.request.newContext();
   token = (await (await r.post(`${API}/auth/demo`, { data: { role: "admin" } })).json()).token;
   headers = { Authorization: `Bearer ${token}` };
   await reset(r);
-  await allHome(r);
   await r.dispose();
 });
 test.afterAll(async ({ playwright }) => {
@@ -109,6 +99,15 @@ test("share out gives every flooded zone a team, and one more click sends them a
   await page.getByRole("button", { name: /^Send all ready teams/ }).click();
   await expect(page.getByTestId("mission-notice")).toContainText(/called/, { timeout: 40_000 });
   await expect(page.getByTestId("next-step")).toContainText("Step 3");
+});
+
+test("Start again asks once, then every team is free and the zones are as they were", async ({ page, request }) => {
+  await open(page);
+  await page.getByRole("button", { name: "Start again" }).click();
+  await page.getByRole("button", { name: "Tap again to restart" }).click();
+  await expect(page.getByTestId("mission-notice")).toContainText("all teams are free");
+  await expect(page.getByTestId("next-step")).toContainText("Step 1");
+  expect((await teams(request)).filter((t) => t.zone || t.assignment || t.status !== "available")).toHaveLength(0);
 });
 
 test("2D and 3D switch, the request desk is one click away and back", async ({ page }) => {

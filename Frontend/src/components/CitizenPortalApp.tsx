@@ -55,6 +55,7 @@ import { DataFreshness } from "./rk/DataStatusPill";
 import { ModeBar } from "./rk/ModeBar";
 import { BottomNav } from "./site/BottomNav";
 import { STATUS, chanceSentence, chanceText, dataStatusOf, scopeNote } from "../lib/dataStatus";
+import { WarningsPage } from "@/components/warnings/WarningsPage";
 import { AnnouncementsList } from "@/components/AnnouncementsList";
 import { usePlaceLabel } from "@/lib/placeName";
 import { displayName } from "@/lib/facilities";
@@ -110,11 +111,7 @@ const MapViews = dynamic(
   { ssr: false, loading: () => <LoadingScreen /> },
 );
 
-// Alerts, and the safety check (which brings the map engine): each loaded only on its own page.
-const WarningsPage = dynamic(
-  () => import("@/components/warnings/WarningsPage").then((mod) => mod.WarningsPage),
-  { ssr: false, loading: () => <LoadingScreen /> },
-);
+// The safety check brings the map engine: loaded only on its own page.
 const CheckSafety = dynamic(
   () => import("@/components/safety/CheckSafety").then((mod) => mod.CheckSafety),
   { ssr: false, loading: () => <LoadingScreen /> },

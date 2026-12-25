@@ -318,6 +318,11 @@ export function rejectAccount(id: string): Promise<AccountUser> {
   return call<AccountUser>(`/ops/accounts/${encodeURIComponent(id)}/reject`, post({}));
 }
 
+/** Start the demo again: simulated teams home, simulated people waiting. Real work is never touched. */
+export function resetDemoWorld(): Promise<{ missions_closed: number }> {
+  return call<{ missions_closed: number }>("/ops/demo-world/reset", { method: "POST" });
+}
+
 export function setDemoWorld(enabled: boolean): Promise<{ enabled: boolean }> {
   return call<{ enabled: boolean }>("/ops/demo-world", { method: "PUT", body: JSON.stringify({ enabled }) });
 }
