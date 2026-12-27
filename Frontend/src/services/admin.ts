@@ -93,7 +93,12 @@ export interface SystemHealth {
   database: { status: "up" | "down"; ping_ms: number | null };
   ingestion: { running_now: number; failed_last_7_days: number; paused_for_budget_last_7_days: number; completed_last_7_days: number };
   public_read_only: boolean;
-  application_errors: { available: boolean; note: string };
+  application_errors: {
+    available: boolean; note: string; since: string; requests: number; by_status: Record<string, number>; server_errors: number; slow_requests: number;
+    failed_routes: Array<{ route: string; count: number }>;
+    recent_errors: Array<{ reference: string; at: string; route: string; type: string }>;
+    response_ms: { median: number | null; p95: number | null; measured_on: number };
+  };
 }
 
 export interface Announcement {

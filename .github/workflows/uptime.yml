@@ -1,0 +1,35 @@
+# Checks the public site every hour: the website, the API, its database, and that the daily forecast is not old.
+# A failed run makes GitHub notify the person who last changed this schedule. Read-only, no secrets.
+
+name: Uptime and forecast age
+
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      API: https://rokkha-backend.onrender.com/api/v1
+      SITE: https://rokkha-tawny.vercel.app
+    steps:
+      - name: Website, API and database answer
+        run: |
+          # The free server sleeps when unused and can need a minute to wake, so each check is patient.
+          for url in "$API/health" "$API/health/database" "$SITE"; do
+            curl -fsS -o /dev/null --max-time 90 --retry 4 --retry-delay 15 --retry-all-errors \
+              -w "%{http_code} in %{time_total}s  $url\n" "$url"
+          done
+
+      - name: The newest forecast is at most 2 days old
+        run: |
+          newest=$(curl -fsS --max-time 60 --retry 3 --retry-all-errors "$API/alerts/latest" | jq -er .latest_stored_day)
+          age=$(( ( $(TZ=Asia/Dhaka date -d "$(TZ=Asia/Dhaka date +%F)" +%s) - $(TZ=Asia/Dhaka date -d "$newest" +%s) ) / 86400 ))
+          echo "Newest forecast: $newest ($age days old)"
+          [ "$age" -le 2 ] || { echo "::error::The daily forecast is $age days old. Check the Daily flood update workflow."; exit 1; }

@@ -8,6 +8,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 
 from app.core.config import settings
 from app.core.database import Database
+from app.core.monitoring import watch_requests
 from app.modules.weather.router import router as weather_router
 from app.modules.geospatial.router import router as geospatial_router
 from app.modules.assets.router import router as assets_router
@@ -133,6 +134,11 @@ async def read_only_guard(request: Request, call_next):
             )
 
     return await call_next(request)
+
+
+# Count answers, failures and response times for the admin System health page. Inside the header and CORS layers
+# below, so an unexpected error still reaches the browser as a readable answer.
+app.middleware("http")(watch_requests)
 
 
 # Standard browser protections on every answer (added after the guard, so its
