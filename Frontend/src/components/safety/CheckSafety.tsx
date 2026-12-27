@@ -15,6 +15,7 @@ import type { Language } from "@/lib/translations";
 import { toBnNum } from "@/lib/translations";
 import { dhakaToday, formatDay } from "@/lib/dates";
 import { ALL_DISTRICTS, findDistrictByPoint } from "@/lib/districts";
+import { DISTRICT_ACCURACY_M, LocationError, readPreciseLocation } from "@/services/location";
 import { getDistrictEvidence, type DistrictEvidence as Evidence } from "@/services/evidence";
 import type { Loaded } from "@/services/alerts";
 import { ACTIONS, DOUBT, HEADLINE, MEANING, TONE, safetyResult } from "@/lib/safetyResult";
@@ -102,21 +103,18 @@ export function CheckSafety({ lang, onAction }: { lang: Language; onAction: (a: 
     if (url.href !== window.location.href) window.history.replaceState(window.history.state, "", url);
   }, [started, pcode, day]);
 
-  const useMyLocation = () => {
-    if (!("geolocation" in navigator)) { setWhere({ state: "unsupported" }); return; }
+  const useMyLocation = async () => {
     setWhere({ state: "locating" });
-    navigator.geolocation.getCurrentPosition(
-      async (pos) => {
-        try {
-          const found = await findDistrictByPoint(pos.coords.longitude, pos.coords.latitude);
-          if (!found?.pcode) { setWhere({ state: "outside" }); return; }
-          setPcode(found.pcode);
-          setWhere({ state: "idle" });
-        } catch { setWhere({ state: "error" }); }
-      },
-      (err) => setWhere({ state: err.code === err.PERMISSION_DENIED ? "denied" : "error" }),
-      { timeout: 15000, maximumAge: 60000 },
-    );
+    try {
+      const fix = await readPreciseLocation({ isBn: bn, goodEnoughM: DISTRICT_ACCURACY_M });
+      const found = await findDistrictByPoint(fix.lng, fix.lat);
+      if (!found?.pcode) { setWhere({ state: "outside" }); return; }
+      setPcode(found.pcode);
+      setWhere({ state: "idle" });
+    } catch (err) {
+      const problem = err instanceof LocationError ? err.problem : null;
+      setWhere({ state: problem === "denied" || problem === "unsupported" ? problem : "error" });
+    }
   };
 
   const whereMessage: Record<Exclude<Where["state"], "idle" | "locating">, string> = {

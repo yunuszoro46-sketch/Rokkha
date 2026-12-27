@@ -30,6 +30,8 @@ interface CalendarDatePickerProps {
   periods?: PastPeriod[];
   children: React.ReactNode;
   align?: "center" | "start" | "end";
+  /** Off where only past days can be opened. */
+  showToday?: boolean;
 }
 
 export const CalendarDatePicker: React.FC<CalendarDatePickerProps> = ({
@@ -42,6 +44,7 @@ export const CalendarDatePicker: React.FC<CalendarDatePickerProps> = ({
   periods = [],
   children,
   align = "center",
+  showToday = true,
 }) => {
   const [open, setOpen] = useState(false);
 
@@ -52,13 +55,11 @@ export const CalendarDatePicker: React.FC<CalendarDatePickerProps> = ({
     return new Date(y, m - 1, d);
   };
 
-  const [viewDate, setViewDate] = useState<Date>(() => parseIso(selectedDate || today));
+  const [viewDate, setViewDate] = useState<Date>(() => parseIso(selectedDate || (today > maxDate ? maxDate : today)));
 
   useEffect(() => {
-    if (selectedDate) {
-      setViewDate(parseIso(selectedDate));
-    }
-  }, [selectedDate]);
+    setViewDate(parseIso(selectedDate || (today > maxDate ? maxDate : today)));
+  }, [selectedDate, today, maxDate]);
 
   const viewYear = viewDate.getFullYear();
   const viewMonth = viewDate.getMonth();
@@ -113,7 +114,14 @@ export const CalendarDatePicker: React.FC<CalendarDatePickerProps> = ({
     setOpen(false);
   };
 
-  const monthLabel = lang === "bn" ? BN_MONTHS[viewMonth] : EN_MONTHS[viewMonth];
+  const spelled = (iso: string) => {
+    const [y, m, d] = iso.split("-").map(Number);
+    return lang === "bn" ? `${toBnNum(d)} ${BN_MONTHS[m - 1]} ${toBnNum(y)}` : `${d} ${EN_MONTHS[m - 1]} ${y}`;
+  };
+  const monthClosed = (month: number) => {
+    const ym = `${viewYear}-${String(month + 1).padStart(2, "0")}`;
+    return ym < minDate.slice(0, 7) || ym > maxDate.slice(0, 7);
+  };
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -123,7 +131,7 @@ export const CalendarDatePicker: React.FC<CalendarDatePickerProps> = ({
       <PopoverContent
         align={align}
         sideOffset={8}
-        className="w-[304px] p-3.5 bg-rk-page border border-rk-line shadow-2xl rounded-2xl select-none"
+        className="max-h-[var(--radix-popover-content-available-height)] w-[304px] overflow-y-auto p-3.5 bg-rk-page border border-rk-line shadow-2xl rounded-2xl select-none"
       >
         {/* Calendar Header */}
         <div className="flex items-center justify-between pb-2.5 border-b border-rk-line">
@@ -138,7 +146,9 @@ export const CalendarDatePicker: React.FC<CalendarDatePickerProps> = ({
           </button>
 
           <div className="flex items-center gap-1.5 text-sm font-bold text-rk-forest">
-            {monthLabel}
+            <select aria-label={lang === "bn" ? "মাস" : "Month"} value={viewMonth} onChange={(e) => setViewDate(new Date(viewYear, Number(e.target.value), 1))} className="rounded-lg border border-rk-line bg-white px-1.5 py-1 text-sm font-bold text-rk-forest">
+              {(lang === "bn" ? BN_MONTHS : EN_MONTHS).map((m, i) => <option key={m} value={i} disabled={monthClosed(i)}>{m}</option>)}
+            </select>
             <select aria-label={lang === "bn" ? "বছর" : "Year"} value={viewYear} onChange={(e) => setViewDate(new Date(Number(e.target.value), viewMonth, 1))} className="rounded-lg border border-rk-line bg-white px-1.5 py-1 text-sm font-bold text-rk-forest">
               {Array.from({ length: parseIso(maxDate).getFullYear() - parseIso(minDate).getFullYear() + 1 }, (_, i) => parseIso(maxDate).getFullYear() - i).map((y) => <option key={y} value={y}>{lang === "bn" ? toBnNum(y) : y}</option>)}
             </select>
@@ -168,7 +178,7 @@ export const CalendarDatePicker: React.FC<CalendarDatePickerProps> = ({
         <div className="grid grid-cols-7 gap-1">
           {/* Leading blank slots */}
           {Array.from({ length: firstDayIndex }).map((_, i) => (
-            <div key={`empty-${i}`} className="h-8 w-8" />
+            <div key={`empty-${i}`} className="h-9 w-9" />
           ))}
 
           {/* Month days */}
@@ -181,13 +191,13 @@ export const CalendarDatePicker: React.FC<CalendarDatePickerProps> = ({
                 type="button"
                 disabled={isDisabled}
                 onClick={() => handleSelectDay(iso)}
-                className={`h-8 w-8 text-xs font-semibold rounded-lg flex items-center justify-center transition-all ${
+                className={`h-9 w-9 text-sm font-semibold rounded-lg flex items-center justify-center transition-all ${
                   isSelected
                     ? "bg-rk-brand text-white font-bold shadow-sm"
                     : isToday
                     ? "border border-rk-brand text-rk-brand-strong bg-rk-brand/5 hover:bg-rk-brand/10 font-bold"
                     : isDisabled
-                    ? "text-rk-muted/30 cursor-not-allowed pointer-events-none"
+                    ? "text-rk-muted/50 cursor-not-allowed pointer-events-none"
                     : "text-rk-ink hover:bg-rk-secondary hover:text-rk-forest"
                 }`}
                 title={iso}
@@ -205,16 +215,16 @@ export const CalendarDatePicker: React.FC<CalendarDatePickerProps> = ({
               <Waves className="h-3.5 w-3.5 shrink-0 text-rk-brand" aria-hidden="true" />
               {lang === "bn" ? "অতীতের বন্যা" : "Past floods"}
             </p>
-            <ul className="max-h-[150px] space-y-0.5 overflow-y-auto pr-0.5">
+            <ul className="max-h-[190px] space-y-0.5 overflow-y-auto pr-0.5">
               {[...periods].reverse().map((e) => {
                 const chosen = selectedDate === e.day;
                 const count = lang === "bn" ? `${toBnNum(e.districts_flooded)} জেলা` : `${e.districts_flooded} ${e.districts_flooded === 1 ? "district" : "districts"}`;
                 return (
                   <li key={e.start}>
                     <button type="button" onClick={() => handleSelectDay(e.day)} aria-current={chosen ? "date" : undefined}
-                      className={`flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-[12px] ${chosen ? "bg-rk-brand text-white" : "text-rk-ink hover:bg-rk-secondary"}`}>
-                      <span className="min-w-0"><span className="block truncate font-semibold">{lang === "bn" ? e.name_bn : e.name}</span><span className="block text-[11px] opacity-80">{lang === "bn" ? toBnNum(e.day) : e.day}</span></span>
-                      <span className="shrink-0 text-[11px] font-semibold">{count}</span>
+                      className={`flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-[13.5px] ${chosen ? "bg-rk-brand text-white" : "text-rk-ink hover:bg-rk-secondary"}`}>
+                      <span className="min-w-0"><span className="block font-semibold leading-snug">{lang === "bn" ? e.name_bn : e.name}</span><span className="block text-[13px]">{spelled(e.day)}</span></span>
+                      <span className="shrink-0 text-[12.5px] font-semibold">{count}</span>
                     </button>
                   </li>
                 );
@@ -225,14 +235,14 @@ export const CalendarDatePicker: React.FC<CalendarDatePickerProps> = ({
 
         {/* Footer with Today shortcut */}
         <div className="mt-3 pt-2.5 border-t border-rk-line flex items-center justify-between text-xs">
-          <button
+          {showToday && <button
             type="button"
             onClick={handleJumpToToday}
             className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-rk-brand font-semibold hover:bg-rk-secondary transition-colors"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             <span>{lang === "bn" ? "আজকের দিন" : "Today"}</span>
-          </button>
+          </button>}
 
           <span className="text-[11px] text-rk-muted">
             {lang === "bn" ? "তারিখ নির্বাচন করুন" : "Select date"}

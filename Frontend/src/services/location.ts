@@ -6,8 +6,8 @@
 // reading, stopping early once it is good enough. The flood check works on
 // ~90 m grid cells, so a fix within about 50 m is enough.
 //
-// If the precise (GPS) reading fails, we try once more with the device's
-// rough location, which works on most laptops without a GPS chip.
+// If no precise (GPS) reading comes, the device's rough location is used,
+// which works on most laptops without a GPS chip.
 
 export type LocationProblem = "unsupported" | "insecure" | "denied" | "unavailable" | "timeout";
 
@@ -68,59 +68,111 @@ function toFix(pos: GeolocationPosition): GpsFix {
   };
 }
 
-/** Watch the position and keep the best reading. Rejects with the browser's error code. */
-function watchForBestFix(goodEnoughM: number, maxWaitMs: number): Promise<GpsFix> {
+const QUICK_FALLBACK_MS = 3000; // no reading this long after permission: also ask for the rough location
+const ROUGH_TRIES = 3; // laptops often fail the first request while Wi-Fi scanning starts up
+const NO_ANSWER_MS = 60000; // how long the permission question may stay unanswered
+
+/**
+ * One request, one permission question. Precise readings are watched, and the rough (Wi-Fi) location is
+ * asked for as well when none arrives quickly. The clock starts only once the person has answered the
+ * permission question, so taking a moment to press "Allow" never fails the first try.
+ * Rejects with the browser's error code.
+ */
+function bestFix(goodEnoughM: number, maxWaitMs: number): Promise<GpsFix> {
   return new Promise((resolve, reject) => {
+    const geo = navigator.geolocation;
     let best: GpsFix | null = null;
     let done = false;
+    let answered = false;
+    let late = false; // past maxWaitMs: take the first reading that comes
+    let tries = 0;
+    let roughBusy = false;
+    let lastCode = 3;
     let watchId: number | null = null;
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    const after = (ms: number, run: () => void) => { timers.push(setTimeout(() => !done && run(), ms)); };
 
-    const finish = (fix: GpsFix | null, errorCode?: number) => {
+    const finish = (code?: number) => {
       if (done) return;
       done = true;
-      if (watchId !== null) navigator.geolocation.clearWatch(watchId);
-      window.clearTimeout(timer);
-      if (fix) resolve(fix);
-      else reject(errorCode ?? 3);
+      if (watchId !== null) geo.clearWatch(watchId);
+      timers.forEach(clearTimeout);
+      if (best) resolve(best);
+      else reject(code ?? lastCode);
     };
 
-    // When time is up, use the best reading so far (if any).
-    const timer = window.setTimeout(() => finish(best, 3), maxWaitMs);
+    const take = (pos: GeolocationPosition) => {
+      if (done) return;
+      const fix = toFix(pos);
+      if (!best || (fix.accuracy_m ?? Infinity) < (best.accuracy_m ?? Infinity)) best = fix;
+      if (late || (best.accuracy_m ?? Infinity) <= goodEnoughM) finish();
+      else start();
+    };
 
-    watchId = navigator.geolocation.watchPosition(
-      (pos) => {
-        const fix = toFix(pos);
-        if (!best || (fix.accuracy_m ?? Infinity) < (best.accuracy_m ?? Infinity)) best = fix;
-        if ((best.accuracy_m ?? Infinity) <= goodEnoughM) finish(best);
-      },
+    const askRough = () => {
+      if (done || best || roughBusy) return;
+      if (tries >= ROUGH_TRIES) { if (late) finish(); return; }
+      tries += 1;
+      roughBusy = true;
+      geo.getCurrentPosition(
+        (pos) => { roughBusy = false; take(pos); },
+        (error) => {
+          roughBusy = false;
+          if (error.code === 1) return finish(1);
+          lastCode = error.code;
+          after(1000, askRough);
+        },
+        { enableHighAccuracy: false, maximumAge: 5 * 60 * 1000, timeout: 10000 }
+      );
+    };
+
+    const start = () => {
+      if (answered || done) return;
+      answered = true;
+      after(QUICK_FALLBACK_MS, askRough);
+      after(maxWaitMs, () => {
+        late = true;
+        if (best) finish();
+        else askRough();
+      });
+      after(maxWaitMs + 10000, () => finish());
+    };
+
+    watchId = geo.watchPosition(
+      take,
       (error) => {
-        // Permission refused: stop at once. Other errors: keep any reading we already have.
-        if (error.code === 1 || !best) finish(best, error.code);
+        if (done) return;
+        if (error.code === 1) return finish(1);
+        // "Not available yet" is common for the first second or two. Keep watching, and try the rough location now.
+        lastCode = error.code;
+        start();
+        askRough();
       },
       { enableHighAccuracy: true, maximumAge: 0, timeout: maxWaitMs }
     );
+    if (done) { geo.clearWatch(watchId); return; }
+
+    after(NO_ANSWER_MS, start);
+    navigator.permissions?.query({ name: "geolocation" }).then((p) => {
+      if (p.state === "granted") return start();
+      p.onchange = () => { if (p.state === "granted") start(); };
+    }).catch(() => undefined); // not supported here: the first answer starts the clock instead
   });
 }
 
-/** One rough reading (Wi-Fi / network). Accepts a reading up to 5 minutes old. */
-function roughFix(timeoutMs: number): Promise<GpsFix> {
-  return new Promise((resolve, reject) => {
-    navigator.geolocation.getCurrentPosition(
-      (pos) => resolve(toFix(pos)),
-      (error) => reject(error.code),
-      { enableHighAccuracy: false, maximumAge: 5 * 60 * 1000, timeout: timeoutMs }
-    );
-  });
-}
+let lastFix: { fix: GpsFix; at: number } | null = null;
 
 /**
  * The user's position, as accurate as the device allows. Asks for permission.
  * Throws LocationError with a message the page can show as it is.
+ *
+ * `reuseMs`: a reading taken this recently on another page is used again, if it is accurate enough, so the
+ * person is not asked twice. It is kept in memory only. Pass 0 when only a new reading will do (SOS).
  */
 export async function readPreciseLocation(
-  options: { isBn?: boolean; goodEnoughM?: number; maxWaitMs?: number } = {}
+  options: { isBn?: boolean; goodEnoughM?: number; maxWaitMs?: number; reuseMs?: number } = {}
 ): Promise<GpsFix> {
-  const { isBn = false, goodEnoughM = 50, maxWaitMs = 12000 } = options;
+  const { isBn = false, goodEnoughM = 50, maxWaitMs = 12000, reuseMs = 5 * 60 * 1000 } = options;
 
   if (typeof window === "undefined" || !("geolocation" in navigator)) {
     throw new LocationError("unsupported", isBn);
@@ -128,21 +180,21 @@ export async function readPreciseLocation(
   if (window.isSecureContext === false) {
     throw new LocationError("insecure", isBn);
   }
-
-  try {
-    return await watchForBestFix(goodEnoughM, maxWaitMs);
-  } catch (code) {
-    const problem = problemFromCode(code as number);
-    if (problem === "denied") throw new LocationError("denied", isBn);
+  if (lastFix && Date.now() - lastFix.at < reuseMs && (lastFix.fix.accuracy_m ?? Infinity) <= goodEnoughM) {
+    return lastFix.fix;
   }
 
-  // No precise reading: fall back to the device's rough location.
   try {
-    return await roughFix(10000);
+    const fix = await bestFix(goodEnoughM, maxWaitMs);
+    lastFix = { fix, at: Date.now() };
+    return fix;
   } catch (code) {
     throw new LocationError(problemFromCode(code as number), isBn);
   }
 }
+
+/** Good enough to say which district someone is in: answers in a second or two on most devices. */
+export const DISTRICT_ACCURACY_M = 3000;
 
 /** "±20 m" style text for a reading's accuracy. */
 export function accuracyText(fix: GpsFix, isBn = false): string {

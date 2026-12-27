@@ -26,8 +26,9 @@ async def get_country_watch():
 @router.get("/water-map")
 async def get_water_map(flood: str | None = None):
     """Rain in every district and the direction of nine rivers, day by day, for the animated map: today and five days
-    ahead, or the stored record of a real past flood (?flood=2020-07). Not a flood forecast."""
+    ahead, or the stored record of a real past flood (?flood=2020-07) or any past date
+    (?flood=2019-07-15). Not a flood forecast."""
     found = await (water_map.replay(flood) if flood else water_map.live())
     if found is None:
-        raise HTTPException(status_code=404, detail=f"Unknown past flood {flood}")
+        raise HTTPException(status_code=404, detail="Unknown past flood, or a date that is not on record")
     return found

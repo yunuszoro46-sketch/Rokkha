@@ -16,12 +16,14 @@ from app.core.database import get_db
 from app.modules.day_calendar import dhaka_today, observed_collection
 from app.modules.outlook import service
 from app.modules.prediction.repository import get_static
-from app.modules.scenario.simulation import AFTER, BEFORE, FLOODS
+from app.modules.scenario.simulation import AFTER, BEFORE, FLOODS, dates, find
 
 LIVE_DAYS = 6           # today and the five days after it
 TREND_DAYS = 3
 TREND_CHANGE = 0.10     # less than this over three days is called steady
 ARCHIVE_LAST_YEAR = 2025
+
+MAX_REPLAYS = 12        # any past date can be opened, so only the latest few answers are kept
 
 _replays: dict[str, dict] = {}
 _archive: dict[str, list[float]] = {}
@@ -78,7 +80,7 @@ async def live() -> dict:
                                        if (v := d["median"] if d["median"] is not None else d["flow"]) is not None}
 
     return {
-        "mode": "live", "flood": None, "floods": FLOODS, "today": today.isoformat(),
+        "mode": "live", "flood": None, "floods": FLOODS, "dates": dates(), "today": today.isoformat(),
         "status": found["status"], "stale": found["stale"], "updated_at": found["generated_at"],
         "days": days, "rain": rain,
         "rivers": [_site(sites[s], flow, days) for s, flow in sorted(flows.items())],
@@ -101,13 +103,13 @@ async def _archive_flow(site_id: str) -> list[float]:
 
 
 async def replay(flood_id: str) -> dict | None:
-    """The same shape for a real past flood, or None for an unknown one."""
+    """The same shape for a real past flood or date, or None when it is unknown or not on record."""
 
-    flood = next((f for f in FLOODS if f["id"] == flood_id), None)
-    if flood is None:
-        return None
     if flood_id in _replays:
         return _replays[flood_id]
+    flood = find(flood_id)
+    if flood is None:
+        return None
 
     start, sites = date.fromisoformat(flood["day"]), service._sites()
     days = [_iso(start, n) for n in range(-BEFORE, AFTER + 1)]
@@ -134,7 +136,7 @@ async def replay(flood_id: str) -> dict | None:
 
     known = any(rain.values()) or bool(flows)
     result = {
-        "mode": "replay", "flood": flood, "floods": FLOODS, "today": flood["day"],
+        "mode": "replay", "flood": flood, "floods": FLOODS, "dates": dates(), "today": flood["day"],
         "status": "available" if known else "unavailable", "stale": False, "updated_at": None,
         "days": days, "rain": rain,
         "rivers": [_site(s, flows[s["site_id"]], days, await _archive_flow(s["site_id"])) for s in river_sites if s["site_id"] in flows],
@@ -142,5 +144,7 @@ async def replay(flood_id: str) -> dict | None:
         "rules": {"trend_days": TREND_DAYS, "trend_change_pct": round(TREND_CHANGE * 100)},
     }
     if known:
+        while len(_replays) >= MAX_REPLAYS:
+            _replays.pop(next(iter(_replays)))
         _replays[flood_id] = result
     return result

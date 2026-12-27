@@ -95,7 +95,7 @@ test("a denied location leaves the district list working and says so", async ({ 
   await context.clearPermissions();
   await open(page, "");
   await page.evaluate(() => {
-    navigator.geolocation.getCurrentPosition = (_ok, err) => err?.({ code: 1, PERMISSION_DENIED: 1, message: "denied" } as GeolocationPositionError);
+    navigator.geolocation.watchPosition = (_ok, err) => { err?.({ code: 1, PERMISSION_DENIED: 1, message: "denied" } as GeolocationPositionError); return 1; };
   });
   await page.getByTestId("cs-locate").click();
   await expect(page.getByTestId("cs-where-note")).toContainText("not allowed");

@@ -7,16 +7,18 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
-import { ArrowDown, ArrowRight, ArrowUp, ChevronLeft, ChevronRight, CircleHelp, CloudRain, CloudSun, Droplets, Loader2, Maximize2, Minimize2, Pause, Play, Sun, Waves, X } from "lucide-react";
+import { ArrowDown, ArrowRight, ArrowUp, CalendarDays, ChevronLeft, ChevronRight, CircleHelp, CloudRain, CloudSun, Droplets, Loader2, Maximize2, Minimize2, Pause, Play, Sun, Waves, X } from "lucide-react";
 import type { Language } from "@/lib/translations";
 import { DISTRICTS_BN, toBnNum } from "@/lib/translations";
 import { LEVELS, LEVEL_ORDER, type FloodLevel } from "@/lib/levels";
-import { getSimulation, type Simulation } from "@/services/scenario";
+import { getScenarioHistory, getSimulation, type PastPeriod, type Simulation } from "@/services/scenario";
 import { getGaugeLevels, type GaugeLevels, type GaugeStation } from "@/services/official";
 import { getWaterMap, getWaterPictures, type RiverSite, type WaterMapData, type WaterPictures } from "@/services/waterMap";
+import { dhakaToday } from "@/lib/dates";
 import districtList from "@/data/district_list.json";
 import { BANGLADESH_BBOX, GEO_ATTRIBUTION, loadDistricts, loadIndex, loadMask, loadRivers, type Place } from "../map/geoData";
 import { AskRokkha } from "../history/FloodReportChat";
+import { CalendarDatePicker } from "../ui/CalendarDatePicker";
 import { RainDrops } from "./rainDrops";
 import { DEPTH, GAUGE, RAIN, RIVER_NAME, TREND, UNKNOWN, fullness, gaugeState, joinLines, rainClass, trendOf, type RainClass, type Words } from "./scales";
 
@@ -27,6 +29,9 @@ const FLOW: number[][] = [[0, 4, 3], [0.5, 4, 2.5], [1, 4, 2], [1.5, 4, 1.5], [2
 const NAME_EN = new Map((districtList as { districts: { pcode: string; name: string }[] }).districts.map((d) => [d.pcode, d.name]));
 const EMPTY: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
 const key = (s: string) => s.toLowerCase().replace(/[^a-z]/g, "");
+const isDay = (s: string | null) => !!s && /^\d{4}-\d{2}-\d{2}$/.test(s);
+// Days certain to be on record, used until the server says how far its record goes.
+const OPEN_DAYS = { first: "2016-02-03", last: "2025-12-31" };
 const still = () => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 type Gauge = GaugeStation & { lat: number; lng: number; latest: { date: string; level_m: number }; below_danger_m: number };
@@ -91,6 +96,8 @@ export function WaterMap({ lang, view, flood, onFlood }: { lang: Language; view:
   const [pictures, setPictures] = useState<WaterPictures | "failed" | null>(null);
   const [retry, setRetry] = useState(0);
   const [index, setIndex] = useState(0);
+  const [open, setOpen] = useState(OPEN_DAYS);
+  const [periods, setPeriods] = useState<PastPeriod[]>([]);
   const [event, setEvent] = useState<string>("2020-07-monsoon");
   const [playing, setPlaying] = useState(false);
   const [pick, setPick] = useState<Pick>(null);
@@ -102,11 +109,18 @@ export function WaterMap({ lang, view, flood, onFlood }: { lang: Language; view:
     getWaterMap(chosen).then((d) => {
       if (!alive) return;
       setData(d);
-      // A live map opens on today; a past flood opens at its beginning, ready to play.
-      setIndex(0);
+      if (d.dates) setOpen(d.dates);
+      // A live map opens on today; a past flood opens at its beginning, ready to play; a chosen date opens on that date.
+      setIndex(isDay(chosen) ? Math.max(0, d.days.indexOf(d.today)) : 0);
     }).catch(() => alive && setFailed(true));
     return () => { alive = false; };
   }, [chosen, needsDays, retry]);
+
+  useEffect(() => {
+    let alive = true;
+    getScenarioHistory().then((h) => alive && setPeriods(h.events));
+    return () => { alive = false; };
+  }, [retry]);
 
   useEffect(() => {
     if (view !== "story") return;
@@ -394,6 +408,9 @@ export function WaterMap({ lang, view, flood, onFlood }: { lang: Language; view:
       const share = Math.round((100 * picture.area_sqkm) / COUNTRY_SQKM);
       sub = tr(`Satellites saw water on ${n(picture.area_sqkm)} km², about ${n(share)} of every 100 parts of Bangladesh.`, `স্যাটেলাইট ${n(picture.area_sqkm)} বর্গকিমি জায়গায় পানি দেখেছে, বাংলাদেশের প্রতি ১০০ ভাগের প্রায় ${n(share)} ভাগ।`);
     }
+  } else if (view === "story" && data && levelDay && !Array.from(levelOf.values()).some((l) => l !== "no_data")) {
+    icon = <CircleHelp className="h-9 w-9 text-rk-muted" aria-hidden="true" />;
+    title = tr(`${whenWord}: no data`, `${whenWord}: তথ্য নেই`);
   } else if (view === "story" && data && levelDay) {
     icon = <Waves className="h-9 w-9" style={{ color: danger.length ? LEVELS.danger.color : LEVELS.get_ready.color }} aria-hidden="true" />;
     title = tr(`${whenWord}: ${n(danger.length)} districts in danger`, `${whenWord}: ${n(danger.length)}টি জেলা বিপদে`);
@@ -402,6 +419,9 @@ export function WaterMap({ lang, view, flood, onFlood }: { lang: Language; view:
 
   const allDry = live && view === "rain" && !!data && data.days.every((d) => Object.keys(data.rain[d] ?? {}).length > 0 && Object.values(data.rain[d]).every((mm) => rainClass(mm).id === "dry"));
   const flipSource = (id: string | null) => { setPlaying(false); onFlood(id); };
+  const pastDay = !chosen ? null : data?.flood?.day ?? (isDay(chosen) ? chosen : null);
+  const pastName = chosen && data?.flood && data.flood.named !== false ? (bn ? data.flood.name_bn : data.flood.name) : null;
+  const shortcuts = periods.filter((p) => p.day >= open.first && p.day <= open.last);
 
   // ---------- the key ----------
   const Row: React.FC<{ color?: string; dashed?: boolean; icon?: React.ReactNode; label: string; note?: string; count?: number }> = ({ color, dashed, icon: ic, label, note, count }) => (
@@ -541,22 +561,25 @@ export function WaterMap({ lang, view, flood, onFlood }: { lang: Language; view:
           </div>
         </div>
         {broken && <button type="button" onClick={() => { if (pictures === "failed") setPictures(null); setRetry((r) => r + 1); }} className="mt-2 min-h-10 rounded-xl bg-[#165B43] px-4 text-[14px] font-bold text-white">{tr("Try again", "আবার চেষ্টা করুন")}</button>}
-        {needsDays && data && (
+        {needsDays && (
           <div className="mt-2.5 flex flex-wrap items-center gap-2 lg:mt-3">
             {view !== "story" && (
               <button type="button" aria-pressed={!chosen} onClick={() => flipSource(null)} className={`min-h-10 rounded-full border px-3.5 text-[13.5px] font-bold ${!chosen ? "border-[#165B43] bg-[#165B43] text-white" : "border-rk-line bg-white text-rk-forest"}`}>{tr("Now", "এখন")}</button>
             )}
-            <label className={`relative flex min-h-10 min-w-0 flex-1 items-center rounded-full border px-3.5 text-[13.5px] font-bold ${chosen ? "border-[#165B43] bg-[#165B43] text-white" : "border-rk-line bg-white text-rk-forest"}`}>
-              <span className="truncate">{chosen ? (bn ? data.flood?.name_bn : data.flood?.name) : tr("See a real past flood", "সত্যিকারের অতীতের বন্যা")}</span>
-              <ChevronRight className="ml-auto h-4 w-4 shrink-0 rotate-90" aria-hidden="true" />
-              <select aria-label={tr("Choose a real past flood", "সত্যিকারের অতীতের বন্যা বাছুন")} value={chosen ?? ""} onChange={(e) => e.target.value && flipSource(e.target.value)} className="absolute inset-0 h-full w-full cursor-pointer opacity-0">
-                {!chosen && <option value="">{tr("Choose…", "বাছুন…")}</option>}
-                {data.floods.map((f) => <option key={f.id} value={f.id}>{bn ? f.name_bn : f.name}</option>)}
-              </select>
-            </label>
+            <CalendarDatePicker lang={lang} align="start" showToday={false} today={dhakaToday()} selectedDate={pastDay ?? ""} minDate={open.first} maxDate={open.last} periods={shortcuts} onChangeDate={flipSource}>
+              <button type="button" data-testid="pick-past" aria-label={pastDay ? tr(`Past date: ${dateOf(pastDay, true)}. Choose another`, `অতীতের তারিখ: ${dateOf(pastDay, true)}। অন্য তারিখ বাছুন`) : tr("Choose a past date", "অতীতের তারিখ বাছুন")}
+                className={`flex min-h-11 min-w-0 flex-1 items-center gap-2.5 rounded-2xl border px-3.5 py-1.5 text-left ${chosen ? "border-[#165B43] bg-[#165B43] text-white" : "border-rk-line bg-white text-rk-forest"}`}>
+                <CalendarDays className="h-5 w-5 shrink-0" aria-hidden="true" />
+                <span className="min-w-0 flex-1 leading-tight">
+                  <span className="block text-[14px] font-bold">{pastDay ? dateOf(pastDay, true) : tr("See a past date", "অতীতের একটি দিন দেখুন")}</span>
+                  {pastName && <span className="block text-[12.5px] font-semibold">{pastName}</span>}
+                </span>
+                <ChevronRight className="h-4 w-4 shrink-0 rotate-90" aria-hidden="true" />
+              </button>
+            </CalendarDatePicker>
           </div>
         )}
-        {allDry && <p className="mt-2 text-[13px] text-rk-muted">{tr("It is the dry season. Pick a past flood to see what heavy rain looks like.", "এখন শুকনো মৌসুম। ভারী বৃষ্টি কেমন দেখায় তা দেখতে একটি অতীতের বন্যা বাছুন।")}</p>}
+        {allDry && <p className="mt-2 text-[13px] text-rk-muted">{tr("It is the dry season. Pick a past date to see what heavy rain looks like.", "এখন শুকনো মৌসুম। ভারী বৃষ্টি কেমন দেখায় তা দেখতে অতীতের একটি তারিখ বাছুন।")}</p>}
         {chosen && data && needsDays && <p data-testid="water-past" className="mt-2 text-[13px] font-semibold text-[#9A3412]">{tr("This already happened. It is not today.", "এটি আগে ঘটেছে। আজকের নয়।")}</p>}
         {data?.stale && live && <p className="mt-2 text-[13px] font-semibold text-rk-danger">{tr("This forecast is a few hours old.", "এই পূর্বাভাস কয়েক ঘণ্টা পুরনো।")}</p>}
         {view === "water" && pics && (

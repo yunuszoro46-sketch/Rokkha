@@ -81,3 +81,39 @@ def test_a_past_flood_uses_the_stored_record(client):
 
 def test_an_unknown_flood_is_not_found(client):
     assert client.get(URL, params={"flood": "1999-01"}).status_code == 404
+
+
+def test_any_past_date_on_record_can_be_opened(client):
+    open_days = client.get(URL, params={"flood": "2020-07"}).json()["dates"]
+    for day in ("2019-07-15", open_days["first"], open_days["last"]):
+        body = client.get(URL, params={"flood": day}).json()
+        assert body["today"] == day == body["days"][2] and len(body["days"]) == 8
+
+
+def test_a_date_with_no_full_week_on_record_is_not_found(client):
+    open_days = client.get(URL, params={"flood": "2020-07"}).json()["dates"]
+    outside = [(date.fromisoformat(open_days["first"]) - timedelta(days=1)).isoformat(),
+               (date.fromisoformat(open_days["last"]) + timedelta(days=1)).isoformat()]
+    for day in [*outside, "2019-02-30", "20190715", "2019-W29-1", "soon"]:
+        assert client.get(URL, params={"flood": day}).status_code == 404, day
+
+
+def test_only_the_latest_replays_are_kept(monkeypatch):
+    import asyncio
+
+    class Rows:
+        def __init__(self, rows): self.rows = rows
+        async def __aiter__(self):
+            for r in self.rows: yield r
+
+    class Table:
+        def find(self, query, *_):
+            if "missing" in query:
+                return Rows([{"site_id": query["site_id"]["$in"][0], "date": query["date"]["$gte"], "precipitation_mm": 5.0}])
+            return Rows([])
+
+    monkeypatch.setattr(water_map, "get_db", lambda: {water_map.observed_collection(k): Table() for k in ("rain_history", "river_history")})
+    first = date(2019, 7, 1)
+    for n in range(water_map.MAX_REPLAYS + 3):
+        assert asyncio.run(water_map.replay((first + timedelta(days=n)).isoformat()))["status"] == "available"
+    assert len(water_map._replays) == water_map.MAX_REPLAYS and "2019-07-01" not in water_map._replays

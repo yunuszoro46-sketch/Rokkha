@@ -213,18 +213,24 @@ export const SosCenter: React.FC<SosCenterProps> = ({
     setIsLocating(true);
     try {
       // Rescuers need the most exact spot the phone can give, with its accuracy.
-      const fix = await readPreciseLocation({ isBn });
-      // Show a readable place, not raw coordinates. The coordinates are still sent for the rescue teams.
-      const name = await lookupPlaceName(fix.lng, fix.lat);
-      setPosition({
+      const fix = await readPreciseLocation({ isBn, reuseMs: 0 });
+      const spot = {
         lng: fix.lng,
         lat: fix.lat,
         accuracy_m: fix.accuracy_m,
-        source: "gps",
-        label: name
-          ? tr(`Near ${name}`, `${name} এর কাছে`)
-          : tr("My GPS location (place name could not be found)", "আমার জিপিএস অবস্থান (জায়গার নাম পাওয়া যায়নি)"),
-      });
+        source: "gps" as const,
+        label: tr("My GPS location", "আমার জিপিএস অবস্থান"),
+      };
+      // The spot is ready to send at once. Its readable name follows when the server answers.
+      setPosition(spot);
+      void lookupPlaceName(fix.lng, fix.lat).then((name) =>
+        setPosition((now) => (now !== spot ? now : {
+          ...spot,
+          label: name
+            ? tr(`Near ${name}`, `${name} এর কাছে`)
+            : tr("My GPS location (place name could not be found)", "আমার জিপিএস অবস্থান (জায়গার নাম পাওয়া যায়নি)"),
+        }))
+      );
     } catch (error) {
       // No GPS (refused, switched off, no signal): the person can still describe the place.
       setProblem(

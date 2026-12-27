@@ -117,6 +117,25 @@ def test_an_unknown_flood_is_not_replaced_by_another(client):
     assert client.get("/api/v1/scenario/simulation", params={"flood": "1999-01"}).status_code == 404
 
 
+def test_any_past_date_can_be_played_and_is_only_called_a_flood_when_it_was_one(client):
+    quiet = client.get("/api/v1/scenario/simulation", params={"flood": "2019-01-15"}).json()
+    assert quiet["flood"]["named"] is False and quiet["flood"]["name"] == "15 January 2019"
+    assert [d["date"] for d in quiet["days"]] == [f"2019-01-{n}" for n in range(13, 21)]
+    flood = client.get("/api/v1/scenario/simulation", params={"flood": "2020-07-25"}).json()["flood"]
+    assert flood["named"] is True and flood["name"] == "Monsoon flood, nationwide"
+    for event in client.get("/api/v1/scenario/history").json()["events"]:   # every shortcut in the calendar opens
+        assert simulation.find(event["day"])["name"] == event["name"]
+
+
+def test_every_date_offered_has_a_full_week_and_no_other_is(client):
+    open_days = simulation.dates()
+    for day in open_days.values():
+        week = client.get("/api/v1/scenario/simulation", params={"flood": day}).json()
+        assert all(d["predictions"] for d in [week["before"], *week["days"]]), day
+    for day in ("2016-01-31", "2030-01-01", "2019-02-30", "20190715"):
+        assert client.get("/api/v1/scenario/simulation", params={"flood": day}).status_code == 404
+
+
 def test_the_simulated_floods_are_real_dates():
     assert all(date.fromisoformat(f["day"]).isoformat().startswith(f["id"]) for f in simulation.FLOODS)
     assert len(data.supported()) == 56

@@ -27,6 +27,45 @@ FLOODS = [
     {"id": "2017-08", "day": "2017-08-14", "name": "Northern flood, August 2017", "name_bn": "উত্তরাঞ্চলের বন্যা, আগস্ট ২০১৭"},
 ]
 
+_MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
+_MONTHS_BN = ("জানুয়ারি", "ফেব্রুয়ারি", "মার্চ", "এপ্রিল", "মে", "জুন", "জুলাই", "আগস্ট", "সেপ্টেম্বর", "অক্টোবর", "নভেম্বর", "ডিসেম্বর")
+_BN_DIGITS = str.maketrans("0123456789", "০১২৩৪৫৬৭৮৯")
+
+
+def dates() -> dict | None:
+
+    """The first and last day a replay can start from: every day of its week, and the day before it, is on record."""
+
+    first, last = replay.first_day(), replay.last_day()
+    if not first or not last:
+        return None
+    return {"first": (date.fromisoformat(first) + timedelta(days=BEFORE + 1)).isoformat(),
+            "last": (date.fromisoformat(last) - timedelta(days=AFTER)).isoformat()}
+
+
+def find(flood_id: str) -> dict | None:
+
+    """A named flood by its id, or any past date (2019-07-15) on record. `named` is false for a date in no known flood."""
+
+    known = next((f for f in FLOODS if f["id"] == flood_id), None)
+    if known:
+        return {**known, "named": True}
+
+    try:
+        day = date.fromisoformat(flood_id)
+    except ValueError:
+        return None
+    open_days = dates()
+    if day.isoformat() != flood_id or not open_days or not open_days["first"] <= flood_id <= open_days["last"]:
+        return None
+
+    event = next((e for e in replay.events() if e["start"] <= flood_id <= e["end"]), None)
+    return {
+        "id": flood_id, "day": flood_id, "named": event is not None,
+        "name": event["name"] if event else f"{day.day} {_MONTHS[day.month - 1]} {day.year}",
+        "name_bn": event["name_bn"] if event else f"{day.day} {_MONTHS_BN[day.month - 1]} {day.year}".translate(_BN_DIGITS),
+    }
+
 
 async def _day(day: date, start: date) -> dict:
 
@@ -67,9 +106,9 @@ async def _rivers(first: date, last: date) -> list[dict]:
 
 async def week(flood_id: str | None = None) -> dict | None:
 
-    """One flood's eight days, or None when the id is unknown."""
+    """The eight days around one flood or past date, or None when it is unknown or not on record."""
 
-    flood = next((f for f in FLOODS if f["id"] == (flood_id or FLOODS[0]["id"])), None)
+    flood = find(flood_id or FLOODS[0]["id"])
     if flood is None:
         return None
 

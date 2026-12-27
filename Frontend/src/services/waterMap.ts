@@ -8,11 +8,14 @@ export interface RiverSite {
   site_id: string; name: string; river: string | null; district_pcode: string; lng: number; lat: number;
   days: Record<string, RiverDay>;
 }
-export interface PastFlood { id: string; day: string; name: string; name_bn: string }
+/** `named` is false when the date was chosen from the calendar and belongs to no known flood. */
+export interface PastFlood { id: string; day: string; name: string; name_bn: string; named?: boolean }
 export interface WaterMapData {
   mode: "live" | "replay";
   flood: PastFlood | null;
   floods: PastFlood[];
+  /** The first and last past day that can be opened. */
+  dates?: { first: string; last: string } | null;
   today: string;
   status: "available" | "unavailable";
   stale: boolean;

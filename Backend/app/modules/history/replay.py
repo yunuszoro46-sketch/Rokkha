@@ -133,6 +133,12 @@ def first_day() -> str | None:
     return min(_year(int(years[0].stem[-4:]))["days"]) if years else None
 
 
+def last_day() -> str | None:
+
+    years = sorted(FOLDER.glob("replay_*.json"))
+    return max(_year(int(years[-1].stem[-4:]))["days"]) if years else None
+
+
 def events() -> list[dict]:
 
     return _events(satellite_observations_version())

@@ -11,6 +11,7 @@ import { showPopUp } from "@/state/liveAlerts";
 import { getSimulation, type Simulation } from "@/services/scenario";
 import { LEVELS, THRESHOLDS, levelFromChance, levelWord, type FloodLevel } from "@/lib/levels";
 import { findDistrictByPoint } from "@/lib/districts";
+import { DISTRICT_ACCURACY_M, readPreciseLocation } from "@/services/location";
 import { DISTRICTS_BN, DIVISIONS_BN, toBnNum } from "@/lib/translations";
 import { scopeNote } from "@/lib/dataStatus";
 import { ErrorState, Skeleton } from "../rk/States";
@@ -310,17 +311,13 @@ export function AlertsWeek({ bn, onNavigate, tabs }: Props) {
     return tr(`At ${word} ${at}, then ${levelWord(next, false)} on ${long(days[idx + 1].date)}.`, `${at} “${word}” স্তরে, ${long(days[idx + 1].date)} “${levelWord(next, true)}”।`);
   })();
 
-  const useMyLocation = () => {
-    if (!("geolocation" in navigator)) { setLocate("denied"); return; }
+  const useMyLocation = async () => {
     setLocate("busy");
-    navigator.geolocation.getCurrentPosition(
-      async (pos) => {
-        const found = await findDistrictByPoint(pos.coords.longitude, pos.coords.latitude).catch(() => null);
-        if (found?.pcode) { setDistrict(found.pcode); setLocate("idle"); } else setLocate("outside");
-      },
-      () => setLocate("denied"),
-      { timeout: 10_000 }
-    );
+    try {
+      const fix = await readPreciseLocation({ isBn: bn, goodEnoughM: DISTRICT_ACCURACY_M });
+      const found = await findDistrictByPoint(fix.lng, fix.lat);
+      if (found?.pcode) { setDistrict(found.pcode); setLocate("idle"); } else setLocate("outside");
+    } catch { setLocate("denied"); }
   };
 
   // The map opens the same real date, with the same levels.

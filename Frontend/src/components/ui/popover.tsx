@@ -12,7 +12,8 @@ const PopoverContent = React.forwardRef<
   React.ElementRef<typeof PopoverPrimitive.Content>,
   React.ComponentPropsWithoutRef<typeof PopoverPrimitive.Content>
 >(({ className, align = "center", sideOffset = 6, ...props }, ref) => (
-  <PopoverPrimitive.Portal>
+  // In full screen only what is inside the full-screen element is drawn.
+  <PopoverPrimitive.Portal container={typeof document === "undefined" ? undefined : (document.fullscreenElement as HTMLElement | null) ?? undefined}>
     <PopoverPrimitive.Content
       ref={ref}
       align={align}

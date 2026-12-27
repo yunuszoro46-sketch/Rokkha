@@ -39,23 +39,36 @@ test("rain now: today first, and the sentence matches the forecast behind it", a
 
 test("a past flood is marked as past, and its days can be chosen and played", async ({ page }) => {
   await lang(page);
-  const got = page.waitForResponse((r) => r.url().includes("flood=2020-07") && r.url().includes("water-map") && r.ok(), WAIT);
+  const got = page.waitForResponse((r) => r.url().includes("flood=2020-07-25") && r.url().includes("water-map") && r.ok(), WAIT);
   await page.goto("/map?view=rain");
-  await page.getByRole("combobox", { name: "Choose a real past flood" }).selectOption("2020-07", WAIT);
+  await page.getByTestId("pick-past").click(WAIT);
+  await page.getByRole("button", { name: /Monsoon flood, nationwide/ }).click(WAIT);
   const data = await (await got).json();
   await expect(page.getByTestId("water-past")).toContainText("It is not today", WAIT);
-  await expect(page).toHaveURL(/flood=2020-07/);
+  await expect(page).toHaveURL(/flood=2020-07-25/);
   const title = page.getByTestId("water-title");
   await expect(title).toContainText("July 2020", WAIT);
-  await days(page).getByRole("button", { name: /21 Jul/ }).click();
-  await expect(title).toContainText("21 July 2020");
-  expect(Object.keys(data.rain["2020-07-21"]).length).toBeGreaterThan(50);
+  await days(page).getByRole("button", { name: /24 Jul/ }).click();
+  await expect(title).toContainText("24 July 2020");
+  expect(Object.keys(data.rain["2020-07-24"]).length).toBeGreaterThan(50);
   await days(page).getByRole("button", { name: "Play" }).click();
-  await expect(title).toContainText("22 July 2020", { timeout: 6_000 });
+  await expect(title).toContainText("25 July 2020", { timeout: 6_000 });
   await days(page).getByRole("button", { name: "Pause" }).click();
   await page.getByRole("button", { name: "Now", exact: true }).click();
   await expect(title).toContainText("Today", WAIT);
   await expect(page).not.toHaveURL(/flood=/);
+});
+
+test("any past date can be opened from the calendar, and an ordinary day is not called a flood", async ({ page }) => {
+  await lang(page);
+  await page.goto("/map?view=story");
+  await page.getByTestId("pick-past").click(WAIT);
+  await page.getByLabel("Year").selectOption("2019");
+  await page.getByLabel("Month", { exact: true }).selectOption({ label: "January" });
+  await page.getByTitle("2019-01-15").click();
+  await expect(page).toHaveURL(/flood=2019-01-15/);
+  await expect(page.getByTestId("water-title")).toContainText("15 January 2019", WAIT);
+  await expect(page.getByTestId("pick-past")).toHaveText(/15 January 2019$/);
 });
 
 test("watch a flood: the danger numbers are the ones the model replay gives", async ({ page }) => {
