@@ -16,7 +16,7 @@ Acting before a flood is already funded in Bangladesh. In July 2020 WFP sent BDT
 
 | Level | Organisations | Basis |
 |---|---|---|
-| Total | ~2,800 | NGOs registered with the NGO Affairs Bureau |
+| Total | ~2,800 | NGOs registered with the NGO Affairs Bureau ([UNDP, 2026](https://www.undp.org/bangladesh/projects/institutional-strengthening-promoting-accelerated-transformation-ispat)) |
 | Can be served | ~450 | Our estimate of those working on floods, disasters or climate. To be checked name by name |
 | First targets | ~150 over five years | Our estimate |
 
@@ -29,7 +29,7 @@ Acting before a flood is already funded in Bangladesh. In July 2020 WFP sent BDT
 | Professional | ৳12,500 / month (৳1.5 lakh / year) | Established NGOs, up to 30 districts | The above, plus command centre, team ranking, assignments | The above, plus scheduled reports |
 | Enterprise | ৳25,000 / month (৳3 lakh / year) | Large NGOs and consortia, nationwide | The above, plus roles, permissions and audit log | Export, integration, service agreement |
 
-Paid once per job: a district risk study at ৳1–2 lakh, or a larger custom exposure study at up to ৳5 lakh. Data licence or API: ৳2–3 lakh / year.
+Paid once per job: a district risk study at ৳1–2 lakh, or a larger custom exposure study at up to ৳5 lakh. Data licence: ৳3 lakh / year. API access: ৳25,000 / month. One flood season (June–October) costs five months of the plan.
 
 Nationwide means all 64 districts for rain, satellite and shelter information, and **56 of 64 for the daily forecast**. The forecast is for whole districts, not upazilas.
 
@@ -41,7 +41,7 @@ Nationwide means all 64 districts for rain, satellite and shelter information, a
 | District risk studies | 2 | ৳1 lakh | ৳2 lakh |
 | Data or API licence | 1 | ৳2 lakh | ৳2 lakh |
 
-One organisation may buy more than one of these. If pilots convert slowly, ৳2–4 lakh is the cautious case.
+A paid pilot covers one season with set-up and training. The licence is eight months of API access at ৳25,000. One organisation may buy more than one of these. If pilots convert slowly, ৳2–4 lakh is the cautious case.
 
 | Year | 1 | 2 | 3 | 4 | 5 |
 |---|---|---|---|---|---|
@@ -62,7 +62,7 @@ Assumes ৳122 per US dollar. List prices found in December 2026; check them bef
 | **Total** | **$0** | **about $102 (৳12,400), or ৳1.5 lakh / year** |
 
 - **One Professional customer, or three Starter customers, covers the servers.** People are the real cost.
-- **Break-even in year 3–4** therefore holds only if everything, salaries included, stays under about ৳40 lakh in year 3 (৳3.3 lakh a month) or ৳80 lakh in year 4. The team budget is not written yet.
+- **Break-even is year 5 at the earliest** on our current cost budget, which includes salaries, outreach and administration. Until then the plan needs outside funding.
 - **SMS is extra.** At a listed ৳0.33–0.64 per part ([one Bangladeshi provider](https://sms.net.bd/Pricing)) and two parts for a Bangla message, one alert to 10,000 phones costs about ৳6,600–12,800. It should be billed at cost.
 - **Not included:** support time, language-model use above the free limit, tax and payment fees.
 
