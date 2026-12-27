@@ -49,7 +49,8 @@ jobs:
         run: npx tsc --noEmit
 
       - name: Production build
-        run: npm run build
+        # The build downloads its fonts from Google, which sometimes fails for a moment: try once more. A real error fails twice.
+        run: npm run build || npm run build
 
       - name: Unit tests
         run: npx playwright test --project=unit

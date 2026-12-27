@@ -64,7 +64,7 @@ How satellite data becomes an alert, how often each part runs, and what happens 
 
 ---
 
-## 🏗️ System architecture
+## 🧱 System architecture
 
 [![Rokkha system architecture](docs/pitch/architecture.png)](docs/pitch/README.md)
 
@@ -72,7 +72,7 @@ The website runs on Vercel, the API on Render and the data on MongoDB Atlas. Mor
 
 ---
 
-## 🗺️ The platform today
+## 📍 The platform today
 
 Pictures taken on the live site on 27 December 2026. It is the dry season, so today's map is calm.
 
@@ -128,7 +128,7 @@ The model turned red **one day after** the satellite had already seen the water.
 
 ---
 
-## ⚠️ Known Limits
+## 🚧 Known Limits
 
 - **New floods are hard.** When the last satellite pass saw no flooding, the model caught 2 of 58 new floods at Danger level in 2023–2024, and 18 of 58 at Get ready. It is strongest where flooding is already developing.
 - **District level, one day.** Not a street-level map, and not an official warning.
@@ -145,7 +145,7 @@ Free for the public. Relief organisations would pay from ৳5,000 a month. **The
 
 ---
 
-## 🛠️ Local Development Guide
+## 🔧 Local Development Guide
 
 ### Prerequisites
 - **Node.js**: v20 or v22 LTS
