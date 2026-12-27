@@ -41,6 +41,8 @@ function load<T>(path: string): Promise<T> {
 export const loadDistricts = () => load<GeoJSON.FeatureCollection>("/geo/districts.json");
 export const loadDivisions = () => load<GeoJSON.FeatureCollection>("/geo/divisions.json");
 export const loadMask = () => load<GeoJSON.FeatureCollection>("/geo/mask.json");
+/** The same at street-level detail, for the rescue maps, with a light outline for testing town names. */
+export const loadRescueMask = () => load<GeoJSON.FeatureCollection & { names: GeoJSON.MultiPolygon }>("/geo/rescue-mask.json");
 export const loadUpazilas = (districtPcode: string) => load<GeoJSON.FeatureCollection>(`/geo/upazilas/${districtPcode}.json`);
 export const loadIndex = () => load<Place[]>("/geo/index.json");
 

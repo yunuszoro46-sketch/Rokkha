@@ -3,10 +3,11 @@
 // the HTML marker elements. No maplibre-gl runtime import here, so the pure parts
 // can run without a browser.
 
-import type { StyleSpecification } from "maplibre-gl";
+import type { LayerSpecification, StyleSpecification } from "maplibre-gl";
 import type { AreaState, OpsPerson, OpsTeam, Priority } from "@/services/operations";
 import { PRIORITY_STYLE } from "@/lib/rescueLabels";
 import { distM } from "@/lib/geo";
+import { loadRescueMask } from "../map/geoData";
 import { toBnNum } from "@/lib/translations";
 
 export type SelectionKind = "team" | "person" | "area";
@@ -198,6 +199,34 @@ const VECTOR_STYLE_URLS = ["https://tiles.openfreemap.org/styles/bright", "https
 let vectorStylePromise: Promise<StyleSpecification> | null = null;
 
 export const SATELLITE_SOURCE = BASE_STYLE.sources.satellite;
+
+/** Layers that hide everything outside Bangladesh. */
+export const OUTSIDE_LAYERS = ["outside", "country-line"];
+
+/**
+ * The basemap with everything outside Bangladesh covered. Names of our own towns go above the cover, so the border does not
+ * cut them; names of towns abroad are left out. All other names stay under it.
+ */
+export async function onlyBangladesh(style: StyleSpecification): Promise<StyleSpecification> {
+  const mask = await loadRescueMask().catch(() => null);
+  if (!mask) return style;
+  const inside = ["within", mask.names];
+  const isTown = (l: LayerSpecification) => l.type === "symbol" && l["source-layer"] === "place" && /city|town|state|country/.test(l.id);
+  const towns = style.layers.filter(isTown).map((l) => {
+    const own = "filter" in l ? l.filter : undefined;
+    return { ...l, filter: own ? ["all", own, inside] : inside } as LayerSpecification;
+  });
+  return {
+    ...style,
+    sources: { ...style.sources, outside: { type: "geojson", data: mask, tolerance: 0.1 } },
+    layers: [
+      ...style.layers.filter((l) => !isTown(l)),
+      { id: "outside", type: "fill", source: "outside", paint: { "fill-color": "#EEF1F2", "fill-antialias": false } },
+      { id: "country-line", type: "line", source: "outside", layout: { "line-join": "round" }, paint: { "line-color": "#1E3A5F", "line-width": ["interpolate", ["linear"], ["zoom"], 5, 1.2, 10, 2.4] } },
+      ...towns,
+    ],
+  };
+}
 
 /**
  * Loads an OpenStreetMap-compatible vector basemap (OpenFreeMap). Satellite is

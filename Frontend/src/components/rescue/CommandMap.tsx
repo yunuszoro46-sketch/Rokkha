@@ -1,7 +1,7 @@
 "use client";
 
 // The Command centre map (spec 6.2 / 6.3). Vector OpenStreetMap streets are the
-// basemap (no country-shaped mask). It opens on a live incident or team when
+// basemap, with everything outside Bangladesh covered. It opens on a live incident or team when
 // available; the Bangladesh district overview is an explicit map mode. Click a district to fly there;
 // Esc or "All Bangladesh" goes back. On top: coverage tints, team badges on
 // their road routes, clustered SOS pins, flood zones, OSRM evacuation paths
@@ -31,7 +31,7 @@ import { CommandMapLegend } from "./CommandMapLegend";
 import { placeText } from "./panels/ccShared";
 import {
   AREA_FILL_PAINT, AREA_LINE_PAINT, DASH_STEPS, EMPTY_FC, SATELLITE_SOURCE, STATE_COLOR, STATE_TEXT, TEAM_FALLBACK_COLOR,
-  areaFeatures, areaTip, clusterBubble, districtOf, ensureStyles, geometryBounds, initials, loadVectorBaseStyle,
+  areaFeatures, areaTip, clusterBubble, districtOf, ensureStyles, geometryBounds, initials, loadVectorBaseStyle, onlyBangladesh, OUTSIDE_LAYERS,
   paintMissionTeamMarker, missionPersonPin, paintTeamBadge, peopleFeatures, routeWaypoints, teamLabel, personPin, remainingRoute, teamFraction, type AreaLike, type MissionTeamState, type Selection,
 } from "./commandMapLayers";
 import {
@@ -347,7 +347,7 @@ export const CommandMap = forwardRef<CommandMapHandle, Props>(function CommandMa
     };
     window.addEventListener("keydown", onKey);
 
-    loadVectorBaseStyle().then((style) => {
+    loadVectorBaseStyle().then(onlyBangladesh).then((style) => {
       if (!alive || !containerRef.current || mapRef.current) return;
       const map = new maplibregl.Map({
         container: containerRef.current,
@@ -408,7 +408,7 @@ export const CommandMap = forwardRef<CommandMapHandle, Props>(function CommandMa
 
       map.on("load", () => {
         const styleLayers = map.getStyle()?.layers ?? [];
-        basemapLayerIds.current = styleLayers.map((l) => l.id).filter((id) => id !== "satellite");
+        basemapLayerIds.current = styleLayers.map((l) => l.id).filter((id) => id !== "satellite" && !OUTSIDE_LAYERS.includes(id));
         if (missionView) {
           for (const layer of styleLayers) {
             if (/^boundary(?:_|$)/.test(layer.id)) map.setLayoutProperty(layer.id, "visibility", "none");
