@@ -5,6 +5,7 @@ Open-Meteo calls are replaced.
 Run from the Backend folder:  python -m pytest tests/test_outlook.py -v
 """
 
+import time
 from datetime import date, timedelta
 
 from app.modules.ingestion.sources import SourceError
@@ -121,7 +122,7 @@ def test_river_rise_is_a_fact_for_a_local_river_and_never_sets_the_level():
 
 def test_country_watch_covers_every_district(client, monkeypatch):
 
-    service._cache.clear(); service._country.clear()
+    service._cache.clear(); service._country.clear(); service._failure.clear()
     calls = []
 
     async def fake_get(url, params):
@@ -138,12 +139,12 @@ def test_country_watch_covers_every_district(client, monkeypatch):
     assert body["counts"]["watch"] == sum(d["level"] == "watch" for d in body["districts"]) >= 1
     assert body["river_known"] is False
     assert client.get("/api/v1/outlook/watch").json() == body and len(calls) == 2  # cached
-    service._cache.clear(); service._country.clear()
+    service._cache.clear(); service._country.clear(); service._failure.clear()
 
 
 def test_country_watch_failure_is_unavailable_or_marked_old_never_all_clear(client, monkeypatch):
 
-    service._cache.clear(); service._country.clear()
+    service._cache.clear(); service._country.clear(); service._failure.clear()
 
     async def down(url, params):
         raise SourceError("down")
@@ -155,6 +156,40 @@ def test_country_watch_failure_is_unavailable_or_marked_old_never_all_clear(clie
     import time
     service._country.update(at=time.time() - 2 * 3600, body={"status": "available", "stale": False, "districts": []})
     assert client.get("/api/v1/outlook/watch").json()["stale"] is True
-    service._country.update(at=time.time() - 7 * 3600)
+    service._country.update(at=time.time() - 25 * 3600)
     assert client.get("/api/v1/outlook/watch").json()["status"] == "unavailable"
+    service._cache.clear(); service._country.clear(); service._failure.clear()
+
+
+def test_saved_answer_is_served_after_a_restart_without_waiting_for_the_source(client, monkeypatch):
+    import pymongo
+
+    from app.core.config import settings
+
+    async def never(*args, **kwargs):
+        raise AssertionError("a visitor must not wait for the source")
+
+    monkeypatch.setattr(service, "_fetch_country", never)
+    service._cache.clear(); service._country.clear(); service._failure.clear()
+    database = pymongo.MongoClient(settings.MONGODB_URI)[settings.MONGODB_DATABASE]
+    database[service.SAVED].replace_one({"_id": "latest"}, {
+        "at": time.time() - 60, "body": {"status": "available", "stale": False, "districts": []},
+        "outlooks": {"BD6090": {"rain": {"days": []}, "river": {"status": "unavailable"}}}}, upsert=True)
+    assert client.get("/api/v1/outlook/watch").json()["status"] == "available"
+    assert "BD6090" in service._cache
     service._cache.clear(); service._country.clear()
+
+
+def test_a_failed_source_is_not_asked_again_at_once(client, monkeypatch):
+    calls = []
+
+    async def fail():
+        calls.append(1)
+        raise service.SourceError("HTTP 429")
+
+    monkeypatch.setattr(service, "_fetch_country", fail)
+    service._cache.clear(); service._country.clear(); service._failure.clear()
+    for _ in range(3):
+        assert client.get("/api/v1/outlook/watch").json()["status"] == "unavailable"
+    assert len(calls) == 1
+    service._failure.clear()

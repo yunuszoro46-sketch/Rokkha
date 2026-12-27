@@ -12,16 +12,16 @@
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.110-009688?style=for-the-badge&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![Tailwind CSS](https://img.shields.io/badge/TailwindCSS-3.4-38B2AC?style=for-the-badge&logo=tailwind-css&logoColor=white)](https://tailwindcss.com/)
 [![MapLibre GL](https://img.shields.io/badge/MapLibre_GL-4.7-blue?style=for-the-badge)](https://maplibre.org/)
-[![Vercel Deployment](https://img.shields.io/badge/Vercel-Deployed-success?style=for-the-badge&logo=vercel)](https://rokkha-app.vercel.app)
+[![Vercel Deployment](https://img.shields.io/badge/Vercel-Deployed-success?style=for-the-badge&logo=vercel)](https://rokkha-tawny.vercel.app)
 
 ---
 
 ## 🌐 Live Platform & Access
 
-- **Live Citizen Portal**: [https://rokkha-app.vercel.app](https://rokkha-app.vercel.app)
-- **Check Your Safety Map**: [https://rokkha-app.vercel.app/map](https://rokkha-app.vercel.app/map)
-- **District Warnings & Alerts**: [https://rokkha-app.vercel.app/alerts](https://rokkha-app.vercel.app/alerts)
-- **AI Performance & Evaluation**: [https://rokkha-app.vercel.app/intelligence](https://rokkha-app.vercel.app/intelligence)
+- **Live Citizen Portal**: [https://rokkha-tawny.vercel.app](https://rokkha-tawny.vercel.app)
+- **Check Your Safety Map**: [https://rokkha-tawny.vercel.app/map](https://rokkha-tawny.vercel.app/map)
+- **District Warnings & Alerts**: [https://rokkha-tawny.vercel.app/alerts](https://rokkha-tawny.vercel.app/alerts)
+- **AI Performance & Evaluation**: [https://rokkha-tawny.vercel.app/intelligence](https://rokkha-tawny.vercel.app/intelligence)
 - **Pitch report & system architecture**: [docs/pitch](docs/pitch/README.md)
 
 [![Rokkha system architecture](docs/pitch/architecture.png)](docs/pitch/README.md)

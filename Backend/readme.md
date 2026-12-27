@@ -283,7 +283,7 @@ If MongoDB is unreachable, the server does not start (see section 10).
 
 **Hosted since 13 November 2026 at `https://rokkha-backend.onrender.com`** (API under `/api/v1`, interactive
 docs at `/docs`). The steps below are how it was set up, for anyone who has to repeat it.
-The portal (frontend) is hosted on Vercel at **`https://rokkha-app.vercel.app`**, built from the `main` branch.
+The portal (frontend) is hosted on Vercel at **`https://rokkha-tawny.vercel.app`**, built from the `main` branch.
 Since 17 Nov 2026 every push to `main` that changes `Frontend/` is deployed automatically by the GitHub Action
 `.github/workflows/deploy-frontend.yml` (about one minute). The older address `rokkha-portal.vercel.app` no longer exists.
 Login and location were checked end to end on 17 Nov 2026. The backend's register, login and location endpoints
@@ -330,6 +330,9 @@ Limits to know:
 - **Memory.** The free plan gives 512 MB. Measured on 27 December 2026 on a developer's machine, one process uses
   about 117 MB after start and about 200 MB after a point check and every public page's data has been read. The
   flood grid (205 MB unpacked) is memory-mapped from a temporary folder, not loaded; loading it took about 400 MB.
+- **Open-Meteo refuses the shared address** (HTTP 429), so the rain and river outlook of all districts is kept in
+  MongoDB (`outlook_country_saved`) and served from there. `.github/workflows/outlook-refresh.yml` refreshes it every
+  3 hours with `scripts/refresh_outlook.py`. A copy older than 1 hour is marked old; after 24 hours it is not shown.
 - **Sleep.** A free service sleeps after 15 minutes without requests; the next request then takes about a
   minute. Open the site a few minutes before a demo.
 - **New data still comes from a developer's machine.** The daily update (ingestion and predictions) is run
