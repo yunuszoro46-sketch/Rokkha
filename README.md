@@ -1,7 +1,3 @@
-<p align="center">
-  <img src="docs/rokkha-banner.jpg" width="100%" alt="Rokkha (রক্ষা), Climate Shield: flood safety and rescue coordination for Bangladesh"/>
-</p>
-
 # Rokkha (রক্ষা)
 
 **A daily flood forecast for Bangladesh, and a way to send help when the water comes.**
