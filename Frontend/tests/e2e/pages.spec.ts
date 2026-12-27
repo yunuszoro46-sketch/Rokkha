@@ -56,16 +56,15 @@ test.skip("alerts: the forecast day can be changed on the page and warning cards
     .toBe(true);
 });
 
-// Stale: page copy and headings changed in an earlier redesign; spec not yet rewritten.
-test.skip("shelters: a failed request says so instead of showing an empty list", async ({ page }) => {
-  await page.route("**/assets/near**", (route) => route.abort());
+test("shelters: a failed request says so instead of showing an empty list", async ({ page }) => {
+  await page.route("**/geospatial/shelters/official?**", (route) => route.abort());
   await open(page, "/shelters");
   const err = page.getByRole("alert").filter({ hasText: "could not be loaded" });
   await expect(err).toBeVisible();
-  await expect(err).toContainText("does not mean there are no shelters nearby");
-  await page.unroute("**/assets/near**");
+  await expect(err).toContainText("does not mean there is no shelter near you");
+  await page.unroute("**/geospatial/shelters/official?**");
   await err.getByRole("button", { name: "Try again" }).click();
-  await expect(page.getByRole("link", { name: /Open on OpenStreetMap/ }).first()).toBeVisible();
+  await expect(page.getByTestId("official-shelter").first()).toBeVisible();
 });
 
 // Stale: page copy and headings changed in an earlier redesign; spec not yet rewritten.
@@ -109,16 +108,6 @@ test.skip("alerts on a quiet day: forecast status, coverage, official sources an
   await expect(page.locator("main")).not.toContainText(/all safe|no risk today/i);
 });
 
-// Stale: page copy and headings changed in an earlier redesign; spec not yet rewritten.
-test.skip("shelters: missing capacity and source are stated, never filled in", async ({ page }) => {
-  await open(page, "/shelters");
-  const first = page.locator("main h2").first();
-  await expect(first).toBeVisible();
-  const text = await page.locator("main").innerText();
-  expect(text).toMatch(/Capacity not recorded|\(not verified\)/);
-  expect(text).toMatch(/Source: OpenStreetMap, not checked on the ground|Added by hand; source not recorded/);
-  expect(text).toContain("whether it is open or has space now is unknown");
-});
 
 // Stale: page copy and headings changed in an earlier redesign; spec not yet rewritten.
 test.skip("Bangla: alerts and navigation use the agreed Bangla terms, not English", async ({ page }) => {

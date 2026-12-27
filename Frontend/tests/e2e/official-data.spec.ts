@@ -47,6 +47,7 @@ test("a government shelter record keeps its Bangla name and its warnings", async
   await expect(card).toContainText("under construction");
   await expect(card).toContainText("may be approximate");
   await expect(page.getByTestId("official-shelters")).toContainText("does not know if a shelter is open now");
+  await expect(page.locator("main")).not.toContainText(/OpenStreetMap snapshot|Hospital|Clinic/);
 });
 
 test("shelters live under More, not in the top-level navigation", async ({ page }) => {
