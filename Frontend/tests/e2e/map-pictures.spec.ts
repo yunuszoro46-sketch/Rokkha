@@ -125,7 +125,8 @@ test("the menu's Rain & rivers opens the rain picture", async ({ page }) => {
   await lang(page);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
-  await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Rain & rivers", exact: true }).click(WAIT);
+  await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "More" }).click();
+  await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: /Rain & rivers/ }).click(WAIT);
   await expect(page.getByTestId("water-map")).toHaveAttribute("data-view", "rain", WAIT);
 });
 

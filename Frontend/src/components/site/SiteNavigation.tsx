@@ -64,13 +64,13 @@ function sectionsFor(): NavSection[] {
     { id: "safety", label: { en: "Check your safety", bn: "আপনার এলাকার ঝুঁকি দেখুন" }, action: { kind: "view", view: "safety" } },
     { id: "map", label: { en: "Flood map", bn: "বন্যা মানচিত্র" }, action: { kind: "view", view: "map" } },
     { id: "warnings", label: { en: "Alerts", bn: "সতর্কতা" }, action: { kind: "view", view: "alerts" } },
-    { id: "hydro", label: { en: "Rain & rivers", bn: "বৃষ্টি ও নদী" }, action: { kind: "picture", picture: "rain" } },
     { id: "intelligence", wideOnly: true, label: { en: "AI performance", bn: "এআই পূর্বাভাসের নির্ভুলতা" }, action: { kind: "view", view: "intelligence" } },
     {
       id: "more",
       label: { en: "More", bn: "আরও" },
       children: [
         { id: "intelligence-folded", foldedCopy: true, label: { en: "AI performance", bn: "এআই পূর্বাভাসের নির্ভুলতা" }, desc: { en: "How well the forecast model has done", bn: "পূর্বাভাস মডেল কতটা ভালো করেছে" }, icon: BarChart3, action: { kind: "view", view: "intelligence" } },
+        { id: "hydro", label: { en: "Rain & rivers", bn: "বৃষ্টি ও নদী" }, desc: { en: "Watch rain fall and rivers move", bn: "বৃষ্টি ও নদীর গতিপথ দেখুন" }, icon: Waves, action: { kind: "picture", picture: "rain" } },
         { id: "shelters", label: { en: "Shelters", bn: "আশ্রয়কেন্দ্র" }, desc: { en: "Government shelter records and nearby places", bn: "সরকারি আশ্রয়কেন্দ্রের তালিকা ও কাছের জায়গা" }, icon: Tent, action: { kind: "view", view: "shelters" } },
         { id: "contacts", label: { en: "Emergency contacts", bn: "জরুরি যোগাযোগ নম্বর" }, desc: { en: "Verified rescue and relief helplines", bn: "যাচাই করা উদ্ধার ও ত্রাণ হটলাইন" }, icon: Phone, action: { kind: "view", view: "contacts" } },
         { id: "data", label: { en: "Data for experts", bn: "বিশেষজ্ঞদের জন্য তথ্য" }, desc: { en: "Charts, sources and update times", bn: "চার্ট, উৎস ও হালনাগাদের সময়" }, icon: BarChart3, action: { kind: "view", view: "hydro" } },
