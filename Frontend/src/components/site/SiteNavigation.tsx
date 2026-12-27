@@ -45,14 +45,10 @@ type DropdownItem = {
   desc?: Words;
   icon?: React.ElementType;
   action: NavAction;
-  /** Only in the desktop "More" menu below 1536 px, where its own top-level link is folded away. */
-  foldedCopy?: boolean;
 };
 
 type NavSection = {
   id: string;
-  /** Desktop: own link only from 1536 px (below it the row overflowed by up to 90 px); "More" holds a copy. */
-  wideOnly?: boolean;
   label: Words;
   action?: NavAction;
   children?: DropdownItem[];
@@ -64,12 +60,11 @@ function sectionsFor(): NavSection[] {
     { id: "safety", label: { en: "Check your safety", bn: "আপনার এলাকার ঝুঁকি দেখুন" }, action: { kind: "view", view: "safety" } },
     { id: "map", label: { en: "Flood map", bn: "বন্যা মানচিত্র" }, action: { kind: "view", view: "map" } },
     { id: "warnings", label: { en: "Alerts", bn: "সতর্কতা" }, action: { kind: "view", view: "alerts" } },
-    { id: "intelligence", wideOnly: true, label: { en: "AI performance", bn: "এআই পূর্বাভাসের নির্ভুলতা" }, action: { kind: "view", view: "intelligence" } },
     {
       id: "more",
       label: { en: "More", bn: "আরও" },
       children: [
-        { id: "intelligence-folded", foldedCopy: true, label: { en: "AI performance", bn: "এআই পূর্বাভাসের নির্ভুলতা" }, desc: { en: "How well the forecast model has done", bn: "পূর্বাভাস মডেল কতটা ভালো করেছে" }, icon: BarChart3, action: { kind: "view", view: "intelligence" } },
+        { id: "intelligence", label: { en: "AI performance", bn: "এআই পূর্বাভাসের নির্ভুলতা" }, desc: { en: "How well the forecast model has done", bn: "পূর্বাভাস মডেল কতটা ভালো করেছে" }, icon: BarChart3, action: { kind: "view", view: "intelligence" } },
         { id: "hydro", label: { en: "Rain & rivers", bn: "বৃষ্টি ও নদী" }, desc: { en: "Watch rain fall and rivers move", bn: "বৃষ্টি ও নদীর গতিপথ দেখুন" }, icon: Waves, action: { kind: "picture", picture: "rain" } },
         { id: "shelters", label: { en: "Shelters", bn: "আশ্রয়কেন্দ্র" }, desc: { en: "Government shelter records and nearby places", bn: "সরকারি আশ্রয়কেন্দ্রের তালিকা ও কাছের জায়গা" }, icon: Tent, action: { kind: "view", view: "shelters" } },
         { id: "contacts", label: { en: "Emergency contacts", bn: "জরুরি যোগাযোগ নম্বর" }, desc: { en: "Verified rescue and relief helplines", bn: "যাচাই করা উদ্ধার ও ত্রাণ হটলাইন" }, icon: Phone, action: { kind: "view", view: "contacts" } },
@@ -123,7 +118,7 @@ const DesktopSection: React.FC<{
     return (
       <button
         type="button"
-        className={section.wideOnly ? `${base} !hidden 2xl:!inline-flex` : base}
+        className={base}
         aria-current={active ? "page" : undefined}
         onClick={() => section.action && onAction(section.action)}
       >
@@ -162,7 +157,7 @@ const DesktopSection: React.FC<{
                     setOpen(false);
                     onAction(child.action);
                   }}
-                  className={`${child.foldedCopy ? "2xl:hidden " : ""}flex w-full items-start gap-3 rounded-xl p-2.5 text-left transition-colors ${
+                  className={`flex w-full items-start gap-3 rounded-xl p-2.5 text-left transition-colors ${
                     isChildActive
                       ? "bg-rk-brand-soft text-rk-brand-strong"
                       : "hover:bg-rk-secondary text-rk-forest"
@@ -453,7 +448,7 @@ export const SiteHeader: React.FC<{
                     {tr(section.label)}
                   </p>
                   <div className="mt-1 space-y-1 pl-1">
-                    {section.children.filter((child) => !child.foldedCopy).map((child) => {
+                    {section.children.map((child) => {
                       const isChildActive = child.action.kind === "view" && child.action.view === activeView;
                       const Icon = child.icon;
                       return (
