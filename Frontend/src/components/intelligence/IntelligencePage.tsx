@@ -15,6 +15,7 @@ import {
   Layers,
   Map as MapIcon,
   MapPin,
+  Network,
   Radar,
   Shield,
   ShieldAlert,
@@ -46,6 +47,7 @@ import { IntelligenceOverview } from "./IntelligenceOverview";
 import { ModelSecondLook } from "./ModelSecondLook";
 import { GeographyEvidence } from "./GeographyEvidence";
 import { PerformanceSummary } from "./PerformanceSummary";
+import { SystemDesign } from "./SystemDesign";
 
 interface Props {
   lang: Language;
@@ -54,6 +56,7 @@ interface Props {
 
 const SECTIONS = [
   { id: "engine", en: "How it works", bn: "কীভাবে কাজ করে", icon: Layers },
+  { id: "design", en: "System design", bn: "সিস্টেম ডিজাইন", icon: Network },
   { id: "split", en: "How it was tested", bn: "কীভাবে পরীক্ষা হয়েছে", icon: Database },
   { id: "performance", en: "Results", bn: "ফলাফল", icon: TrendingUp },
   { id: "geography", en: "Geography", bn: "ভূগোল", icon: MapIcon },
@@ -100,6 +103,11 @@ export const IntelligencePage: React.FC<Props> = ({ lang, onAction }) => {
   const [station, setStation] = useState<Station | null>(null);
   const [stations, setStations] = useState<Station[] | null>(null);
   const [active, setActive] = useState<string>("engine");
+  // A link can open one tab: /intelligence?tab=design.
+  useEffect(() => {
+    const asked = new URLSearchParams(window.location.search).get("tab");
+    if (asked && SECTIONS.some((s) => s.id === asked)) { setActive(asked); setTimeout(() => document.getElementById("rk-ai-tabs")?.scrollIntoView({ block: "start" }), 700); }
+  }, []);
 
   // Performance toggles
   const [perfMetric, setPerfMetric] = useState<"pr_auc" | "roc_auc" | "brier" | "alert_precision" | "alert_recall">("pr_auc");
@@ -255,6 +263,14 @@ export const IntelligencePage: React.FC<Props> = ({ lang, onAction }) => {
               </h1>
             </div>
 
+            <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => { setActive("design"); document.getElementById("rk-ai-tabs")?.scrollIntoView({ block: "start", behavior: "smooth" }); }}
+              className="h-10 shrink-0 inline-flex items-center gap-2 rounded-xl border border-rk-line bg-white px-4 text-[13px] font-bold text-rk-forest hover:bg-rk-brand-soft"
+            >
+              <Network className="h-4 w-4 text-rk-brand" aria-hidden="true" /> {tr("System design", "সিস্টেম ডিজাইন")}
+            </button>
             <button
               type="button"
               onClick={() => onAction({ kind: "view", view: "map" })}
@@ -262,6 +278,7 @@ export const IntelligencePage: React.FC<Props> = ({ lang, onAction }) => {
             >
               <MapIcon className="h-4 w-4" aria-hidden="true" /> {tr("Open Flood Map", "বন্যার মানচিত্র")}
             </button>
+            </div>
           </div>
           <PerformanceSummary meta={meta} check2025={check2025} tr={tr} num={(v) => (bn ? toBnNum(String(v)) : String(v))} />
           <IntelligenceOverview tr={tr} />
@@ -288,7 +305,7 @@ export const IntelligencePage: React.FC<Props> = ({ lang, onAction }) => {
           </section>
 
           {/* ── Modern Tab Navigation Bar (Starts with Methodology) ── */}
-          <div role="tablist" aria-label={tr("Sections", "বিভাগ")} className="mt-6 flex overflow-x-auto p-1.5 bg-rk-secondary rounded-2xl border border-rk-line gap-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <div id="rk-ai-tabs" role="tablist" aria-label={tr("Sections", "বিভাগ")} className="mt-6 scroll-mt-20 flex overflow-x-auto p-1.5 bg-rk-secondary rounded-2xl border border-rk-line gap-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {SECTIONS.map((s) => {
               const isSelected = active === s.id;
               const Icon = s.icon;
@@ -441,6 +458,8 @@ export const IntelligencePage: React.FC<Props> = ({ lang, onAction }) => {
           </section>
         </div>
       )}
+
+      {active === "design" && <SystemDesign meta={meta} bn={bn} />}
 
       {/* ══════════════════════════════════════
           TAB 2: TRAINING AND DATA SPLIT + SIGNALS

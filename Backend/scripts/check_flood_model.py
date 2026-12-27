@@ -38,6 +38,7 @@ import xgboost
 BACKEND = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BACKEND))
 
+from app.modules.day_calendar import observed_collection, observed_labels_filename  # noqa: E402
 from app.modules.prediction.dataset import COLUMNS, build_rows  # noqa: E402
 
 DATA = BACKEND / "data"
@@ -65,14 +66,14 @@ def build_check_table(first_year, last_year, path):
     from app.core.config import settings
 
     table_script = _script("build_training_table")
-    labels = json.loads((DATA / "labels" / "district_flood_observations.json").read_text())
+    labels = json.loads((DATA / "labels" / observed_labels_filename()).read_text())
     static = {row["pcode"]: row
               for row in json.loads((DATA / "ml" / "district_static.json").read_text())["districts"]}
 
     with MongoClient(settings.MONGODB_URI, tz_aware=True) as client:
         database = client[settings.MONGODB_DATABASE]
-        rain = table_script.read_series(database, "rain_daily", "precipitation_mm")
-        river = table_script.read_series(database, "river_discharge_daily", "discharge_m3s")
+        rain = table_script.read_series(database, observed_collection("rain_history"), "precipitation_mm")
+        river = table_script.read_series(database, observed_collection("river_history"), "discharge_m3s")
 
     rows, dropped = build_rows(labels, static, rain, river, splits={"check": (first_year, last_year)})
 

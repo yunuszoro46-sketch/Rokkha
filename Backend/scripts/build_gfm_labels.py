@@ -3,7 +3,8 @@ Build satellite flood observations per district from Copernicus GFM.
 
 GFM (Global Flood Monitoring, Copernicus Emergency Management Service) maps
 flood water on every Sentinel-1 radar pass since 2015. For each district and
-each pass (UTC day) this script measures:
+each pass this script measures (one row per observation day — the Bangladesh
+day, Asia/Dhaka, when OBSERVED_DATA_VERSION=dhaka, else the legacy UTC day):
 
     observed share  = part of the district's land the satellite could map
                       (covered by the pass AND not in GFM's exclusion mask)
@@ -25,10 +26,15 @@ Usage (from the Backend folder):
     python scripts/build_gfm_labels.py fetch --start 2016-04 --end 2024-11
     python scripts/build_gfm_labels.py assemble
 
-`fetch` saves one cache file per month in data/labels/.cache/ (not committed)
-and skips months already cached, so an interrupted run can simply be started
-again. A month that was fetched before it was over (the current month) is
-fetched again, so repeating the command keeps the newest passes up to date. `assemble` combines the cache into data/labels/district_flood_observations.json.
+`fetch` saves one cache file per month in data/labels/.cache/ (legacy UTC
+version) or data/labels/.cache_dhaka/ (Bangladesh-day version; both not
+committed) and skips months already cached, so an interrupted run can simply
+be started again. A month that was fetched before it was over (the current
+month) is fetched again, so repeating the command keeps the newest passes up
+to date. `assemble` combines the cache into
+data/labels/district_flood_observations.json (UTC version) or
+data/labels/district_flood_observations_dhaka.json (Bangladesh-day version),
+so the two pipelines never mix labels.
 """
 
 import argparse
@@ -73,8 +79,26 @@ BACKEND = Path(__file__).resolve().parent.parent
 DATA = BACKEND / "data"
 DISTRICTS_FILE = DATA / "boundaries" / "bangladesh_districts.geojson"
 LABELS_DIR = DATA / "labels"
-CACHE_DIR = LABELS_DIR / ".cache"
-OUTPUT_FILE = LABELS_DIR / "district_flood_observations.json"
+
+# The observed-data day basis (Bangladesh day vs the legacy UTC day) and the
+# matching cache directory / output file come from the shared calendar module.
+# Run as "python scripts/build_gfm_labels.py" puts scripts/ on sys.path, so
+# add the Backend folder to import the app package (same as daily_update.py).
+if str(BACKEND) not in sys.path:
+    sys.path.insert(0, str(BACKEND))
+
+from app.modules.day_calendar import (  # noqa: E402
+    DHAKA,
+    is_dhaka,
+    observed_cache_dirname,
+    observed_day_basis,
+    observed_labels_filename,
+)
+
+# Separate cache directory and output file per observed-data version, so a
+# Bangladesh-day backfill never mixes with UTC-day values.
+CACHE_DIR = LABELS_DIR / observed_cache_dirname()
+OUTPUT_FILE = LABELS_DIR / observed_labels_filename()
 
 STAC_SEARCH = "https://stac.eodc.eu/api/v1/search"
 COLLECTION = "GFM"
@@ -225,6 +249,34 @@ def tile_grid(src, tile, districts):
 
 
 # ------------------------------------------------------------------
+# Observation day: Bangladesh day (dhaka version) or legacy UTC day
+# ------------------------------------------------------------------
+
+def acquisition_day(datetime_text: str, dhaka: bool | None = None) -> str:
+    """ISO calendar day of a STAC acquisition datetime in the observation-day basis.
+
+    dhaka=True groups by the Bangladesh calendar day (Asia/Dhaka, UTC+6), so a
+    pass late in the UTC evening already counts as the next day; dhaka=False
+    keeps the legacy UTC day. None reads the OBSERVED_DATA_VERSION setting.
+    A datetime without a timezone is read as UTC (STAC datetimes always carry
+    one).
+    """
+    if dhaka is None:
+        dhaka = is_dhaka()
+    moment = datetime.fromisoformat(datetime_text.replace("Z", "+00:00"))
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=timezone.utc)
+    zone = DHAKA if dhaka else timezone.utc
+    return moment.astimezone(zone).date().isoformat()
+
+
+def day_basis_label() -> str:
+    """How the acquisition day of a pass is labelled in the output metadata."""
+    basis = observed_day_basis()
+    return f"Bangladesh day ({basis})" if is_dhaka() else f"{basis} day"
+
+
+# ------------------------------------------------------------------
 # STAC search
 # ------------------------------------------------------------------
 
@@ -248,7 +300,11 @@ def search_month(client, year, month):
             response = _post_json(client, nxt["href"], nxt.get("body", body))
         else:
             response = _get_json(client, nxt["href"])
-    # The end bound is inclusive in STAC; keep this month only.
+    # The end bound is inclusive in STAC; keep this UTC query month only.
+    # Passes are grouped into observation days (Bangladesh day when
+    # OBSERVED_DATA_VERSION=dhaka, else UTC day) after the search, and
+    # assemble merges the groups of one day across the month caches, so a
+    # Dhaka day split over two UTC months is still combined.
     return [i for i in items if i["properties"]["datetime"][:7] == f"{year:04d}-{month:02d}"]
 
 
@@ -274,7 +330,7 @@ def _retry(call):
 
 
 # ------------------------------------------------------------------
-# One pass (UTC day) on one tile
+# One pass (one observation day) on one tile
 # ------------------------------------------------------------------
 
 def read_layer(item, asset, grid):
@@ -377,7 +433,11 @@ def fetch_month(client, year, month, districts):
     items = search_month(client, year, month)
     groups = defaultdict(list)
     for item in items:
-        groups[(item["properties"]["datetime"][:10], item["properties"]["Equi7Tile"])].append(item)
+        # Group passes by the observation day (Bangladesh day during the dhaka
+        # version, UTC day for the legacy one), not by the UTC date: a pass
+        # late in the UTC evening is already the next day in Dhaka.
+        day = acquisition_day(item["properties"]["datetime"])
+        groups[(day, item["properties"]["Equi7Tile"])].append(item)
 
     results, errors = [], []
     with ThreadPoolExecutor(WORKERS) as pool:
@@ -415,7 +475,7 @@ def fetch_month(client, year, month, districts):
 
 
 # ------------------------------------------------------------------
-# assemble: cache -> data/labels/district_flood_observations.json
+# assemble: cache -> the version's district_flood_observations[_dhaka].json
 # ------------------------------------------------------------------
 
 def assemble(districts):
@@ -478,7 +538,7 @@ def assemble(districts):
         # The model was trained on 2016-2024; a version change after that can shift the shares.
         "gfm_processing_versions_by_year": {y: sorted(v) for y, v in sorted(versions_by_year.items())},
         "method": {
-            "unit": "one row per district per Sentinel-1 pass (UTC day of acquisition)",
+            "unit": f"one row per district per Sentinel-1 pass ({day_basis_label()} of acquisition)",
             "resolution_m": 20 * OVERVIEW_FACTOR,
             "observed_share": "district land covered by the pass and not in the GFM exclusion mask / district land",
             "flooded_share": "GFM flood pixels / observed pixels (GFM removes normal permanent and monthly seasonal water)",

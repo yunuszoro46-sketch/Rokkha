@@ -1,0 +1,57 @@
+{
+ "protocol": "m07_protocol.json",
+ "decision": "not promoted; the delivered model is unchanged",
+ "delivered_model": "xgb-2026-11-11-60d30b1a",
+ "candidates": {
+  "R0": "same recipe refitted on every earlier year",
+  "R1": "R0 plus neighbouring districts",
+  "R2": "R0 without the month"
+ },
+ "selection_2021_2024_mean_pr_auc": {
+  "R0": 0.489,
+  "R1": 0.491,
+  "R2": 0.474
+ },
+ "chosen": "R0 (simplest within reach of the best)",
+ "final_2025_2026": {
+  "floods": 160,
+  "persistence_pr_auc": 0.468,
+  "delivered": {
+   "pr_auc": 0.559,
+   "brier": 0.0195,
+   "watch": {
+    "caught": 105,
+    "false_alarms": 152
+   },
+   "alert": {
+    "caught": 77,
+    "false_alarms": 43
+   }
+  },
+  "R0": {
+   "pr_auc": 0.562,
+   "brier": 0.0188,
+   "watch": {
+    "caught": 129,
+    "false_alarms": 431
+   },
+   "alert": {
+    "caught": 85,
+    "false_alarms": 83
+   }
+  },
+  "pr_auc_difference_95ci": [
+   -0.018,
+   0.025
+  ]
+ },
+ "pr_auc_2026_alone": {
+  "delivered": 0.577,
+  "R0": 0.567
+ },
+ "onset_pr_auc": {
+  "delivered": 0.16,
+  "R0": 0.186
+ },
+ "why_not_promoted": "no measurable gain in ranking, and almost twice the false alarms at Danger (precision 0.506 against 0.642)"
+}

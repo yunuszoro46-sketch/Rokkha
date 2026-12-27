@@ -5,12 +5,12 @@ official warning criteria and never replace FFWC or any government warning.
 """
 from datetime import date, datetime, timedelta, timezone
 
+from app.modules.day_calendar import DHAKA
+
 # The model learned from satellite labels of April to November only (data/ml/training_table.csv).
 # Outside those months its output is an extrapolation: with the calendar month alone changed to
 # January the same weather scores about 70% higher on average (data/ml/experiments/experiments.json).
 VALIDATED_MONTHS = tuple(range(4, 12))
-
-DHAKA = timezone(timedelta(hours=6))
 
 # Rain for the most recent days comes from the GFS analysis, not the ERA5 the model learned from.
 MANY_GFS_RAIN_DAYS = 7

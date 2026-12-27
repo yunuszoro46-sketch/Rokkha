@@ -56,14 +56,14 @@ jobs:
     steps:
       # Several starts a day are expected (outside timer + GitHub backups). The update
       # overwrites rather than duplicates, but there is no need to redo it: if the hosted
-      # backend already has predictions for today (UTC), stop here in a few seconds.
+      # backend already has predictions for today (Bangladesh time), stop here in a few seconds.
       - name: Check whether today is already done
         id: done
         working-directory: .
         env:
           FORCE: ${{ github.event.inputs.force || 'false' }}
         run: |
-          today=$(date -u +%Y-%m-%d)
+          today=$(TZ=Asia/Dhaka date +%Y-%m-%d)
           if [ "$FORCE" = "true" ]; then
             echo "Forced run: updating $today again."
             echo "skip=false" >> "$GITHUB_OUTPUT"; exit 0

@@ -29,16 +29,15 @@ test("there is no demonstration strip under the header", async ({ page }) => {
   }
 });
 
-test("Alerts opens on the labelled simulated week in demonstration mode, with real forecasts on their own tab", async ({ page }) => {
-  const s = await scenario(page);
-  test.skip(!s.simulated, "live mode");
+test("Alerts opens on real forecasts, with the labelled simulated scenario on its own tab", async ({ page }) => {
   await open(page, "/alerts");
+  await expect(page.getByRole("tab", { name: "Real forecasts" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByTestId("stored-alerts")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId("alerts-week")).toHaveCount(0);
+  await page.getByRole("tab", { name: "Simulated scenario" }).click();
   await expect(page.getByTestId("alerts-week")).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByText("Simulated scenario for demonstration").first()).toBeVisible();
-  await page.getByRole("tab", { name: "Real forecasts" }).click();
-  await expect(page.getByRole("tab", { name: "Simulated scenario" }).or(page.getByRole("button", { name: "Simulated scenario" })).first()).toBeVisible({ timeout: 30_000 });
-  // The real tab never shows a simulated alert: either real stored alerts or an explicit "none stored".
-  await expect(page.getByText("Nothing here is simulated.").or(page.getByText(/No forecast is stored/)).first()).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText("Not happening now", { exact: false }).first()).toBeVisible();
+  await expect(page.getByTestId("stored-alerts")).toHaveCount(0);
 });
 
 test("a simulated Danger district gets a real answer from Check your safety, never the simulated level", async ({ page }) => {

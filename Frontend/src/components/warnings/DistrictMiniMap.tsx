@@ -5,7 +5,7 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import { loadDistricts } from "../map/geoData";
-import { LEVELS, chanceColor } from "@/lib/levels";
+import { LEVELS, levelFromChance } from "@/lib/levels";
 
 export interface DistrictShape {
   pcode: string;
@@ -77,7 +77,8 @@ export function useShapes(): DistrictShape[] | null {
   return s;
 }
 
-export const fillFor = (p: number | null | undefined) => (p === null || p === undefined ? LEVELS.no_data.color : chanceColor(p));
+/** Exactly the colour of the level the cards name. */
+export const fillFor = (p: number | null | undefined) => LEVELS[levelFromChance(p)].color;
 
 /** A small, non-interactive map for one day. */
 export function DistrictMiniMap({ shapes, chance, className = "" }: { shapes: DistrictShape[]; chance: Map<string, number | null>; className?: string }) {

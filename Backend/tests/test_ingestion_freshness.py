@@ -5,12 +5,16 @@ from datetime import date, datetime, timedelta, timezone
 
 from pymongo import MongoClient
 
+from app.modules.day_calendar import observed_collection, observed_today
 from app.modules.ingestion import freshness
 from app.modules.ingestion.repository import get_sites
 
 URI, DB = os.environ["MONGODB_URI"], os.environ["MONGODB_DATABASE"]
 URL = "/api/v1/ingestion/freshness"
-TODAY = datetime.now(timezone.utc).date()
+TODAY = observed_today()
+
+RAIN_COLLECTION = observed_collection("rain_history")
+RECENT_COLLECTION = observed_collection("rain_recent")
 
 
 def rain_sites():
@@ -50,8 +54,8 @@ def test_nothing_stored_is_missing_not_fresh_and_cannot_forecast(client):
 
 def test_each_source_is_judged_against_its_own_expected_delay(client):
     # ERA5 six days behind is NORMAL; the GFS recent window six days behind is stale.
-    put("rain_daily", rain_docs(TODAY - timedelta(days=6), 30))
-    put("rain_recent_daily", rain_docs(TODAY - timedelta(days=6), 5))
+    put(RAIN_COLLECTION, rain_docs(TODAY - timedelta(days=6), 30))
+    put(RECENT_COLLECTION, rain_docs(TODAY - timedelta(days=6), 5))
 
     body = client.get(URL).json()
     assert source(body, "era5_rain")["status"] == "fresh"
@@ -61,7 +65,7 @@ def test_each_source_is_judged_against_its_own_expected_delay(client):
 
 
 def test_era5_nine_days_behind_is_stale(client):
-    put("rain_daily", rain_docs(TODAY - timedelta(days=12), 30))
+    put(RAIN_COLLECTION, rain_docs(TODAY - timedelta(days=12), 30))
     era5 = source(client.get(URL).json(), "era5_rain")
     assert era5["status"] == "stale" and era5["age_days"] == 12
     assert "days old" in era5["suitability_reason"]
@@ -70,7 +74,7 @@ def test_era5_nine_days_behind_is_stale(client):
 def test_coverage_counts_stored_values_and_lists_missing_periods(client):
     last = TODAY - timedelta(days=6)
     gap = {last - timedelta(days=10), last - timedelta(days=11), last - timedelta(days=12)}
-    put("rain_daily", rain_docs(last, 30, missing_days=gap))
+    put(RAIN_COLLECTION, rain_docs(last, 30, missing_days=gap))
 
     era5 = source(client.get(URL).json(), "era5_rain")
     cov = era5["coverage"]
@@ -85,7 +89,7 @@ def test_coverage_counts_stored_values_and_lists_missing_periods(client):
 
 def test_low_coverage_is_not_suitable_even_if_current(client):
     last = TODAY - timedelta(days=6)
-    put("rain_daily", rain_docs(last, 10))   # 10 of 30 days
+    put(RAIN_COLLECTION, rain_docs(last, 10))   # 10 of 30 days
 
     era5 = source(client.get(URL).json(), "era5_rain")
     assert era5["status"] == "fresh"
@@ -95,7 +99,7 @@ def test_low_coverage_is_not_suitable_even_if_current(client):
 
 def test_a_day_missing_at_the_source_is_not_counted_as_observed(client):
     last = TODAY - timedelta(days=6)
-    put("rain_daily", rain_docs(last, 30, missing_days={last}))
+    put(RAIN_COLLECTION, rain_docs(last, 30, missing_days={last}))
     era5 = source(client.get(URL).json(), "era5_rain")
     # The newest real value is the day before.
     assert era5["latest_observation"] == (last - timedelta(days=1)).isoformat()
@@ -106,7 +110,7 @@ def test_validation_and_quarantine_counts_are_reported(client):
     docs = rain_docs(last, 3, sites=rain_sites()[:2])
     docs[0]["validation"] = {"status": "flagged", "flags": ["suspicious_high"]}
     docs[1]["validation"] = {"status": "ok", "flags": []}
-    put("rain_daily", docs)
+    put(RAIN_COLLECTION, docs)
     put("ingestion_quarantine", [{"_id": "r|s|d", "ingestion_kind": "rain_history", "rejected_at": datetime.now(timezone.utc), "reasons": ["below_minimum_0"]}])
 
     v = source(client.get(URL).json(), "era5_rain")["validation"]
@@ -127,8 +131,8 @@ def test_last_successful_ingestion_and_last_error_come_from_the_run_log(client):
 
 
 def test_forecast_readiness_names_reduced_inputs(client):
-    put("rain_daily", rain_docs(TODAY - timedelta(days=6), 30))
-    put("rain_recent_daily", rain_docs(TODAY - timedelta(days=1), 5))
+    put(RAIN_COLLECTION, rain_docs(TODAY - timedelta(days=6), 30))
+    put(RECENT_COLLECTION, rain_docs(TODAY - timedelta(days=1), 5))
 
     ready = client.get(URL).json()["readiness"]
     assert ready["can_forecast"] is True
@@ -138,7 +142,7 @@ def test_forecast_readiness_names_reduced_inputs(client):
 
 
 def test_forecast_cannot_be_built_when_rain_stops_before_yesterday(client):
-    put("rain_daily", rain_docs(TODAY - timedelta(days=6), 30))
+    put(RAIN_COLLECTION, rain_docs(TODAY - timedelta(days=6), 30))
     ready = client.get(URL).json()["readiness"]
     assert ready["can_forecast"] is False and "needs" in ready["problems"][0]
 

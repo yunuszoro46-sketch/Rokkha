@@ -1,10 +1,12 @@
 """GET /ingestion/coverage: what the archive holds and what is missing. Read-only, counts and dates only."""
 from datetime import date, datetime, timezone
 
+from app.modules.day_calendar import observed_collection
 from app.modules.ingestion import coverage
 from tests.test_api_rescue import database
 
 URL = "/api/v1/ingestion/coverage"
+RAIN_COLLECTION = observed_collection("rain_history")
 
 
 def day(text):
@@ -32,7 +34,7 @@ def test_an_empty_archive_says_so_instead_of_inventing_a_range(client):
 def test_stored_days_dates_sites_and_gaps_are_reported(client):
     coverage._cache.update(at=None, value=None, db=None)
     rows = [{"site_id": s, "date": day(d), "precipitation_mm": 1.0} for s in ("district-BD6091", "district-BD3015") for d in ("2024-03-01", "2024-03-02", "2024-03-05")]
-    database()["rain_daily"].insert_many(rows)
+    database()[RAIN_COLLECTION].insert_many(rows)
 
     era5 = next(d for d in client.get(URL).json()["datasets"] if d["id"] == "era5_rain")
 

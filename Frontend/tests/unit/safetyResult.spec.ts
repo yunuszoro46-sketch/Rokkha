@@ -41,8 +41,12 @@ test("missing or old data turns a low forecast into 'uncertain', and no forecast
   expect(safetyResult(ev({ fstatus: "inputs_missing", level: null })).doubts).toContain("inputs_missing");
 });
 
-test("out of season or a finished day is never reassuring", () => {
-  expect(safetyResult(ev({ season: false })).kind).toBe("cannot_say");
+test("out of season a real low estimate is shown as experimental; a finished day is never reassuring", () => {
+  const seasonal = safetyResult(ev({ season: false }));
+  expect(seasonal.kind).toBe("seasonal_estimate");
+  expect(seasonal.doubts).toContain("outside_season");
+  expect(HEADLINE.seasonal_estimate.en).not.toMatch(/\bsafe\b/i);
+  expect(MEANING.seasonal_estimate.en).toMatch(/experimental/);
   expect(safetyResult(ev({ expired: true })).kind).toBe("cannot_say");
 });
 
@@ -66,5 +70,5 @@ test("every result has a headline, a meaning that says what it is not, and an ac
     expect(ACTIONS[k].length).toBeGreaterThan(0);
     for (const a of ACTIONS[k]) expect(a.en && a.bn).toBeTruthy();
   }
-  for (const k of ["no_significant_risk", "uncertain", "cannot_say"] as const) expect(MEANING[k].en).toMatch(/not|Low is not/i);
+  for (const k of ["no_significant_risk", "uncertain", "seasonal_estimate", "cannot_say"] as const) expect(MEANING[k].en).toMatch(/not|Low is not/i);
 });

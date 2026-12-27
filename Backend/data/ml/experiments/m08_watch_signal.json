@@ -1,0 +1,215 @@
+{
+ "protocol": "m08_protocol.json",
+ "rules": {
+  "rain44": {
+   "2024": {
+    "days": 9776,
+    "new_flood_days": 216,
+    "flagged_days": 1196,
+    "flagged_share": 0.1223,
+    "flood_after_flag": 0.0786,
+    "flood_after_no_flag": 0.0142,
+    "lift": 5.53,
+    "lift_over_season": 2.57,
+    "recall": 0.4352,
+    "f1": 0.1331,
+    "caught": 94
+   },
+   "2025": {
+    "days": 10312,
+    "new_flood_days": 193,
+    "flagged_days": 601,
+    "flagged_share": 0.0583,
+    "flood_after_flag": 0.0566,
+    "flood_after_no_flag": 0.0164,
+    "lift": 3.46,
+    "lift_over_season": 1.79,
+    "recall": 0.1762,
+    "f1": 0.0856,
+    "caught": 34
+   }
+  },
+  "rain89": {
+   "2024": {
+    "days": 9776,
+    "new_flood_days": 216,
+    "flagged_days": 212,
+    "flagged_share": 0.0217,
+    "flood_after_flag": 0.0991,
+    "flood_after_no_flag": 0.0204,
+    "lift": 4.86,
+    "lift_over_season": 3.16,
+    "recall": 0.0972,
+    "f1": 0.0981,
+    "caught": 21
+   },
+   "2025": {
+    "days": 10312,
+    "new_flood_days": 193,
+    "flagged_days": 40,
+    "flagged_share": 0.0039,
+    "flood_after_flag": 0.0,
+    "flood_after_no_flag": 0.0188,
+    "lift": 0.0,
+    "lift_over_season": 0.0,
+    "recall": 0.0,
+    "f1": 0.0,
+    "caught": 0
+   }
+  },
+  "total100": {
+   "2024": {
+    "days": 9776,
+    "new_flood_days": 216,
+    "flagged_days": 1610,
+    "flagged_share": 0.1647,
+    "flood_after_flag": 0.0789,
+    "flood_after_no_flag": 0.0109,
+    "lift": 7.24,
+    "lift_over_season": 2.47,
+    "recall": 0.588,
+    "f1": 0.1391,
+    "caught": 127
+   },
+   "2025": {
+    "days": 10312,
+    "new_flood_days": 193,
+    "flagged_days": 1092,
+    "flagged_share": 0.1059,
+    "flood_after_flag": 0.0595,
+    "flood_after_no_flag": 0.0139,
+    "lift": 4.29,
+    "lift_over_season": 1.81,
+    "recall": 0.3368,
+    "f1": 0.1012,
+    "caught": 65
+   }
+  },
+  "total150": {
+   "2024": {
+    "days": 9776,
+    "new_flood_days": 216,
+    "flagged_days": 656,
+    "flagged_share": 0.0671,
+    "flood_after_flag": 0.1082,
+    "flood_after_no_flag": 0.0159,
+    "lift": 6.81,
+    "lift_over_season": 3.26,
+    "recall": 0.3287,
+    "f1": 0.1628,
+    "caught": 71
+   },
+   "2025": {
+    "days": 10312,
+    "new_flood_days": 193,
+    "flagged_days": 240,
+    "flagged_share": 0.0233,
+    "flood_after_flag": 0.05,
+    "flood_after_no_flag": 0.018,
+    "lift": 2.78,
+    "lift_over_season": 1.67,
+    "recall": 0.0622,
+    "f1": 0.0554,
+    "caught": 12
+   }
+  },
+  "river25": {
+   "2024": {
+    "days": 9776,
+    "new_flood_days": 216,
+    "flagged_days": 813,
+    "flagged_share": 0.0832,
+    "flood_after_flag": 0.0295,
+    "flood_after_no_flag": 0.0214,
+    "lift": 1.38,
+    "lift_over_season": 1.13,
+    "recall": 0.1111,
+    "f1": 0.0466,
+    "caught": 24
+   },
+   "2025": {
+    "days": 10312,
+    "new_flood_days": 193,
+    "flagged_days": 790,
+    "flagged_share": 0.0766,
+    "flood_after_flag": 0.0557,
+    "flood_after_no_flag": 0.0156,
+    "lift": 3.56,
+    "lift_over_season": 2.45,
+    "recall": 0.228,
+    "f1": 0.0895,
+    "caught": 44
+   }
+  },
+  "rain44_or_total100": {
+   "2024": {
+    "days": 9776,
+    "new_flood_days": 216,
+    "flagged_days": 1796,
+    "flagged_share": 0.1837,
+    "flood_after_flag": 0.0729,
+    "flood_after_no_flag": 0.0107,
+    "lift": 6.85,
+    "lift_over_season": 2.33,
+    "recall": 0.6065,
+    "f1": 0.1302,
+    "caught": 131
+   },
+   "2025": {
+    "days": 10312,
+    "new_flood_days": 193,
+    "flagged_days": 1208,
+    "flagged_share": 0.1171,
+    "flood_after_flag": 0.0563,
+    "flood_after_no_flag": 0.0137,
+    "lift": 4.1,
+    "lift_over_season": 1.74,
+    "recall": 0.3523,
+    "f1": 0.0971,
+    "caught": 68
+   }
+  },
+  "rain44_and_river25": {
+   "2024": {
+    "days": 9776,
+    "new_flood_days": 216,
+    "flagged_days": 239,
+    "flagged_share": 0.0244,
+    "flood_after_flag": 0.0502,
+    "flood_after_no_flag": 0.0214,
+    "lift": 2.35,
+    "lift_over_season": 1.73,
+    "recall": 0.0556,
+    "f1": 0.0527,
+    "caught": 12
+   },
+   "2025": {
+    "days": 10312,
+    "new_flood_days": 193,
+    "flagged_days": 97,
+    "flagged_share": 0.0094,
+    "flood_after_flag": 0.1237,
+    "flood_after_no_flag": 0.0177,
+    "lift": 6.98,
+    "lift_over_season": 6.11,
+    "recall": 0.0622,
+    "f1": 0.0828,
+    "caught": 12
+   }
+  }
+ },
+ "heavy_rain_forecast_came_true": {
+  "2024": {
+   "flagged": 1196,
+   "real_44mm_day_in_era5": 640
+  },
+  "2025": {
+   "flagged": 601,
+   "real_44mm_day_in_era5": 192
+  }
+ },
+ "chosen_on_2024": {
+  "watch": "total150",
+  "stay_alert": "total150"
+ }
+}

@@ -4,7 +4,7 @@ import React, { useState, useEffect } from "react";
 import { Popover, PopoverContent, PopoverTrigger } from "./popover";
 import { ChevronLeft, ChevronRight, Calendar as CalendarIcon, RotateCcw, Waves } from "lucide-react";
 import { toBnNum } from "@/lib/translations";
-import { PAST_FLOOD_EVENTS } from "@/lib/pastFloodEvents";
+import type { PastPeriod } from "@/services/scenario";
 
 const EN_MONTHS = [
   "January", "February", "March", "April", "May", "June",
@@ -26,6 +26,8 @@ interface CalendarDatePickerProps {
   lang?: "en" | "bn";
   maxDate?: string;
   minDate?: string;
+  /** Past flood periods offered as shortcuts; none are shown without them. */
+  periods?: PastPeriod[];
   children: React.ReactNode;
   align?: "center" | "start" | "end";
 }
@@ -37,6 +39,7 @@ export const CalendarDatePicker: React.FC<CalendarDatePickerProps> = ({
   lang = "en",
   maxDate = today,
   minDate = "2016-01-01",
+  periods = [],
   children,
   align = "center",
 }) => {
@@ -111,7 +114,6 @@ export const CalendarDatePicker: React.FC<CalendarDatePickerProps> = ({
   };
 
   const monthLabel = lang === "bn" ? BN_MONTHS[viewMonth] : EN_MONTHS[viewMonth];
-  const yearLabel = lang === "bn" ? toBnNum(viewYear) : String(viewYear);
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -135,8 +137,11 @@ export const CalendarDatePicker: React.FC<CalendarDatePickerProps> = ({
             <ChevronLeft className="w-4 h-4" />
           </button>
 
-          <div className="text-center font-bold text-sm text-rk-forest">
-            {monthLabel} {yearLabel}
+          <div className="flex items-center gap-1.5 text-sm font-bold text-rk-forest">
+            {monthLabel}
+            <select aria-label={lang === "bn" ? "বছর" : "Year"} value={viewYear} onChange={(e) => setViewDate(new Date(Number(e.target.value), viewMonth, 1))} className="rounded-lg border border-rk-line bg-white px-1.5 py-1 text-sm font-bold text-rk-forest">
+              {Array.from({ length: parseIso(maxDate).getFullYear() - parseIso(minDate).getFullYear() + 1 }, (_, i) => parseIso(maxDate).getFullYear() - i).map((y) => <option key={y} value={y}>{lang === "bn" ? toBnNum(y) : y}</option>)}
+            </select>
           </div>
 
           <button
@@ -193,33 +198,30 @@ export const CalendarDatePicker: React.FC<CalendarDatePickerProps> = ({
           })}
         </div>
 
-        {/* Past Flood Predictions shortcuts */}
-        <div className="mt-2.5 pt-2 border-t border-rk-line">
-          <p className="text-[10px] font-bold uppercase tracking-wider text-rk-muted mb-1.5 flex items-center gap-1">
-            <Waves className="w-3 h-3 text-rk-brand shrink-0" />
-            <span>{lang === "bn" ? "ঐতিহাসিক বন্যা পূর্বাভাস" : "Past flood predictions"}</span>
-          </p>
-          <div className="flex flex-wrap gap-1 max-h-[76px] overflow-y-auto pr-0.5">
-            {PAST_FLOOD_EVENTS.map((e) => {
-              const isMatch = selectedDate >= e.startDate && selectedDate <= e.endDate;
-              return (
-                <button
-                  key={e.id}
-                  type="button"
-                  onClick={() => handleSelectDay(e.targetDate)}
-                  className={`text-[10px] font-semibold px-1.5 py-0.5 rounded border transition-colors ${
-                    isMatch
-                      ? "bg-rk-brand text-white border-rk-brand font-bold shadow-xs"
-                      : "bg-rk-surface hover:bg-rk-secondary border-rk-line text-rk-ink"
-                  }`}
-                  title={`${e.name} (${e.startDate} to ${e.endDate})`}
-                >
-                  {lang === "bn" ? e.labelBn : e.label}
-                </button>
-              );
-            })}
+        {/* Past floods: each opens on the day satellites saw the most districts flooded. */}
+        {periods.length > 0 && (
+          <div className="mt-2.5 border-t border-rk-line pt-2">
+            <p className="mb-1.5 flex items-center gap-1 text-[12px] font-bold text-rk-forest">
+              <Waves className="h-3.5 w-3.5 shrink-0 text-rk-brand" aria-hidden="true" />
+              {lang === "bn" ? "অতীতের বন্যা" : "Past floods"}
+            </p>
+            <ul className="max-h-[150px] space-y-0.5 overflow-y-auto pr-0.5">
+              {[...periods].reverse().map((e) => {
+                const chosen = selectedDate === e.day;
+                const count = lang === "bn" ? `${toBnNum(e.districts_flooded)} জেলা` : `${e.districts_flooded} ${e.districts_flooded === 1 ? "district" : "districts"}`;
+                return (
+                  <li key={e.start}>
+                    <button type="button" onClick={() => handleSelectDay(e.day)} aria-current={chosen ? "date" : undefined}
+                      className={`flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-[12px] ${chosen ? "bg-rk-brand text-white" : "text-rk-ink hover:bg-rk-secondary"}`}>
+                      <span className="min-w-0"><span className="block truncate font-semibold">{lang === "bn" ? e.name_bn : e.name}</span><span className="block text-[11px] opacity-80">{lang === "bn" ? toBnNum(e.day) : e.day}</span></span>
+                      <span className="shrink-0 text-[11px] font-semibold">{count}</span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
           </div>
-        </div>
+        )}
 
         {/* Footer with Today shortcut */}
         <div className="mt-3 pt-2.5 border-t border-rk-line flex items-center justify-between text-xs">

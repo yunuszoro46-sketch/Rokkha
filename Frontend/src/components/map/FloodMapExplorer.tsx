@@ -14,6 +14,7 @@
 // and modelled hazard shares (src/data/district_flood_history.json), district list and model coverage are
 // static records. Other network use: map tiles and static files under /geo.
 
+import { getCountryWatch, type WatchSignal } from "@/services/outlook";
 import { MappedPlacesNear } from "@/components/map/MappedPlacesNear";
 import { getAllOfficialShelters, SHELTER_CATEGORY, type ShelterCategory } from "@/services/official";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -27,6 +28,7 @@ import {
   Calendar as CalendarIcon,
   CheckCircle2,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   ChevronUp,
   Crosshair,
@@ -60,8 +62,9 @@ import { formatDay } from "../../lib/dates";
 import { districtAtPoint } from "@/lib/districts";
 import { distKm } from "@/lib/geo";
 import { ACTIONS, TONE } from "@/lib/safetyResult";
-import { LEVELS as LEVEL_STYLE, LEVEL_ORDER, THRESHOLDS, chanceColor } from "@/lib/levels";
+import { LEVELS as LEVEL_STYLE, LEVEL_ORDER, THRESHOLDS } from "@/lib/levels";
 import { useScenario } from "@/state/scenario";
+import { RIVER_PAUSED_TEXT, riverComparisonPaused } from "@/lib/riverBreak";
 import { getLatestDays } from "@/services/alerts";
 import { getRealPredictions as timedRealPredictions } from "@/services/api";
 import { STATUS, STATUS_TONE, dataStatusOf, freshnessText, scopeNote as scopeNoteText } from "@/lib/dataStatus";
@@ -73,7 +76,6 @@ import historyJson from "@/data/district_flood_history.json";
 import districtListJson from "@/data/district_list.json";
 import riversJson from "@/data/bangladesh_rivers.json";
 import { Hydrograph } from "./Hydrograph";
-import { ChanceLegend } from "../rk/ChanceLegend";
 import { loadFfwcData } from "@/lib/ffwc/data";
 import { buildFfwcFeatureCollection, FfwcLegend, FfwcYearSelect, StationDetailPanel, FFWC_DEFAULT_YEAR } from "../history/HistoryPanel";
 import { AreaPanel } from "../history/AreaPanel";
@@ -244,6 +246,10 @@ function adaptDay(d: ScenarioDay): DemoDay {
   }
   return { date: d.date, offset: d.offset, levels, prob, predictions: d.predictions, counts: [d.counts.low, d.counts.get_ready, d.counts.danger] };
 }
+
+const emptyDay = (date: string, today: string): DemoDay => ({
+  date, offset: Math.round((Date.parse(date) - Date.parse(today)) / 86_400_000), levels: new Map(), prob: new Map(), predictions: [], counts: [0, 0, 0],
+});
 
 function adaptWeek(w: ScenarioWeek): DemoScenario {
   const days = w.days.map(adaptDay);
@@ -673,8 +679,12 @@ const FloodMapView: React.FC<Props & { week: ScenarioWeek }> = ({ lang, week, on
   const shared = useScenario();
   const scenario = useMemo(() => adaptWeek(week), [week]);
   const today = scenario.today;
-  const day = shared.day || today;
-  const setDay = shared.setDay;
+  // A day before this week is a "past day": its colours come from that day's own replay and satellite passes only.
+  const { pastDay, past, firstDay, periods, setPastDay, setDay: setWeekDay } = shared;
+  const isPast = pastDay !== null;
+  const day = pastDay ?? (shared.day || today);
+  const setDay = useCallback((d: string) => (d < scenario.start ? setPastDay(d) : setWeekDay(d)), [scenario.start, setPastDay, setWeekDay]);
+  const pastView = isPast && past.status === "ready" ? past.view : null;
   const dayRef = useRef(day);
   dayRef.current = day;
   const [playing, setPlaying] = useState(false);
@@ -683,8 +693,12 @@ const FloodMapView: React.FC<Props & { week: ScenarioWeek }> = ({ lang, week, on
     const id = window.setInterval(() => setDay(dayRef.current >= scenario.end ? scenario.start : shiftDay(dayRef.current, 1)), 1500);
     return () => window.clearInterval(id);
   }, [playing, scenario, setDay]);
-  const dayData = scenario.byDate.get(day) ?? scenario.byDate.get(today)!;
-  const prevDayData = dayData.date === scenario.start ? scenario.before : scenario.byDate.get(shiftDay(day, -1)) ?? scenario.before;
+  const dayData = useMemo<DemoDay>(
+    () => (isPast ? (pastView ? adaptDay(pastView) : emptyDay(day, today)) : scenario.byDate.get(day) ?? scenario.byDate.get(today)!),
+    [isPast, pastView, day, today, scenario]
+  );
+  // The day before a past day is not loaded, so nothing is said about change since then.
+  const prevDayData = isPast ? emptyDay(shiftDay(day, -1), today) : dayData.date === scenario.start ? scenario.before : scenario.byDate.get(shiftDay(day, -1)) ?? scenario.before;
   const levels = dayData.levels;
 
   const containerRef = useRef<HTMLDivElement>(null);
@@ -740,10 +754,31 @@ const FloodMapView: React.FC<Props & { week: ScenarioWeek }> = ({ lang, week, on
     getRainForecastSummary(72).then((d) => { if (!cancelled) setRealRain((d?.districts as RainForecastRow[] | undefined) ?? []); }).catch(() => { if (!cancelled) setRealRain([]); });
     return () => { cancelled = true; };
   }, []);
-  const satellite = useMemo(() => (futureDay ? new Map<string, SatelliteLatest>() : realSat ? new Map(realSat.map((r) => [r.pcode, r])) : null), [futureDay, realSat]);
+  const [realWatch, setRealWatch] = useState<Map<string, WatchSignal> | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    getCountryWatch().then((r) => { if (!cancelled) setRealWatch(new Map(r.kind === "ok" ? r.data.districts.map((d) => [d.pcode, d]) : [])); });
+    return () => { cancelled = true; };
+  }, []);
+  // Always the next 5 days from now, so a past day has none.
+  const rainWatch = useMemo(() => (isPast ? new Map<string, WatchSignal>() : realWatch), [isPast, realWatch]);
+  const satellite = useMemo(() => {
+    if (futureDay) return new Map<string, SatelliteLatest>();
+    if (!realSat) return null;
+    if (!isPast) return new Map(realSat.map((r) => [r.pcode, r]));
+    // A past day is described by the pass closest to it, before or after; an older pass says nothing about that day.
+    if (!pastView) return past.status === "error" ? new Map<string, SatelliteLatest>() : null;
+    return new Map(realSat.map((r) => {
+      const seen = pastView.observed?.[r.pcode];
+      return [r.pcode, {
+        pcode: r.pcode, observable: r.observable, days_ago: seen ? -seen.days_from_chosen : null,
+        observation: seen ? { date: seen.date, observed_share: seen.observed_share, flooded_share: seen.flooded_share, flooded: seen.flooded } : null,
+      }];
+    }));
+  }, [futureDay, realSat, isPast, pastView, past.status]);
   const history: Map<string, HistoryRow> = HISTORY;
   // Stored model forecasts for the "Situation now" colours. Only a recent day counts as "now"; a saved sample never does.
-  const [realForecast, setRealForecast] = useState<{ day: string | null; rows: Map<string, DistrictPrediction> } | null>(null);
+  const [latestForecast, setLatestForecast] = useState<{ day: string | null; rows: Map<string, DistrictPrediction> } | null>(null);
   useEffect(() => {
     let cancelled = false;
     const none = { day: null, rows: new Map<string, DistrictPrediction>() };
@@ -755,10 +790,15 @@ const FloodMapView: React.FC<Props & { week: ScenarioWeek }> = ({ lang, week, on
         return real ? { day: latest, rows: new Map(real.map((p) => [p.pcode, p])) } : none;
       })
       .catch(() => none)
-      .then((v) => { if (!cancelled) setRealForecast(v); });
+      .then((v) => { if (!cancelled) setLatestForecast(v); });
     return () => { cancelled = true; };
   }, []);
-  const rainForecast = useMemo(() => (realRain ? new Map(realRain.map((r) => [r.district_pcode, r])) : null), [realRain]);
+  // On a past day the colours use that day's own model estimate, never the latest one, and no rain forecast (none was kept).
+  const realForecast = useMemo(
+    () => (!isPast ? latestForecast : pastView ? { day, rows: new Map<string, DistrictPrediction>(pastView.predictions.map((p) => [p.pcode, p])) } : past.status === "error" ? { day: null, rows: new Map<string, DistrictPrediction>() } : null),
+    [isPast, latestForecast, pastView, past.status, day]
+  );
+  const rainForecast = useMemo(() => (isPast ? new Map<string, RainForecastRow>() : realRain ? new Map(realRain.map((r) => [r.district_pcode, r])) : null), [isPast, realRain]);
   const [query, setQuery] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   const [activeResult, setActiveResult] = useState(0);
@@ -805,7 +845,7 @@ const FloodMapView: React.FC<Props & { week: ScenarioWeek }> = ({ lang, week, on
   const [ffwcDistrict, setFfwcDistrict] = useState<{ name: string; point: LngLat } | null>(null);
   const [ffwcChatOpen, setFfwcChatOpen] = useState(false);
   const [showAllDistricts, setShowAllDistricts] = useState(false);
-  const [layerOpacity, setLayerOpacity] = useState(85);
+  const [layerOpacity, setLayerOpacity] = useState(92);
   const [stationSeries, setStationSeries] = useState<RiverSeries[] | null>(null);
   useEffect(() => {
     getScenarioRivers().then(setStationSeries).catch(() => setStationSeries([]));
@@ -860,8 +900,8 @@ const FloodMapView: React.FC<Props & { week: ScenarioWeek }> = ({ lang, week, on
         if (!p || p.status === "unsupported" || p.probability == null) return { cls: "unsupported", text: W2("Not covered", "আওতার বাইরে") };
         const lev = levels.get(pcode) ?? 0;
         const pctTxt = p.probability > 0.95 ? (b ? ">৯৫%" : ">95 %") : b ? `${toBnNum(String(Math.round(p.probability * 100)))}%` : `${Math.round(p.probability * 100)} %`;
-        // The fill blends with the chance (water "flows" from district to district); the word stays one of three levels.
-        return { cls: LEVELS[lev].id, color: chanceColor(p.probability), text: W2(`${LEVELS[lev].en} · ${pctTxt}`, `${LEVELS[lev].bn} · ${pctTxt}`) };
+        // The fill is exactly the colour of the level the panels, legend and calendar name. No blending.
+        return { cls: LEVELS[lev].id, color: LEVELS[lev].color, text: W2(`${LEVELS[lev].en} · ${pctTxt}`, `${LEVELS[lev].bn} · ${pctTxt}`) };
       },
     };
   }, [levels]);
@@ -869,8 +909,8 @@ const FloodMapView: React.FC<Props & { week: ScenarioWeek }> = ({ lang, week, on
   const layer = getLayer(layerId);
   const predictionMap = useMemo(() => new Map(dayData.predictions.map((p) => [p.pcode, p])), [dayData]);
   const data: LayerData = useMemo(
-    () => ({ predictions: predictionMap, forecastLoaded: true, satellite, history, rainForecast, realPredictions: realForecast?.rows ?? null }),
-    [predictionMap, satellite, history, rainForecast, realForecast]
+    () => ({ predictions: predictionMap, forecastLoaded: true, satellite, history, rainForecast, rainWatch, realPredictions: realForecast?.rows ?? null }),
+    [predictionMap, satellite, history, rainForecast, rainWatch, realForecast]
   );
   const issuedAt = dayData.predictions.find((p) => p.issued_at)?.issued_at;
   const byPcode = useMemo(() => new Map((index || []).map((p) => [p.pcode, p])), [index]);
@@ -1516,11 +1556,11 @@ const FloodMapView: React.FC<Props & { week: ScenarioWeek }> = ({ lang, week, on
     map.setLayoutProperty("places", "visibility", vis(showPlaces));
     map.setLayoutProperty("facilities", "visibility", vis(showFacilities));
     map.setLayoutProperty("osm", "visibility", vis(basemap === "streets"));
-    // With terrain shown, district colours are lighter so the relief reads through them.
+    // Near-solid by default, so a fill looks like its swatch in the panels. With terrain shown, district colours are lighter so the relief reads through them.
     // With a shelter route shown, they are lighter still so the route, you and the shelters read first.
     const k = (showTerrain ? 0.55 : 1) * (routeMode ? 0.3 : 1);
     const hover = ["boolean", ["feature-state", "hover"], false];
-    map.setPaintProperty("district-fill", "fill-opacity", ["case", hover, 0.9 * k, ["boolean", ["feature-state", "dim"], false], 0.28 * k, 0.74 * k] as any);
+    map.setPaintProperty("district-fill", "fill-opacity", ["case", hover, 0.96 * k, ["boolean", ["feature-state", "dim"], false], 0.4 * k, 0.92 * k] as any);
     updateLabels();
   }, [ready, showRivers, showStations, showTerrain, showPlaces, showFacilities, basemap, updateLabels, routeMode]);
 
@@ -2299,10 +2339,12 @@ const FloodMapView: React.FC<Props & { week: ScenarioWeek }> = ({ lang, week, on
     iso ? n(new Date(iso).toLocaleString(bn ? "bn-BD" : "en-GB", { timeZone: "Asia/Dhaka", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })) : null;
   const dateLabel = n(new Date(`${day}T00:00:00Z`).toLocaleDateString(bn ? "bn-BD" : "en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }));
   const shortDay = (iso: string) => n(new Date(`${iso}T00:00:00Z`).toLocaleDateString(bn ? "bn-BD" : "en-GB", { day: "numeric", month: "short", timeZone: "UTC" }));
-  const offsetLabel = (o: number) => (o === 0 ? tr("Today", "আজ") : o > 0 ? `+${n(o)}` : `−${n(-o)}`);
+  const offsetLabel = (o: number) => (isPast && o === dayData.offset ? tr("Past day", "অতীত দিন") : o === 0 ? tr("Today", "আজ") : o > 0 ? `+${n(o)}` : `−${n(-o)}`);
   // Status and freshness of the risk picture, shown on the day strip, legend and district card.
   const dataStatus = dataStatusOf(week)!;
-  const dataStatusPill = () => (
+  const dataStatusPill = () => isPast ? (
+    <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-rk-secondary px-2 py-0.5 text-[11px] font-bold text-rk-clay-text">{tr("Past day", "অতীত দিন")}</span>
+  ) : (
     <span
       className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-bold ${STATUS_TONE[dataStatus]}`}
       title={bn ? STATUS[dataStatus].whyBn : STATUS[dataStatus].whyEn}
@@ -2311,7 +2353,7 @@ const FloodMapView: React.FC<Props & { week: ScenarioWeek }> = ({ lang, week, on
     </span>
   );
   const dataThrough = dayData.predictions.find((p) => p.status === "predicted" && p.data_through)?.data_through ?? null;
-  const freshness = freshnessText(week, dataThrough, bn);
+  const freshness = isPast ? (dataThrough ? tr(`Uses data up to ${shortDay(dataThrough)}`, `${shortDay(dataThrough)} পর্যন্ত তথ্য`) : "") : freshnessText(week, dataThrough, bn);
   const scopeNote = scopeNoteText(bn);
   const forecastDays = scenario.days.filter((d) => d.offset > 0).length;
   const levelName = (lev: Level) => (bn ? LEVELS[lev].bn : LEVELS[lev].en);
@@ -2346,13 +2388,14 @@ const FloodMapView: React.FC<Props & { week: ScenarioWeek }> = ({ lang, week, on
     if (L.id === "situation") return { en: "Real data from the server", bn: "সার্ভারের প্রকৃত তথ্য", tone: "bg-rk-success-soft text-rk-success" };
     if (L.id === "history" || L.id === "hazard") return { en: "Fixed record", bn: "স্থায়ী রেকর্ড", tone: "bg-rk-secondary text-rk-clay-text" };
     if (L.id === "observed" && isForecastDay) return { en: "No pass yet for this day", bn: "এই দিনের ছবি এখনো নেই", tone: "bg-rk-secondary text-rk-muted" };
-    if (L.id === "observed" || L.id === "rainfc") {
-      const rows = L.id === "observed" ? satellite : rainForecast;
+    if (L.id === "observed" || L.id === "rainfc" || L.id === "watch5") {
+      const rows = L.id === "observed" ? satellite : L.id === "watch5" ? rainWatch : rainForecast;
       if (rows === null) return { en: "Loading…", bn: "লোড হচ্ছে…", tone: "bg-rk-secondary text-rk-muted" };
       if (rows.size === 0) return { en: "Not available", bn: "পাওয়া যাচ্ছে না", tone: "border border-dashed border-rk-muted text-rk-muted" };
       if (L.id === "observed" && sampleParts.includes("satellite")) return { ...STATUS.saved, tone: STATUS_TONE.saved };
       return { en: "Real data from the server", bn: "সার্ভারের প্রকৃত তথ্য", tone: "bg-rk-success-soft text-rk-success" };
     }
+    if (isPast) return { en: pastView?.replay ? "Replay from earlier data" : "Stored forecast", bn: pastView?.replay ? "আগের তথ্য থেকে পুনর্গণনা" : "সংরক্ষিত পূর্বাভাস", tone: "bg-rk-secondary text-rk-clay-text" };
     if (week.saved) return { ...STATUS.saved, tone: STATUS_TONE.saved };
     if (week.simulated) return { ...STATUS.simulated, tone: STATUS_TONE.simulated };
     return { ...STATUS.model, tone: STATUS_TONE.model };
@@ -2526,7 +2569,7 @@ const FloodMapView: React.FC<Props & { week: ScenarioWeek }> = ({ lang, week, on
   const FACT_GROUPS: { title: { en: string; bn: string }; ids: LayerId[] }[] = [
     { title: { en: "Conditions now", bn: "এখনকার অবস্থা" }, ids: ["observed"] },
     { title: { en: "Forecast", bn: "পূর্বাভাস" }, ids: ["forecast"] },
-    { title: { en: "Rain and rivers", bn: "বৃষ্টি ও নদী" }, ids: ["rain", "rainfc", "river"] },
+    { title: { en: "Rain and rivers", bn: "বৃষ্টি ও নদী" }, ids: ["rain", "rainfc", "watch5", "river"] },
     { title: { en: "Background", bn: "পটভূমি" }, ids: ["history", "hazard"] },
   ];
 const factRow = (id: LayerId, pcode: string) => {
@@ -2593,7 +2636,7 @@ const WhyLevel = (pcode: string) => {
             "What the model was given for this district, and what the satellite last saw. These are the inputs, not a breakdown of how much each one counted.",
             "এই জেলার জন্য মডেল যে তথ্য পেয়েছে, আর স্যাটেলাইট সর্বশেষ যা দেখেছে। এগুলো ইনপুট; কোনটি কতটা গুরুত্ব পেয়েছে তার হিসাব নয়।"
           )}
-          {week.simulated ? ` ${tr("All values here belong to the simulated scenario.", "এখানের সব মান সিমুলেটেড পরিস্থিতির।")}` : ""}
+          {week.simulated && !isPast ? ` ${tr("All values here belong to the simulated scenario.", "এখানের সব মান সিমুলেটেড পরিস্থিতির।")}` : ""}
         </p>
         <ul className="divide-y divide-rk-line">
           {row(
@@ -2605,11 +2648,11 @@ const WhyLevel = (pcode: string) => {
           {row(
             "model-input",
             tr("River flow vs its 30-day average", "নদী-প্রবাহ বনাম ৩০ দিনের গড়"),
-            f?.river_vs_30d_mean != null ? `×${n(f.river_vs_30d_mean.toFixed(2))}` : na,
+            riverComparisonPaused(p?.target_date) ? tr(RIVER_PAUSED_TEXT.en, RIVER_PAUSED_TEXT.bn) : f?.river_vs_30d_mean != null ? `×${n(f.river_vs_30d_mean.toFixed(2))}` : na,
             tr("Modelled flow at the nearest followed river site, not a gauge", "নিকটতম নদী-বিন্দুর মডেল প্রবাহ, গেজ নয়")
           )}
           {row(
-            week.simulated ? "simulated" : "observed",
+            week.simulated && !isPast ? "simulated" : "observed",
             tr("Latest satellite pass", "সর্বশেষ স্যাটেলাইট ছবি"),
             obs
               ? `${shareTxt} ${tr("flood water", "বন্যার পানি")} · ${shortDay(obs.date)}`
@@ -3571,6 +3614,64 @@ const alertBadge = (cls: string) => {
   return lev == null ? null : levelBadge(lev, "ml-auto");
 };
 
+// A past day checked against the satellites: what was seen, and what the model caught and missed. Misses are never hidden.
+const PastCheck = () => {
+  if (!isPast) return null;
+  if (past.status === "loading") return <p role="status" className="mt-2 text-[13px] text-rk-muted">{tr("Loading that day…", "সেই দিনের তথ্য লোড হচ্ছে…")}</p>;
+  if (!pastView) return <p role="alert" className="mt-2 text-[13px] font-semibold text-rk-clay-text">{tr("That day could not be loaded. Choose it again to retry.", "সেই দিনের তথ্য লোড করা যায়নি। আবার বেছে নিন।")}</p>;
+  const c = pastView.comparison;
+  if (!dayData.prob.size) return <p data-testid="past-check" className="mt-2 text-[13px] text-rk-ink">{tr("No model estimate exists for this day: the rain data it needs was not collected.", "এই দিনের জন্য মডেলের অনুমান নেই: প্রয়োজনীয় বৃষ্টির তথ্য সংগ্রহ করা হয়নি।")}</p>;
+  return (
+    <div data-testid="past-check" className="mt-2 text-[13px] text-rk-ink">
+      {!c || c.districts_compared === 0 ? (
+        <p>{tr("No satellite pass near this day to check against.", "যাচাই করার মতো কাছাকাছি কোনো স্যাটেলাইট ছবি নেই।")}</p>
+      ) : (
+        <>
+          <p className="font-semibold text-rk-forest">
+            {c.observed_flooded === 0
+              ? tr("Satellites saw no district flooded around this day.", "এই সময়ে স্যাটেলাইটে কোনো জেলা প্লাবিত দেখা যায়নি।")
+              : tr(`Satellites saw ${c.observed_flooded} ${c.observed_flooded === 1 ? "district" : "districts"} flooded around this day.`, `এই সময়ে স্যাটেলাইটে ${n(c.observed_flooded)}টি জেলা প্লাবিত দেখা গেছে।`)}
+          </p>
+          <dl className="mt-2 grid grid-cols-3 gap-1.5 text-center">
+            {([[c.caught, tr("Caught", "ধরা পড়েছে")], [c.missed, tr("Missed", "বাদ পড়েছে")], [c.false_alarms, tr("False alarms", "ভুল সতর্কতা")]] as [number, string][]).map(([v, label]) => (
+              <div key={label} className="flex flex-col-reverse rounded-lg bg-rk-page px-1 py-1.5">
+                <dt className="text-[11.5px] text-rk-muted">{label}</dt>
+                <dd className="text-[17px] font-extrabold text-rk-forest">{n(v)}</dd>
+              </div>
+            ))}
+          </dl>
+          <p className="mt-1.5 text-[12px] leading-snug text-rk-muted">{tr(`Closest pass within ${c.window_days} days. A pass some days away can differ from the chosen day.`, `${n(c.window_days)} দিনের মধ্যে নিকটতম ছবি। কয়েক দিন দূরের ছবি বেছে নেওয়া দিনের থেকে আলাদা হতে পারে।`)}</p>
+        </>
+      )}
+      {[12, 1, 2, 3].includes(Number(day.slice(5, 7))) && <p className="mt-1.5 text-[12px] font-semibold leading-snug text-rk-clay-text">{tr("December to March: outside the months the model is tested for. A low level here proves nothing.", "ডিসেম্বর থেকে মার্চ: মডেল যে মাসগুলোর জন্য পরীক্ষিত তার বাইরে। এখানে কম মাত্রা কিছু প্রমাণ করে না।")}</p>}
+      {pastView.replay && <p className="mt-1.5 text-[12px] leading-snug text-rk-muted">{tr("The model's part is a replay: worked out later from data before this day. No alert was issued.", "মডেলের অংশটি পুনর্গণনা: এই দিনের আগের তথ্য থেকে পরে হিসাব করা। কোনো সতর্কতা দেওয়া হয়নি।")}</p>}
+    </div>
+  );
+};
+
+/** Step through a past flood one day at a time. */
+const PastStep = () => {
+  if (!isPast) return null;
+  const btn = "inline-flex min-h-10 flex-1 items-center justify-center gap-1 rounded-xl border border-rk-line bg-white text-[13px] font-bold text-rk-forest hover:bg-rk-secondary disabled:opacity-40";
+  const before = shiftDay(day, -1);
+  return (
+    <div className="mt-2.5 flex gap-2" data-testid="past-step">
+      <button type="button" className={btn} disabled={!firstDay || before < firstDay} onClick={() => setDay(before)}><ChevronLeft className="h-4 w-4" aria-hidden="true" />{tr("Day before", "আগের দিন")}</button>
+      <button type="button" className={btn} onClick={() => setDay(shiftDay(day, 1))}>{tr("Day after", "পরের দিন")}<ChevronRight className="h-4 w-4" aria-hidden="true" /></button>
+    </div>
+  );
+};
+const BackToToday = () => isPast ? <button type="button" data-testid="back-to-today" onClick={() => setDay(today)} className="mt-2 min-h-10 w-full rounded-xl bg-[#165B43] text-[13.5px] font-bold text-white hover:bg-[#114835]">{tr("Back to today", "আজকের দিনে ফিরুন")}</button> : null;
+
+/** Any day from 2016 on, plus the past flood periods. Used on the default map and in the side panel. */
+const DayPicker = ({ label }: { label: string }) => (
+  <CalendarDatePicker selectedDate={day} today={today} minDate={firstDay ?? scenario.start} maxDate={scenario.end} onChangeDate={setDay} periods={periods} lang={lang}>
+    <button type="button" data-testid="open-past-day" className="mt-2.5 flex min-h-10 w-full items-center justify-center gap-2 rounded-xl border border-rk-line bg-white text-[13.5px] font-bold text-rk-forest hover:bg-rk-secondary">
+      <CalendarIcon className="h-4 w-4" aria-hidden="true" />{label}
+    </button>
+  </CalendarDatePicker>
+);
+
 // Summary of the chosen day: counts per level, what changed since the day before, District Status Overview, Highest Risk & Donut chart.
 const DaySummary = () => {
   const changes = Array.from(levels.entries())
@@ -3582,7 +3683,8 @@ const DaySummary = () => {
     .filter((x) => x.l !== x.was);
   const up = changes.filter((x) => x.l > x.was).sort((a, b) => b.l - a.l || (dayData.prob.get(b.pc) ?? 0) - (dayData.prob.get(a.pc) ?? 0));
   const down = changes.filter((x) => x.l < x.was).sort((a, b) => a.l - b.l);
-  const noChangeCount = Math.max(0, scenario.covered - up.length - down.length);
+  const covered = isPast ? dayData.prob.size : scenario.covered;
+  const noChangeCount = Math.max(0, covered - up.length - down.length);
 
   const sortedByProb = Array.from(dayData.prob.entries()).sort((a, b) => b[1] - a[1]);
 
@@ -3591,7 +3693,7 @@ const DaySummary = () => {
     if (p) selectPlace(p);
   };
 
-  const notCovered = Math.max(0, (DISTRICTS.length || 64) - scenario.covered);
+  const notCovered = Math.max(0, (DISTRICTS.length || 64) - covered);
 
   return (
     <section aria-labelledby="rk-day-summary" className="space-y-2.5">
@@ -3607,11 +3709,11 @@ const DaySummary = () => {
         </div>
 
         <p className="mt-1.5 flex items-center gap-1 text-[11.5px] text-rk-muted">
-          <span>{tr(`${scenario.covered} districts · ${notCovered} not covered`, `${n(scenario.covered)}টি জেলা · ${n(notCovered)}টি আওতার বাইরে`)}</span>
+          <span>{tr(`${covered} districts · ${notCovered} not covered`, `${n(covered)}টি জেলা · ${n(notCovered)}টি আওতার বাইরে`)}</span>
           <Info className="w-3.5 h-3.5 text-rk-muted/70 shrink-0" aria-hidden="true" />
         </p>
 
-        <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px]">
+        {!isPast && <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px]">
           <span className="inline-flex items-center gap-1 rounded-md bg-[#FDECEC] px-2 py-0.5 font-semibold text-[#B91C1C]">
             ▲ {n(up.length)} {tr("went up", "বেড়েছে")}
           </span>
@@ -3619,10 +3721,11 @@ const DaySummary = () => {
             ▼ {n(down.length)} {tr("went down", "কমেছে")}
           </span>
           <span className="inline-flex items-center gap-1 rounded-md bg-rk-secondary px-2 py-0.5 font-medium text-rk-muted">
-            — {noChangeCount === scenario.covered ? tr("No change", "পরিবর্তন নেই") : `${n(noChangeCount)} ${tr("same", "একই")}`}
+            — {noChangeCount === covered ? tr("No change", "পরিবর্তন নেই") : `${n(noChangeCount)} ${tr("same", "একই")}`}
           </span>
           <span className="ml-auto text-[10.5px] text-rk-muted">{tr("vs yesterday", "গতকালের তুলনায়")}</span>
-        </div>
+        </div>}
+        {PastCheck()}
       </div>
 
       {/* District Status Overview */}
@@ -3683,14 +3786,15 @@ const PanelBody = ({ only }: { only?: "status" | "layers" } = {}) => {
       {/* Forecast day picker (clamped to the demo window) */}
       <div className="rounded-2xl border border-rk-line bg-white px-3 py-2.5 shadow-sm">
         <div className="flex items-center gap-2">
-          <button type="button" disabled={day <= scenario.start} onClick={() => setDay(addDays(day, -1))} className="h-8 w-8 rounded-lg border border-rk-line bg-rk-page inline-flex items-center justify-center text-rk-forest hover:bg-rk-secondary disabled:opacity-40" aria-label={tr("Previous day", "আগের দিন")}>
+          <button type="button" disabled={day <= (firstDay ?? scenario.start)} onClick={() => setDay(addDays(day, -1))} className="h-8 w-8 rounded-lg border border-rk-line bg-rk-page inline-flex items-center justify-center text-rk-forest hover:bg-rk-secondary disabled:opacity-40" aria-label={tr("Previous day", "আগের দিন")}>
             <ChevronDown className="w-4 h-4 rotate-90" aria-hidden="true" />
           </button>
           <CalendarDatePicker
             selectedDate={day}
             today={today}
-            minDate={scenario.start}
+            minDate={firstDay ?? scenario.start}
             maxDate={scenario.end}
+            periods={periods}
             onChangeDate={(d) => setDay(d)}
             lang={lang}
           >
@@ -3701,10 +3805,10 @@ const PanelBody = ({ only }: { only?: "status" | "layers" } = {}) => {
             >
               <p className="font-mono text-[10px] font-semibold uppercase tracking-wider text-rk-muted inline-flex items-center justify-center gap-1">
                 <CalendarIcon className="w-3 h-3 text-rk-brand group-hover:scale-110 transition-transform" aria-hidden="true" />
-                <span>{tr("Forecast day", "পূর্বাভাসের দিন")}</span>
+                <span>{isPast ? tr("Past day", "অতীত দিন") : tr("Forecast day", "পূর্বাভাসের দিন")}</span>
               </p>
               <p className="text-[14px] font-bold text-rk-forest leading-tight mt-0.5">
-                {dateLabel} · {offsetLabel(dayData.offset)}
+                {isPast ? dateLabel : `${dateLabel} · ${offsetLabel(dayData.offset)}`}
               </p>
             </button>
           </CalendarDatePicker>
@@ -3742,6 +3846,9 @@ const PanelBody = ({ only }: { only?: "status" | "layers" } = {}) => {
     },
     rainfc: {
       desc: { en: "Short-range precipitation forecast", bn: "স্বল্পমেয়াদী বৃষ্টির পূর্বাভাস" },
+    },
+    watch5: {
+      desc: { en: "Where heavy rain says to look out", bn: "ভারী বৃষ্টির কারণে কোথায় নজর রাখবেন" },
     },
     river: {
       desc: { en: "Modelled river flow vs its 30-day average", bn: "মডেলের নদী-প্রবাহ বনাম ৩০ দিনের গড়" },
@@ -3865,9 +3972,9 @@ const PanelBody = ({ only }: { only?: "status" | "layers" } = {}) => {
               </div>
             </details>
 
-            <details open={layerId === "rain" || layerId === "rainfc"} className={sectionCls}>
+            <details open={layerId === "rain" || layerId === "rainfc" || layerId === "watch5"} className={sectionCls}>
               <summary className={summaryCls}>{tr("Rainfall distribution map", "বৃষ্টিপাতের মানচিত্র")}{chevron}</summary>
-              <div className="space-y-1.5 p-2.5">{radios(["rain", "rainfc"])}</div>
+              <div className="space-y-1.5 p-2.5">{radios(["watch5", "rainfc", "rain"])}</div>
             </details>
 
             <details open={layerId === "river"} className={sectionCls}>
@@ -3923,7 +4030,7 @@ const PanelBody = ({ only }: { only?: "status" | "layers" } = {}) => {
               setShowDistricts(true);
               setShowUpazilas(true);
               setRiverFocus(null);
-              setLayerOpacity(85);
+              setLayerOpacity(92);
               const m = mapRef.current;
               if (m && m.getLayer("district-fill")) {
                 const hov = ["boolean", ["feature-state", "hover"], false];
@@ -3949,7 +4056,9 @@ const PanelBody = ({ only }: { only?: "status" | "layers" } = {}) => {
   );
 
   return (
-    <div className="flex flex-col h-full">
+    // The desktop drawer scrolls as a whole, so its part must take its natural height: a fixed full height
+    // let the list spill under the attribution line that follows it.
+    <div className={`flex flex-col ${only ? "" : "h-full"}`}>
       {/* Tabs (phone sheet); the desktop drawers show one part each */}
       {!only && <div className="flex gap-1 p-1 rounded-xl bg-[#F4F1EA] mb-3">
         {(["status", "layers"] as const).map((tab) => (
@@ -3985,7 +4094,9 @@ const nowSources = [
 ];
 const nowUrgent = (nowCounts.get("flooded") ?? 0) + (nowCounts.get("danger") ?? 0);
 const nowWatch = (nowCounts.get("ready") ?? 0) + (nowCounts.get("rain") ?? 0) + (nowCounts.get("river") ?? 0);
-const nowHeadline = nowLoading
+const nowHeadline = isPast
+  ? nowLoading ? tr("Loading that day…", "সেই দিনের তথ্য লোড হচ্ছে…") : tr(`${shortDay(day)} ${day.slice(0, 4)}: flood water seen in ${nowCounts.get("flooded") ?? 0} districts`, `${shortDay(day)} ${n(day.slice(0, 4))}: ${n(nowCounts.get("flooded") ?? 0)}টি জেলায় বন্যার পানি দেখা গেছে`)
+  : nowLoading
   ? tr("Loading the latest data…", "সর্বশেষ তথ্য লোড হচ্ছে…")
   : (nowCounts.get("snone") ?? 0) >= (DISTRICTS.length || 64)
     ? tr("No recent data to colour the map", "মানচিত্র রঙ করার মতো সাম্প্রতিক তথ্য নেই")
@@ -4006,14 +4117,21 @@ const peakDay = scenario.days
   .reduce<DemoDay | null>((best, d) => (d.counts[2] > dangerCount && (!best || d.counts[2] > best.counts[2]) ? d : best), null);
 const isTodayChosen = day === today;
 const hasForecast = dayData.prob.size > 0;
-const headline = !hasForecast
+const ownTopic = !isNow && !ffwcMode && layerId !== "forecast" && !layer.dateDependent; // rain, satellite, history: not about a forecast day
+const headline = ownTopic
+  ? (bn ? layer.label.bn : layer.label.en)
+  : isPast && past.status === "loading"
+  ? tr("Loading that day…", "সেই দিনের তথ্য লোড হচ্ছে…")
+  : !hasForecast
   ? tr("No forecast was issued for this day", "এই দিনের জন্য কোনো পূর্বাভাস দেওয়া হয়নি")
+  : isPast
+  ? tr(`${shortDay(day)} ${day.slice(0, 4)}: model puts ${dangerCount} ${dangerCount === 1 ? "district" : "districts"} in Danger, ${dayData.counts[1]} at Get ready`, `${shortDay(day)} ${n(day.slice(0, 4))}: মডেলে ${n(dangerCount)}টি জেলা বিপদে, ${n(dayData.counts[1])}টি প্রস্তুত থাকুন মাত্রায়`)
   : dangerCount === 0
     ? isTodayChosen ? tr("No district is in danger today", "আজ কোনো জেলা বিপদে নেই") : tr(`No district is in danger on ${shortDay(day)}`, `${shortDay(day)} কোনো জেলা বিপদে নেই`)
     : isTodayChosen
       ? tr(`${dangerCount} ${dangerCount === 1 ? "district is" : "districts are"} in danger today`, `আজ ${n(dangerCount)}টি জেলা বিপদে আছে`)
       : tr(`${dangerCount} ${dangerCount === 1 ? "district is" : "districts are"} in danger on ${shortDay(day)}`, `${shortDay(day)} ${n(dangerCount)}টি জেলা বিপদে`);
-const peakLine = !hasForecast
+const peakLine = !hasForecast || isPast
   ? null
   : peakDay
     ? tr(`It could reach ${peakDay.counts[2]} by ${weekdayOf(peakDay.date)}.`, `${weekdayOf(peakDay.date)} নাগাদ এটি ${n(peakDay.counts[2])}-এ পৌঁছাতে পারে।`)
@@ -4027,13 +4145,13 @@ const botFacts: MapFacts = {
   getReady: dayData.counts[1],
   peak: peakDay ? { weekday: weekdayOf(peakDay.date), count: peakDay.counts[2] } : null,
   daysAhead: scenario.days.filter((d) => d.date > day).length,
-  simulated: week.simulated,
+  simulated: week.simulated && !isPast,
   covered: hasForecast,
 };
 const maxDanger = Math.max(1, ...scenario.days.map((d) => d.counts[2]));
 const upCount = Array.from(levels.entries()).filter(([pc, l]) => { const was = prevDayData.levels.get(pc); return was !== undefined && l > was; }).length;
 const downCount = Array.from(levels.entries()).filter(([pc, l]) => { const was = prevDayData.levels.get(pc); return was !== undefined && l < was; }).length;
-const sinceYesterday = !hasForecast
+const sinceYesterday = !hasForecast || isPast
   ? null
   : upCount === 0 && downCount === 0
     ? tr("Since yesterday: no district changed level.", "গতকালের পর থেকে: কোনো জেলার মাত্রা বদলায়নি।")
@@ -4063,9 +4181,9 @@ const LegendCard = () => (
   <div className="rounded-2xl border border-rk-line bg-white p-3.5 shadow-[var(--rk-shadow-float)]">
     {isNow ? (
       <div data-testid="situation-legend">
-        <h2 className="text-[15px] font-bold text-rk-forest">{tr("Situation now", "এখনকার পরিস্থিতি")}</h2>
+        <h2 className="text-[15px] font-bold text-rk-forest">{isPast ? tr(`Situation on ${dateLabel}`, `${dateLabel}-এর পরিস্থিতি`) : tr("Situation now", "এখনকার পরিস্থিতি")}</h2>
         <ul className="mt-2 space-y-1.5 text-[13.5px]">
-          {layer.classes.map((c) => (
+          {layer.classes.filter((c) => (!isPast || c.id !== "rain") && (c.id !== "seasonal" || (nowCounts.get("seasonal") ?? 0) > 0)).map((c) => (
             <li key={c.id} className="flex items-center gap-2">
               <span aria-hidden="true" className={`h-3.5 w-3.5 shrink-0 rounded ${c.nodata ? "border border-dashed border-rk-muted" : ""}`} style={{ background: c.color }} />
               <span className="flex-1 leading-tight text-rk-ink">{bn ? c.label.bn : c.label.en}</span>
@@ -4103,8 +4221,31 @@ const LegendCard = () => (
 );
 
 const goToMap = () => document.querySelector(".rk-map-shell")?.scrollIntoView({ behavior: prefersReducedMotion() ? "auto" : "smooth", block: "start" });
+/** The colour key on a phone, where the floating legend does not fit. */
+function PhoneKey() {
+  if (isDesktop) return null;
+  return (
+    <details className="mt-2.5" data-testid="phone-key">
+      <summary className="min-h-10 cursor-pointer rounded-xl border border-rk-line bg-white px-3 py-2.5 text-[13.5px] font-bold text-rk-forest">{tr("What the colours mean", "রঙের মানে")}</summary>
+      <div className="mt-2">{LegendCard()}</div>
+    </details>
+  );
+}
 function PhoneStatus() {
-  if (isNow) return null;
+  // A past day is a record, never an instruction: what happened and how the model did, with no "do this now".
+  if (isPast) return (
+    <section data-testid="phone-past" aria-label={dateLabel} className="lg:hidden px-3 pt-3 pb-4">
+      <div className="rounded-2xl border border-rk-line bg-white p-4">
+        <h2 className="text-[20px] font-extrabold leading-tight text-rk-forest">{isNow ? nowHeadline : headline}</h2>
+        {PastCheck()}
+        {DayPicker({ label: tr("Choose another day", "অন্য দিন বেছে নিন") })}
+        {PastStep()}
+        {BackToToday()}
+        {PhoneKey()}
+      </div>
+    </section>
+  );
+  if (isNow) return <div className="lg:hidden px-3 pb-3">{firstDay && DayPicker({ label: tr("Open a past flood", "অতীতের বন্যা দেখুন") })}{PhoneKey()}</div>;
   const pointDistrict = point && pointResult && !pointResult.loading && !pointResult.failed ? (pointResult.place?.district?.pcode ?? pointResult.check?.district?.pcode) : undefined;
   const focus = sel.district?.pcode ?? pointDistrict ?? dangerList[0]?.[0] ?? Array.from(dayData.prob.entries()).sort((a, b) => b[1] - a[1])[0]?.[0];
   const lev = focus ? levels.get(focus) : undefined;
@@ -4388,14 +4529,14 @@ return (
                     );
                   })()}
                   <dl className="mt-3 space-y-2.5 text-[13px]">
-                    {(["observed", "rainfc"] as LayerId[]).map((id) => {
+                    {(["observed", "rainfc", "watch5"] as LayerId[]).map((id) => {
                       const L = getLayer(id);
                       const v = L.value(sel.district!.pcode, data, bn);
                       return <div key={id}><dt className="font-semibold text-rk-forest">{bn ? L.label.bn : L.label.en}</dt><dd className="text-rk-ink">{bn ? v.text.bn : v.text.en}</dd></div>;
                     })}
                     <div>
                       <dt className="font-semibold text-rk-forest">{tr("River flow vs usual", "নদীর প্রবাহ বনাম স্বাভাবিক")}</dt>
-                      <dd className="text-rk-ink">{(() => { const r = realForecast?.rows.get(sel.district!.pcode)?.features?.river_vs_30d_mean; return r == null ? tr("No recent data", "সাম্প্রতিক তথ্য নেই") : tr(`×${r.toFixed(2)} of usual`, `স্বাভাবিকের ×${n(r.toFixed(2))}`); })()}</dd>
+                      <dd className="text-rk-ink">{(() => { const rowR = realForecast?.rows.get(sel.district!.pcode); if (riverComparisonPaused(rowR?.target_date)) return tr(RIVER_PAUSED_TEXT.en, RIVER_PAUSED_TEXT.bn); const r = rowR?.features?.river_vs_30d_mean; return r == null ? tr("No recent data", "সাম্প্রতিক তথ্য নেই") : tr(`×${r.toFixed(2)} of usual`, `স্বাভাবিকের ×${n(r.toFixed(2))}`); })()}</dd>
                     </div>
                   </dl>
                   <a href={`/safety?district=${sel.district.pcode}`} className="mt-4 flex min-h-11 items-center justify-center rounded-xl bg-[#165B43] text-[14px] font-bold text-white hover:bg-[#114835]">{tr("Check your safety here", "এখানে আপনার ঝুঁকি দেখুন")}</a>
@@ -4429,27 +4570,31 @@ return (
       {/* Desktop top right: days with Play */}
       {isNow && !routeMode && (
         <div data-testid="situation-sources" className="hidden lg:block absolute right-3 top-3 z-20 w-[300px] rounded-2xl border border-rk-line bg-white p-3.5 shadow-[var(--rk-shadow-float)]">
-          <h2 className="text-[15px] font-bold text-rk-forest">{tr("Coloured from real data", "প্রকৃত তথ্য থেকে রঙ")}</h2>
-          <dl className="mt-2 space-y-2 text-[13px]">
+          <h2 className="text-[15px] font-bold text-rk-forest">{isPast ? dateLabel : tr("Coloured from real data", "প্রকৃত তথ্য থেকে রঙ")}</h2>
+          {PastCheck()}
+          {!isPast && <dl className="mt-2 space-y-2 text-[13px]">
             {nowSources.map((x) => (
               <div key={x.name}>
                 <dt className="font-semibold text-rk-forest">{x.name}</dt>
                 <dd className="text-rk-muted">{x.when}</dd>
               </div>
             ))}
-          </dl>
+          </dl>}
+          {firstDay && DayPicker({ label: isPast ? tr("Choose another day", "অন্য দিন বেছে নিন") : tr("Open a past flood", "অতীতের বন্যা দেখুন") })}
+          {PastStep()}
+          {BackToToday()}
           <p className="mt-2 text-[12px] leading-snug text-rk-muted">{tr("Not an official warning. Nothing unusual in the data is not the same as safe.", "সরকারি সতর্কবার্তা নয়। তথ্যে অস্বাভাবিক কিছু নেই মানেই নিরাপদ নয়।")}</p>
-          <button type="button" onClick={() => setLayerId("forecast")} className="mt-2.5 min-h-10 w-full rounded-xl border border-rk-line bg-white text-[13.5px] font-bold text-rk-forest hover:bg-rk-secondary">{tr("See the simulated flood week", "সিমুলেটেড বন্যার সপ্তাহ দেখুন")}</button>
+          {!isPast && <button type="button" onClick={() => setLayerId("forecast")} className="mt-2.5 min-h-10 w-full rounded-xl border border-rk-line bg-white text-[13.5px] font-bold text-rk-forest hover:bg-rk-secondary">{week.simulated ? tr("See the simulated flood week", "সিমুলেটেড বন্যার সপ্তাহ দেখুন") : tr("See the model's week", "মডেলের সপ্তাহ দেখুন")}</button>}
         </div>
       )}
-      <div className={`${routeMode || isNow ? "hidden" : "hidden lg:block"} absolute right-3 top-3 z-20 w-[320px] rounded-2xl border border-rk-line bg-white p-3.5 shadow-[var(--rk-shadow-float)]`} role="group" aria-label={tr("Choose a forecast day", "পূর্বাভাসের দিন বেছে নিন")}>
+      <div className={`${routeMode || isNow || ownTopic ? "hidden" : "hidden lg:block"} absolute right-3 top-3 z-20 w-[320px] rounded-2xl border border-rk-line bg-white p-3.5 shadow-[var(--rk-shadow-float)]`} role="group" aria-label={tr("Choose a forecast day", "পূর্বাভাসের দিন বেছে নিন")}>
         <div className="flex items-center gap-2">
-          <h2 className="flex-1 text-[15px] font-bold text-rk-forest">{tr("Danger districts by day", "দিন অনুযায়ী বিপদের জেলা")}</h2>
-          <button
+          <h2 className="flex-1 text-[15px] font-bold text-rk-forest">{isPast ? dateLabel : tr("Danger districts by day", "দিন অনুযায়ী বিপদের জেলা")}</h2>
+          {!isPast && <button
             type="button"
             data-rk-play
             onClick={() => {
-              if (!playing && day >= scenario.end) setDay(scenario.start);
+              if (!playing && (isPast || day >= scenario.end)) setDay(scenario.start);
               setPlaying((v) => !v);
             }}
             aria-pressed={playing}
@@ -4457,10 +4602,14 @@ return (
           >
             {playing ? <Pause className="w-4 h-4" aria-hidden="true" /> : <Play className="w-4 h-4" aria-hidden="true" />}
             {playing ? tr("Pause", "থামান") : tr("Play", "চালান")}
-          </button>
+          </button>}
         </div>
+        {PastCheck()}
+        {firstDay && DayPicker({ label: isPast ? tr("Choose another day", "অন্য দিন বেছে নিন") : tr("Open a past flood", "অতীতের বন্যা দেখুন") })}
+        {PastStep()}
+        {BackToToday()}
         {sinceYesterday && <p className="mt-1.5 text-[14px] leading-snug text-rk-ink">{sinceYesterday}</p>}
-        <ol className="mt-2 space-y-1">
+        {!isPast && <ol className="mt-2 space-y-1">
           {scenario.days.map((d) => {
             const isSel = d.date === day;
             return (
@@ -4469,19 +4618,19 @@ return (
                   type="button"
                   onClick={() => setDay(d.date)}
                   aria-current={isSel ? "date" : undefined}
-                  aria-label={`${offsetLabel(d.offset)}, ${shortDay(d.date)}: ${([0, 1, 2] as Level[]).map((l) => `${n(d.counts[l])} ${levelName(l)}`).join(", ")}`}
+                  aria-label={!d.prob.size ? `${offsetLabel(d.offset)}, ${shortDay(d.date)}: ${tr("No forecast", "পূর্বাভাস নেই")}` : `${offsetLabel(d.offset)}, ${shortDay(d.date)}: ${([0, 1, 2] as Level[]).map((l) => `${n(d.counts[l])} ${levelName(l)}`).join(", ")}`}
                   className={`flex h-8 w-full items-center gap-2 rounded-lg border px-2 text-left transition-colors ${isSel ? "border-[#165B43] bg-[#EAF7EF]" : "border-transparent hover:bg-rk-secondary"}`}
                 >
                   <span className={`w-[104px] shrink-0 whitespace-nowrap text-[13px] ${isSel ? "font-bold text-[#165B43]" : "text-rk-ink"}`}>{d.offset === 0 ? tr("Today", "আজ") : `${new Date(`${d.date}T00:00:00Z`).toLocaleDateString(bn ? "bn-BD" : "en-GB", { weekday: "short", timeZone: "UTC" })} ${shortDay(d.date)}`}</span>
                   <span aria-hidden="true" className="h-2.5 flex-1 overflow-hidden rounded-full bg-rk-line/60">
                     <span className="block h-full rounded-full" style={{ width: `${(100 * d.counts[2]) / maxDanger}%`, background: LEVELS[2].color }} />
                   </span>
-                  <span className="w-7 shrink-0 text-right text-[13px] font-bold text-rk-forest">{n(d.counts[2])}</span>
+                  <span className="w-7 shrink-0 text-right text-[13px] font-bold text-rk-forest">{d.prob.size ? n(d.counts[2]) : "–"}</span>
                 </button>
               </li>
             );
           })}
-        </ol>
+        </ol>}
         <div className="mt-2 flex flex-wrap items-center gap-2 text-[12px] text-rk-muted">
           {dataStatusPill()}
           <span>{freshness}</span>
@@ -4504,17 +4653,17 @@ return (
       <div className={`${routeMode || isNow ? "hidden" : ""} lg:hidden absolute left-2 right-2 bottom-[140px] z-10 rounded-2xl border border-rk-line bg-white/95 shadow-[var(--rk-shadow-float)] backdrop-blur px-3 pt-2 pb-2.5`} role="group" aria-label={tr("Choose a forecast day", "পূর্বাভাসের দিন বেছে নিন")}>
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <span className="text-[12px] font-bold text-rk-forest inline-flex items-center gap-1">
-            {tr("Flood risk forecast", "বন্যার ঝুঁকির পূর্বাভাস")}
-            <span className="font-normal text-rk-muted">({tr(`next ${forecastDays} days`, `পরবর্তী ${n(forecastDays)} দিন`)})</span>
+            {isPast ? dateLabel : tr("Flood risk forecast", "বন্যার ঝুঁকির পূর্বাভাস")}
+            {!isPast && forecastDays > 0 && <span className="font-normal text-rk-muted">({tr(`next ${forecastDays} days`, `পরবর্তী ${n(forecastDays)} দিন`)})</span>}
           </span>
           {dataStatusPill()}
         </div>
-        <div className="mt-2 flex items-stretch gap-2">
+        {isPast ? <>{PastStep()}{BackToToday()}</> : <div className="mt-2 flex items-stretch gap-2">
           <button
             type="button"
             data-rk-play
             onClick={() => {
-              if (!playing && day >= scenario.end) setDay(scenario.start);
+              if (!playing && (isPast || day >= scenario.end)) setDay(scenario.start);
               setPlaying((v) => !v);
             }}
             aria-pressed={playing}
@@ -4533,7 +4682,7 @@ return (
                     type="button"
                     onClick={() => setDay(d.date)}
                     aria-current={isSel ? "date" : undefined}
-                    aria-label={`${offsetLabel(d.offset)}, ${shortDay(d.date)}: ${([0, 1, 2] as Level[]).map((l) => `${n(d.counts[l])} ${levelName(l)}`).join(", ")}`}
+                    aria-label={!d.prob.size ? `${offsetLabel(d.offset)}, ${shortDay(d.date)}: ${tr("No forecast", "পূর্বাভাস নেই")}` : `${offsetLabel(d.offset)}, ${shortDay(d.date)}: ${([0, 1, 2] as Level[]).map((l) => `${n(d.counts[l])} ${levelName(l)}`).join(", ")}`}
                     className={`w-full rounded-xl border px-1.5 py-1.5 text-center transition-colors ${isSel ? "border-[#165B43] bg-[#EAF7EF]/70 ring-1 ring-[#165B43]" : "border-transparent bg-rk-page/60 hover:bg-rk-secondary"}`}
                   >
                     <span className={`block text-[11px] font-bold leading-tight ${d.offset === 0 ? "text-[#165B43]" : "text-rk-forest"}`}>{offsetLabel(d.offset)}</span>
@@ -4544,14 +4693,14 @@ return (
                       ))}
                     </span>
                     <span aria-hidden="true" className="mt-1 block text-[10px] font-semibold whitespace-nowrap">
-                      <span style={{ color: d.counts[2] > 0 ? "#B91C1C" : "var(--rk-muted)" }}>{n(d.counts[2])} {tr("Danger", "বিপদ")}</span>
+                      <span style={{ color: d.counts[2] > 0 ? "#B91C1C" : "var(--rk-muted)" }}>{d.prob.size ? <>{n(d.counts[2])} {tr("Danger", "বিপদ")}</> : tr("No data", "তথ্য নেই")}</span>
                     </span>
                   </button>
                 </li>
               );
             })}
           </ol>
-        </div>
+        </div>}
       </div>
 
       {picking && (
@@ -4583,7 +4732,7 @@ return (
           <span className="flex items-center gap-2">
             <span className="flex-1 min-w-0">
               <span className="block truncate text-[17px] font-extrabold text-rk-forest">{selStation ? stations?.find((x) => x.id === selStation)?.name ?? placeTitle : point && pointResult?.place ? pointLabel(pointResult.place) : placeTitle}</span>
-              <span className="block truncate text-[13px] text-rk-muted">{bn ? layer.label.bn : layer.label.en} · {dateLabel}</span>
+              <span className="block truncate text-[13px] text-rk-muted">{isNow && isPast ? tr("Situation", "পরিস্থিতি") : bn ? layer.label.bn : layer.label.en} · {dateLabel}</span>
             </span>
             {sheetOpen ? <ChevronDown className="w-5 h-5 text-rk-forest" aria-hidden="true" /> : <ChevronUp className="w-5 h-5 text-rk-forest" aria-hidden="true" />}
             <span className="sr-only">{sheetOpen ? tr("Hide details", "বিবরণ লুকান") : tr("Show details", "বিবরণ দেখুন")}</span>

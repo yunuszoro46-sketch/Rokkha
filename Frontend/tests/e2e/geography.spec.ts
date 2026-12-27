@@ -102,6 +102,7 @@ test("the alert evidence panel carries the same geography block", async ({ page 
   await page.addInitScript(() => localStorage.setItem("rokkha_lang", "en"));
   await page.goto("/alerts?adate=2024-08-22");
   await expect(page.getByTestId("stored-alerts")).toBeVisible({ timeout: 30_000 });
+  await page.getByTestId(/^alert-open-/).first().click();
   await page.getByText("Evidence behind this alert").first().click();
   const g = page.getByTestId("evidence-geography").first();
   await expect(g.getByTestId("spatial-gauge-status")).toBeVisible({ timeout: 30_000 });

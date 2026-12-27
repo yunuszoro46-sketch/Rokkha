@@ -56,8 +56,8 @@ export function ModelSecondLook({ tr, bn = false }: { tr: T; bn?: boolean }) {
         <p className="mt-3 flex gap-2 rounded-lg border border-rk-line bg-rk-page p-3 text-[13.5px] text-rk-ink">
           <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-rk-clay-text" aria-hidden="true" />
           {tr(
-            "Today is outside April to November, the months the model was tested on. Winter results have not been checked, so alerts for these days are withheld from publication.",
-            "আজ এপ্রিল থেকে নভেম্বরের বাইরে, যে মাসগুলোতে মডেল পরীক্ষিত। শীতের ফল যাচাই হয়নি, তাই এই দিনগুলোর সতর্কতা প্রকাশ থেকে আটকে রাখা হয়।",
+            "Today is outside April to November, the months the model was tested on. In five past winters it raised 2 false alarms in 6,181 satellite passes, but there was only 1 flood and it missed it, so winter skill is unproven and alerts for these days are withheld from publication.",
+            "আজ এপ্রিল থেকে নভেম্বরের বাইরে, যে মাসগুলোতে মডেল পরীক্ষিত। গত পাঁচ শীতে ৬,১৮১টি স্যাটেলাইট পাসে ভুল সতর্কতা ছিল ২টি, কিন্তু বন্যা ছিল মাত্র ১টি, আর মডেল সেটি ধরতে পারেনি। তাই শীতে মডেলের দক্ষতা প্রমাণিত নয় এবং এই দিনগুলোর সতর্কতা প্রকাশ থেকে আটকে রাখা হয়।",
           )}
         </p>
       )}

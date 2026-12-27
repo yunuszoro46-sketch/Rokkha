@@ -532,6 +532,7 @@ export function HydroExplorer({ lang }: { lang: Language }) {
           {tr("The water data behind Rokkha: what rain is expected, what the rivers are doing, what satellites have seen, and where each number comes from. Everything here is district-level and none of it is an official warning.",
               "রক্ষার পেছনের পানির তথ্য: কত বৃষ্টি আসছে, নদী কী করছে, স্যাটেলাইট কী দেখেছে এবং প্রতিটি সংখ্যা কোথা থেকে আসে। সবই জেলা-পর্যায়ের এবং কোনোটিই সরকারি সতর্কতা নয়।")}
         </p>
+        <a href="/map?view=rain" className="mt-3 inline-flex min-h-11 items-center gap-2 rounded-xl bg-[#165B43] px-4 text-[14.5px] font-bold text-white hover:bg-[#114835]">{tr("Easier: see rain and rivers moving on the map", "সহজে দেখুন: মানচিত্রে চলমান বৃষ্টি ও নদী")}</a>
         <p className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-[13px] text-rk-muted">
           {(["forecast", "modelled", "historical", "observed"] as Kind[]).map((k) => (
             <span key={k} className={`rounded-full px-2.5 py-0.5 font-bold ${KIND[k].cls}`}>{bn ? KIND[k].bn : KIND[k].en}</span>

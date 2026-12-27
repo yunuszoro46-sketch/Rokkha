@@ -7,6 +7,7 @@ one site). Gaps are facts about what was stored; they are never filled in.
 from datetime import date, datetime, timedelta, timezone
 
 from app.core.database import get_db
+from app.modules.day_calendar import observed_collection
 from app.modules.geospatial import repository as geo
 
 CACHE_SECONDS = 600
@@ -14,12 +15,13 @@ MAX_GAPS = 60
 _cache: dict = {"at": None, "value": None, "db": None}
 
 # (id, collection, English name, kind, note)
+# Collection names are versioned by the observed-data day basis (UTC vs Asia/Dhaka).
 DAILY = [
-    ("era5_rain", "rain_daily", "Historical rainfall (ERA5)", "historical",
+    ("era5_rain", observed_collection("rain_history"), "Historical rainfall (ERA5)", "historical",
      "ERA5 arrives several days late. Only March to December has been collected, so every January and February is a gap."),
-    ("recent_rain", "rain_recent_daily", "Recent rain (GFS analysis)", "modelled",
+    ("recent_rain", observed_collection("rain_recent"), "Recent rain (GFS analysis)", "modelled",
      "A short rolling window of recent days, not a long record."),
-    ("glofas_river", "river_discharge_daily", "River flow (GloFAS)", "modelled",
+    ("glofas_river", observed_collection("river_history"), "River flow (GloFAS)", "modelled",
      "A model estimate at river grid cells, not a gauge reading."),
 ]
 

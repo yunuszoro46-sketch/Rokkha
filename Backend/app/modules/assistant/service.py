@@ -67,6 +67,62 @@ def check_answer(answer: str, facts: list[str]) -> str | None:
     return answer
 
 
+# ---------------------------------------------------------------------------
+# The Groq call: one model after another
+# ---------------------------------------------------------------------------
+# A free Groq key allows a fixed number of questions a day for EACH model. When one is used up, or gone, the next is
+# asked; a model that said "too many" is left alone until the time it gave.
+_resting: dict[str, float] = {}
+MAX_REST_SECONDS = 15 * 60
+
+
+def models() -> list[str]:
+    names = [settings.GROQ_MODEL, *settings.GROQ_FALLBACK_MODELS.split(",")]
+    return list(dict.fromkeys(n.strip() for n in names if n.strip()))
+
+
+def _rest_seconds(response: httpx.Response) -> float:
+    try:
+        return min(max(float(response.headers.get("retry-after", "")), 1.0), MAX_REST_SECONDS)
+    except ValueError:
+        return 60.0
+
+
+async def complete(messages: list[dict], max_tokens: int, timeout: float, temperature: float = 0.1) -> tuple[str | None, str]:
+    """(text, reason): reason is "ok", "not_configured", "timeout", "busy" (every model is used up) or "unavailable"."""
+    if not configured():
+        return None, "not_configured"
+    reason = "busy"
+    deadline = time.monotonic() + timeout
+    async with httpx.AsyncClient(transport=_transport) as client:
+        for name in models():
+            left = deadline - time.monotonic()
+            if _resting.get(name, 0) > time.monotonic() or left < 1:
+                continue
+            body = {"model": name, "temperature": temperature, "max_tokens": max_tokens, "messages": messages}
+            if name.startswith("openai/gpt-oss"):
+                body["reasoning_effort"] = "low"  # keeps the short answer from being eaten by hidden reasoning
+            elif name.startswith("qwen/"):
+                body["reasoning_effort"] = "none"
+            try:
+                response = await client.post(GROQ_URL, json=body, timeout=left,
+                                             headers={"Authorization": f"Bearer {settings.GROQ_API_KEY}"})
+                if response.status_code == 429:
+                    _resting[name] = time.monotonic() + _rest_seconds(response)
+                    continue
+                response.raise_for_status()
+                text = response.json()["choices"][0]["message"]["content"]
+            except httpx.TimeoutException:
+                return None, "timeout"
+            except (httpx.HTTPError, KeyError, IndexError, ValueError, TypeError):
+                reason = "unavailable"
+                continue
+            if text and text.strip():
+                return text, "ok"
+            reason = "rejected"  # it answered with nothing
+    return None, reason
+
+
 async def explain(question: str, facts: list[str], bangla: bool) -> str | None:
     """A short plain-language answer, or None (not configured, failed, or failed the check)."""
     if not configured():
@@ -79,27 +135,11 @@ async def explain(question: str, facts: list[str], bangla: bool) -> str | None:
         "If the facts do not answer the question, say so in one sentence. At most 3 short sentences, plain text, no lists or numbering. "
         + ("Reply in Bangla." if bangla else "Reply in simple English.")
     )
-    body = {
-        "model": settings.GROQ_MODEL,
-        "temperature": 0.1,
-        "max_tokens": MAX_OUTPUT_TOKENS,
-        "messages": [
-            {"role": "system", "content": system},
-            {"role": "user", "content": f"Facts:\n{numbered}\n\nQuestion: {question}"},
-        ],
-    }
-    if settings.GROQ_MODEL.startswith("openai/gpt-oss"):
-        body["reasoning_effort"] = "low"  # keeps the short answer from being eaten by hidden reasoning
-    try:
-        async with httpx.AsyncClient(timeout=TIMEOUT_SECONDS, transport=_transport) as client:
-            response = await client.post(
-                GROQ_URL, json=body, headers={"Authorization": f"Bearer {settings.GROQ_API_KEY}"}
-            )
-        response.raise_for_status()
-        text = response.json()["choices"][0]["message"]["content"]
-    except (httpx.HTTPError, KeyError, IndexError, ValueError):
-        return None
-    return check_answer(text, facts)
+    text, _ = await complete([
+        {"role": "system", "content": system},
+        {"role": "user", "content": f"Facts:\n{numbered}\n\nQuestion: {question}"},
+    ], MAX_OUTPUT_TOKENS, TIMEOUT_SECONDS)
+    return check_answer(text, facts) if text else None
 
 
 # ---------------------------------------------------------------------------
@@ -159,25 +199,11 @@ async def ask(question: str, context: str, bangla: bool) -> tuple[str | None, st
         "Be concise: at most 6 short sentences or 5 short bullet lines, plain text. "
         + ("Reply in Bangla." if bangla else "Reply in simple English.")
     )
-    body = {
-        "model": settings.GROQ_MODEL,
-        "temperature": 0.1,
-        "max_tokens": ASK_MAX_TOKENS,
-        "messages": [
-            {"role": "system", "content": system},
-            {"role": "user", "content": f"CONTEXT:\n{context}\n\nCOORDINATOR QUESTION: {question}"},
-        ],
-    }
-    if settings.GROQ_MODEL.startswith("openai/gpt-oss"):
-        body["reasoning_effort"] = "low"
-    try:
-        async with httpx.AsyncClient(timeout=ASK_TIMEOUT_SECONDS, transport=_transport) as client:
-            response = await client.post(GROQ_URL, json=body, headers={"Authorization": f"Bearer {settings.GROQ_API_KEY}"})
-        response.raise_for_status()
-        text = response.json()["choices"][0]["message"]["content"]
-    except httpx.TimeoutException:
-        return None, "timeout"
-    except (httpx.HTTPError, KeyError, IndexError, ValueError):
-        return None, "unavailable"
+    text, reason = await complete([
+        {"role": "system", "content": system},
+        {"role": "user", "content": f"CONTEXT:\n{context}\n\nCOORDINATOR QUESTION: {question}"},
+    ], ASK_MAX_TOKENS, ASK_TIMEOUT_SECONDS)
+    if text is None:
+        return None, "unavailable" if reason == "busy" else reason
     checked = check_ask_answer(text, context)
     return (checked, "ok") if checked else (None, "rejected")
