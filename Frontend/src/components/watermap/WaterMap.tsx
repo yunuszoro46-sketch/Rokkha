@@ -367,6 +367,10 @@ export function WaterMap({ lang, view, flood, onFlood }: { lang: Language; view:
   };
   const whenWord = day && live ? (at === 0 ? tr("Today", "আজ") : at === 1 ? tr("Tomorrow", "আগামীকাল") : dateOf(day)) : day ? dateOf(day, true) : "";
   const rising = data && day ? data.rivers.filter((r) => r.days[day]?.trend === "rising") : [];
+  // A day with no river record is "no data", never "not rising".
+  const riversKnown = !!data && !!day && data.rivers.some((r) => r.days[day]?.trend);
+  // The direction needs the flow three days earlier, so the first days after a gap have a flow but no direction.
+  const flowKnown = !!data && !!day && data.rivers.some((r) => r.days[day]?.flow_m3s != null);
   const known = Object.keys(rain).length;
   const top = wettest.length ? rainClass(wettest[0][1]) : null;
   const danger = Array.from(levelOf).filter(([, l]) => l === "danger").map(([p]) => p);
@@ -375,7 +379,7 @@ export function WaterMap({ lang, view, flood, onFlood }: { lang: Language; view:
   let icon: React.ReactNode = <Loader2 className="h-9 w-9 animate-spin text-rk-muted" aria-hidden="true" />;
   let title = tr("Loading the picture…", "ছবি আসছে…");
   let sub = "";
-  const broken = view === "water" ? pictures === "failed" : failed || data?.status === "unavailable";
+  const broken = view === "water" ? pictures === "failed" : failed || (data?.mode === "live" && data.status === "unavailable"); // a past day with no records is "no data", not a failed load
   if (broken) {
     icon = <CircleHelp className="h-9 w-9 text-rk-muted" aria-hidden="true" />;
     title = tr("This picture could not be loaded", "এই ছবিটি আনা যায়নি");
@@ -394,7 +398,7 @@ export function WaterMap({ lang, view, flood, onFlood }: { lang: Language; view:
     }
   } else if (view === "rivers" && data) {
     icon = <Waves className="h-9 w-9" style={{ color: rising.length ? TREND.rising.color : TREND.steady.color }} aria-hidden="true" />;
-    title = !data.rivers.length ? tr(`${whenWord}: no river data`, `${whenWord}: নদীর তথ্য নেই`)
+    title = !riversKnown ? (flowKnown ? tr(`${whenWord}: not known if rivers are rising`, `${whenWord}: নদীর পানি বাড়ছে কি না জানা নেই`) : tr(`${whenWord}: no river data`, `${whenWord}: নদীর তথ্য নেই`))
       : rising.length ? tr(`${whenWord}: ${n(rising.length)} of ${n(data.rivers.length)} river points rising`, `${whenWord}: ${n(data.rivers.length)}টি নদী-স্থানের ${n(rising.length)}টিতে পানি বাড়ছে`)
         : tr(`${whenWord}: no river is rising`, `${whenWord}: কোনো নদী বাড়ছে না`);
     if (rising.length) sub = list(Array.from(new Set(rising.map((r) => (RIVER_NAME[r.site_id] ? say(RIVER_NAME[r.site_id].short) : r.name)))));
@@ -414,7 +418,7 @@ export function WaterMap({ lang, view, flood, onFlood }: { lang: Language; view:
   } else if (view === "story" && data && levelDay) {
     icon = <Waves className="h-9 w-9" style={{ color: danger.length ? LEVELS.danger.color : LEVELS.get_ready.color }} aria-hidden="true" />;
     title = tr(`${whenWord}: ${n(danger.length)} districts in danger`, `${whenWord}: ${n(danger.length)}টি জেলা বিপদে`);
-    sub = tr(`${n(readyCount)} more at Get ready. ${rising.length ? `${n(rising.length)} river ${rising.length === 1 ? "point" : "points"} rising.` : "No river point rising."}`, `আরও ${n(readyCount)}টি জেলা প্রস্তুত থাকুন মাত্রায়। ${rising.length ? `${n(rising.length)}টি নদী-স্থানে পানি বাড়ছে।` : "কোনো নদী-স্থান বাড়ছে না।"}`);
+    sub = tr(`${n(readyCount)} more at Get ready. ${rising.length ? `${n(rising.length)} river ${rising.length === 1 ? "point" : "points"} rising.` : riversKnown ? "No river point rising." : flowKnown ? "Not known if rivers were rising." : "No river data for this day."}`, `আরও ${n(readyCount)}টি জেলা প্রস্তুত থাকুন মাত্রায়। ${rising.length ? `${n(rising.length)}টি নদী-স্থানে পানি বাড়ছে।` : riversKnown ? "কোনো নদী-স্থান বাড়ছে না।" : flowKnown ? "নদীর পানি বাড়ছিল কি না জানা নেই।" : "এই দিনের নদীর তথ্য নেই।"}`);
   }
 
   const allDry = live && view === "rain" && !!data && data.days.every((d) => Object.keys(data.rain[d] ?? {}).length > 0 && Object.values(data.rain[d]).every((mm) => rainClass(mm).id === "dry"));
