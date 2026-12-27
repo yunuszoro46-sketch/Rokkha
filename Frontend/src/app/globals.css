@@ -2,6 +2,14 @@
 @tailwind components;
 @tailwind utilities;
 
+/* The letter groups of each font, joined (src/app/fonts.ts). */
+html {
+  --font-inter: var(--font-inter-ext), var(--font-inter-latin);
+  --font-manrope: var(--font-manrope-ext), var(--font-manrope-latin);
+  --font-plex-mono: var(--font-plex-mono-ext), var(--font-plex-mono-latin);
+  --font-noto-bengali: var(--font-bengali), var(--font-bengali-ext), var(--font-bengali-latin);
+}
+
 :root {
   /* Rokkha design system: "Earth & Emerald — Environmental Intelligence" (docs/ROKKHA_DESIGN_SYSTEM.md).
      Token names are unchanged from the earlier system so every screen re-themes from here. */
