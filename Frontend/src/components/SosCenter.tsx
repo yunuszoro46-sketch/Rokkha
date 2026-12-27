@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { ANSWER_LABEL, QUICK, toQuickAnswers, type QuickAnswer, type QuickId } from "../lib/sosQuick";
 import { Check, Crosshair, LifeBuoy, MapPin, MessageSquare, Minus, Pencil, Phone, Plus, X } from "lucide-react";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
@@ -8,6 +9,8 @@ import { Language, toBnNum, DISTRICTS_BN, localError } from "../lib/translations
 import { ALL_DISTRICTS } from "@/lib/districts";
 import { readPreciseLocation } from "../services/location";
 import { NEED_LABEL, NEED_ORDER, VULNERABLE_LABEL } from "../lib/rescueLabels";
+import { VoiceSos } from "./VoiceSos";
+import type { Understood } from "../lib/voiceSos";
 import {
   LocationSource,
   Need,
@@ -38,6 +41,7 @@ interface SosCenterProps {
 }
 
 
+const PROFILE_KEY = "rokkha_sos_profile";
 const SYNC_EVERY_MS = 20000;
 
 /**
@@ -116,12 +120,54 @@ export const SosCenter: React.FC<SosCenterProps> = ({
   const [isLocating, setIsLocating] = useState(false);
   const [people, setPeople] = useState(1);
   const [needs, setNeeds] = useState<Need[]>([]);
-  const [seriousInjury, setSeriousInjury] = useState<boolean | null>(null);
+  // The five quick questions. Missing key = not answered. "unsure" is kept apart from "not answered" in the note.
+  const [answers, setAnswers] = useState<Partial<Record<QuickId, QuickAnswer>>>({});
+  const seriousInjury: boolean | null = answers.injured === "yes" ? true : answers.injured === "no" ? false : null;
+  const answer = (id: QuickId, value: QuickAnswer) => {
+    setAnswers((cur) => {
+      if (cur[id] === value) { const { [id]: _drop, ...rest } = cur; return rest; }
+      return { ...cur, [id]: value };
+    });
+    // A "Yes" suggests the matching kind of help. It shows ticked below, so the person can untick it.
+    const hint = value === "yes" ? QUICK.find((q) => q.id === id)?.suggests : undefined;
+    if (hint) setNeeds((list) => (list.includes(hint) ? list : [...list, hint]));
+  };
   const [vulnerable, setVulnerable] = useState<Vulnerable[]>([]);
   const [note, setNote] = useState("");
   const [name, setName] = useState(contactName);
   const [phone, setPhone] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
+  // "Remember my details on this phone": name, phone and household, kept only in this browser.
+  const [remember, setRemember] = useState(false);
+  const [profileLoaded, setProfileLoaded] = useState(false);
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(PROFILE_KEY);
+      if (!raw) return;
+      const p = JSON.parse(raw);
+      if (p.name) setName(p.name);
+      if (p.phone) setPhone(p.phone);
+      if (p.people) setPeople(p.people);
+      if (Array.isArray(p.vulnerable)) setVulnerable(p.vulnerable);
+      setRemember(true);
+      setProfileLoaded(true);
+    } catch {
+      /* ignore a damaged profile */
+    }
+  }, []);
+  const forgetProfile = () => {
+    window.localStorage.removeItem(PROFILE_KEY);
+    setRemember(false);
+    setProfileLoaded(false);
+  };
+  // What the person said: tick what was understood (never un-tick), and keep their words for the team.
+  const applyVoice = (said: string, found: Understood) => {
+    if (found.needs.length) setNeeds((list) => Array.from(new Set([...list, ...found.needs])));
+    if (found.vulnerable.length) setVulnerable((list) => Array.from(new Set([...list, ...found.vulnerable])));
+    if (found.people) setPeople(found.people);
+    if (found.seriousInjury) setAnswers((cur) => ({ ...cur, injured: "yes" }));
+    setNote((current) => (current ? `${current} ${said}` : said).slice(0, 500));
+  };
   // The request as it will be sent, shown for a last check before saving.
   const [review, setReview] = useState<SosDraft | null>(null);
 
@@ -231,6 +277,7 @@ export const SosCenter: React.FC<SosCenterProps> = ({
       accuracy_m: position ? position.accuracy_m : null,
       place: described ? typed : null,
       place_label: placeLabel,
+      quick_answers: toQuickAnswers(answers),
       note: note.trim().slice(0, 500),
       contact_name: name.trim().slice(0, 80),
       contact_phone: phone.trim().slice(0, 20),
@@ -240,12 +287,22 @@ export const SosCenter: React.FC<SosCenterProps> = ({
   /** Saved on the phone first: it survives a dead connection and a closed page. Then sent. */
   const confirmAndSend = async () => {
     if (!review) return;
+    if (remember) {
+      try {
+        window.localStorage.setItem(
+          PROFILE_KEY,
+          JSON.stringify({ name: review.contact_name, phone: review.contact_phone, people: review.people, vulnerable: review.vulnerable })
+        );
+      } catch {
+        /* storage full or private mode */
+      }
+    } else window.localStorage.removeItem(PROFILE_KEY);
     saveSos(review);
     setQueue(readQueue());
     setReview(null);
     setNote("");
     setNeeds([]);
-    setSeriousInjury(null);
+    setAnswers({});
     setVulnerable([]);
     await sync();
   };
@@ -257,6 +314,15 @@ export const SosCenter: React.FC<SosCenterProps> = ({
       return {
         text: tr(`Not accepted by the server: ${item.last_problem || ""}`, `সার্ভার গ্রহণ করেনি: ${localError(item.last_problem, "bn")}`),
         tone: "bg-rk-danger-soft text-rk-danger border-rk-danger-accent/40",
+      };
+    }
+    if (item.delivery === "unknown") {
+      return {
+        text: tr(
+          "The server has no record of this request any more. If you still need help, send a new request or call 999.",
+          "সার্ভারে এই অনুরোধের কোনো রেকর্ড আর নেই। এখনও সাহায্য দরকার হলে নতুন অনুরোধ পাঠান বা ৯৯৯-এ কল করুন।"
+        ),
+        tone: "bg-rk-warning-soft text-rk-warning border-rk-warning-accent",
       };
     }
     if (item.delivery === "saved" || !item.receipt) {
@@ -483,6 +549,14 @@ export const SosCenter: React.FC<SosCenterProps> = ({
                       <dt className="font-bold text-rk-muted">{tr("Help needed", "যে সাহায্য দরকার")}</dt>
                       <dd className="font-bold">{review.needs.map((n) => tr(NEED_LABEL[n].en, NEED_LABEL[n].bn)).join(", ")}</dd>
                     </div>
+                    {Object.keys(answers).length > 0 && (
+                      <div>
+                        <dt className="font-bold text-rk-muted">{tr("Your quick answers", "আপনার দ্রুত উত্তর")}</dt>
+                        <dd>{QUICK.filter((q) => answers[q.id]).map((q) => (
+                          <span key={q.id} className="block">{tr(q.shortEn, q.shortBn)}: <b>{tr(ANSWER_LABEL[answers[q.id]!].en, ANSWER_LABEL[answers[q.id]!].bn)}</b></span>
+                        ))}</dd>
+                      </div>
+                    )}
                     <div>
                       <dt className="font-bold text-rk-muted">{tr("People", "মানুষ")}</dt>
                       <dd className="font-bold">
@@ -504,7 +578,15 @@ export const SosCenter: React.FC<SosCenterProps> = ({
                 </div>
               ) : (
                 <form onSubmit={prepare} className="space-y-5 border-t border-rk-line pt-4" noValidate>
-
+                  <VoiceSos isBn={isBn} onResult={applyVoice} />
+                  {profileLoaded && (
+                    <div className="flex items-center justify-between gap-2 rounded-xl bg-rk-brand-soft px-3 py-2 text-xs font-semibold text-rk-brand">
+                      <span>{tr("Your saved details (name, phone, household) are filled in.", "আপনার সংরক্ষিত তথ্য (নাম, ফোন, পরিবার) পূরণ করা হয়েছে।")}</span>
+                      <button type="button" onClick={forgetProfile} className="shrink-0 font-bold underline">
+                        {tr("Forget", "মুছে ফেলুন")}
+                      </button>
+                    </div>
+                  )}
 
                   <fieldset className="space-y-2">
                     <legend className="text-base sm:text-lg font-bold text-rk-ink mb-2">{tr("1. What help do you need?", "১. কী সাহায্য দরকার?")}</legend>
@@ -649,21 +731,31 @@ export const SosCenter: React.FC<SosCenterProps> = ({
                         </Button>
                       </div>
                     </div>
-                    <div>
-                      <div id="sos-injury-label" className="text-sm font-bold text-rk-muted mb-1.5">{tr("Is anyone seriously ill or injured?", "কেউ কি গুরুতর অসুস্থ বা আহত?")}</div>
-                      <div className="flex gap-2" role="group" aria-labelledby="sos-injury-label">
-                        {([[true, tr("Yes", "হ্যাঁ")], [false, tr("No", "না")]] as Array<[boolean, string]>).map(([value, label]) => (
-                          <button
-                            key={String(value)}
-                            type="button"
-                            aria-pressed={seriousInjury === value}
-                            onClick={() => setSeriousInjury((current) => (current === value ? null : value))}
-                            className={`h-11 px-5 rounded-xl border-2 text-sm font-bold ${seriousInjury === value ? "border-rk-danger bg-rk-danger-soft text-rk-danger" : "border-rk-line bg-white"}`}
-                          >
-                            {label}
-                          </button>
-                        ))}
-                      </div>
+                    <div className="space-y-2.5">
+                      <p className="text-sm font-bold text-rk-ink">{tr("Quick questions. Answer what you can; you can skip any.", "দ্রুত প্রশ্ন। যা পারেন উত্তর দিন; যেকোনোটি বাদ দিতে পারেন।")}</p>
+                      {QUICK.map((q, i) => (
+                        <div key={q.id} role="group" aria-labelledby={`sos-q-${q.id}`} className="rounded-xl border border-rk-line bg-white p-3">
+                          <p id={`sos-q-${q.id}`} className="text-[15px] font-bold leading-snug text-rk-ink">{num(i + 1)}. {tr(q.en, q.bn)}</p>
+                          <p className="mt-0.5 text-[13px] text-rk-muted">{tr(q.helpEn, q.helpBn)}</p>
+                          <div className="mt-2 grid grid-cols-3 gap-2">
+                            {(["yes", "no", "unsure"] as QuickAnswer[]).map((v) => {
+                              const on = answers[q.id] === v;
+                              return (
+                                <button
+                                  key={v}
+                                  type="button"
+                                  aria-pressed={on}
+                                  onClick={() => answer(q.id, v)}
+                                  className={`min-h-11 rounded-xl border-2 px-2 text-sm font-bold transition-colors ${on ? (v === "yes" ? "border-rk-danger bg-rk-danger-soft text-rk-danger" : "border-rk-brand bg-rk-brand-soft text-rk-forest") : "border-rk-line bg-white text-rk-ink hover:bg-rk-page"}`}
+                                >
+                                  {on && <Check className="mr-1 inline h-4 w-4 -mt-0.5" aria-hidden="true" />}
+                                  {tr(ANSWER_LABEL[v].en, ANSWER_LABEL[v].bn)}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      ))}
                     </div>
                     <div>
                       <div id="sos-vulnerable-label" className="text-sm font-bold text-rk-muted mb-1.5">{tr("Anyone who needs extra care? (optional)", "বিশেষ যত্ন দরকার এমন কেউ? (ঐচ্ছিক)")}</div>
@@ -710,6 +802,15 @@ export const SosCenter: React.FC<SosCenterProps> = ({
                         rows={2}
                         className="mt-1 w-full rounded-xl border border-rk-line px-3 py-2 text-sm"
                       />
+                    </label>
+                    <label className="flex items-start gap-2 text-sm text-rk-ink">
+                      <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} className="mt-0.5 h-4 w-4 accent-[var(--rk-brand)]" />
+                      <span>
+                        <b>{tr("Remember my details on this phone", "আমার তথ্য এই ফোনে মনে রাখুন")}</b>
+                        <span className="block text-xs text-rk-muted">
+                          {tr("Name, phone and who lives with you, so the next request takes one tap. Stays only in this browser.", "নাম, ফোন ও আপনার সাথে কারা থাকেন — পরের অনুরোধ এক চাপে। শুধু এই ব্রাউজারে থাকে।")}
+                        </span>
+                      </span>
                     </label>
                   </fieldset>
 

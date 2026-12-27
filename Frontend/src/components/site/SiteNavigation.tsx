@@ -2,9 +2,11 @@
 
 import React, { useEffect, useId, useRef, useState } from "react";
 import {
+  BarChart3,
   ChevronDown,
   FileText,
   House,
+  Info,
   LifeBuoy,
   ListChecks,
   LogIn,
@@ -12,8 +14,9 @@ import {
   Menu,
   Phone,
   ShieldCheck,
-  Siren,
+  Waves,
   X,
+  Tent,
 } from "lucide-react";
 import type { CitizenView } from "../SideDashboard";
 import type { AccountUser } from "../../services/auth";
@@ -39,10 +42,14 @@ type DropdownItem = {
   desc?: Words;
   icon?: React.ElementType;
   action: NavAction;
+  /** Only in the desktop "More" menu below 1536 px, where its own top-level link is folded away. */
+  foldedCopy?: boolean;
 };
 
 type NavSection = {
   id: string;
+  /** Desktop: own link only from 1536 px (below it the row overflowed by up to 90 px); "More" holds a copy. */
+  wideOnly?: boolean;
   label: Words;
   action?: NavAction;
   children?: DropdownItem[];
@@ -51,30 +58,21 @@ type NavSection = {
 function sectionsFor(): NavSection[] {
   return [
     { id: "home", label: { en: "Home", bn: "হোম" }, action: { kind: "view", view: "overview" } },
-    { id: "safety", label: { en: "Check your safety", bn: "আপনার এলাকার ঝুঁকি দেখুন" }, action: { kind: "view", view: "map" } },
-    { id: "warnings", label: { en: "Current warnings", bn: "বর্তমান সতর্কতা" }, action: { kind: "view", view: "alerts" } },
+    { id: "safety", label: { en: "Check your safety", bn: "আপনার এলাকার ঝুঁকি দেখুন" }, action: { kind: "view", view: "safety" } },
+    { id: "map", label: { en: "Flood map", bn: "বন্যা মানচিত্র" }, action: { kind: "view", view: "map" } },
+    { id: "warnings", label: { en: "Alerts", bn: "সতর্কতা" }, action: { kind: "view", view: "alerts" } },
+    { id: "hydro", label: { en: "Rain & rivers", bn: "বৃষ্টি ও নদী" }, action: { kind: "view", view: "hydro" } },
+    { id: "intelligence", wideOnly: true, label: { en: "AI performance", bn: "এআই পূর্বাভাসের নির্ভুলতা" }, action: { kind: "view", view: "intelligence" } },
     {
-      id: "aid",
-      label: { en: "Emergency Aid", bn: "জরুরি সহায়তা" },
+      id: "more",
+      label: { en: "More", bn: "আরও" },
       children: [
-        {
-          id: "shelters",
-          label: { en: "Nearest Shelters", bn: "নিকটস্থ আশ্রয়কেন্দ্র" },
-          desc: { en: "Find safe flood shelters & clinics", bn: "কাছের আশ্রয়কেন্দ্র ও ক্লিনিক খুঁজুন" },
-          icon: House,
-          action: { kind: "view", view: "shelters" },
-        },
-        {
-          id: "contacts",
-          label: { en: "Emergency Contacts", bn: "জরুরি যোগাযোগ নম্বর" },
-          desc: { en: "Verified rescue and relief helplines", bn: "যাচাই করা উদ্ধার ও ত্রাণ হটলাইন" },
-          icon: Phone,
-          action: { kind: "view", view: "contacts" },
-        },
+        { id: "intelligence-folded", foldedCopy: true, label: { en: "AI performance", bn: "এআই পূর্বাভাসের নির্ভুলতা" }, desc: { en: "How well the forecast model has done", bn: "পূর্বাভাস মডেল কতটা ভালো করেছে" }, icon: BarChart3, action: { kind: "view", view: "intelligence" } },
+        { id: "shelters", label: { en: "Shelters", bn: "আশ্রয়কেন্দ্র" }, desc: { en: "Government shelter records and nearby places", bn: "সরকারি আশ্রয়কেন্দ্রের তালিকা ও কাছের জায়গা" }, icon: Tent, action: { kind: "view", view: "shelters" } },
+        { id: "contacts", label: { en: "Emergency contacts", bn: "জরুরি যোগাযোগ নম্বর" }, desc: { en: "Verified rescue and relief helplines", bn: "যাচাই করা উদ্ধার ও ত্রাণ হটলাইন" }, icon: Phone, action: { kind: "view", view: "contacts" } },
+        { id: "about", label: { en: "About Rokkha", bn: "রক্ষা সম্পর্কে" }, desc: { en: "Who built it, what works, what does not yet", bn: "কারা বানিয়েছে, কী কাজ করে, কী এখনও করে না" }, icon: Info, action: { kind: "view", view: "about" } },
       ],
     },
-    { id: "intelligence", label: { en: "AI performance", bn: "এআই পূর্বাভাসের নির্ভুলতা" }, action: { kind: "view", view: "intelligence" } },
-    { id: "rescuers", label: { en: "For rescuers", bn: "উদ্ধারকর্মীদের জন্য" }, action: { kind: "view", view: "login" } },
   ];
 }
 
@@ -121,7 +119,7 @@ const DesktopSection: React.FC<{
     return (
       <button
         type="button"
-        className={base}
+        className={section.wideOnly ? `${base} !hidden 2xl:!inline-flex` : base}
         aria-current={active ? "page" : undefined}
         onClick={() => section.action && onAction(section.action)}
       >
@@ -160,7 +158,7 @@ const DesktopSection: React.FC<{
                     setOpen(false);
                     onAction(child.action);
                   }}
-                  className={`flex w-full items-start gap-3 rounded-xl p-2.5 text-left transition-colors ${
+                  className={`${child.foldedCopy ? "2xl:hidden " : ""}flex w-full items-start gap-3 rounded-xl p-2.5 text-left transition-colors ${
                     isChildActive
                       ? "bg-rk-brand-soft text-rk-brand-strong"
                       : "hover:bg-rk-secondary text-rk-forest"
@@ -197,7 +195,7 @@ const DesktopSection: React.FC<{
 const ROLE_WORDS: Record<AccountUser["role"], Words> = {
   user: { en: "User", bn: "সাধারণ ব্যবহারকারী" },
   rescuer: { en: "Rescuer", bn: "উদ্ধারকারী" },
-  admin: { en: "Admin", bn: "অ্যাডমিন" },
+  admin: { en: "Moderator", bn: "মডারেটর" },
 };
 
 export function initialsOf(name: string): string {
@@ -214,8 +212,8 @@ function accountItems(user: AccountUser): Array<{ label: Words; icon: React.Elem
     { label: { en: "My place and flood report", bn: "আমার স্থান ও বন্যা প্রতিবেদন" }, icon: FileText, action: { kind: "anchor", view: "alerts", id: "my-report" } },
     { label: { en: "My help requests", bn: "আমার সাহায্যের অনুরোধ" }, icon: ListChecks, action: { kind: "track" } },
   ];
-  if (user.role === "rescuer" || user.role === "admin") items.push({ label: { en: "Rescue board", bn: "উদ্ধার বোর্ড" }, icon: Siren, action: { kind: "view", view: "rescue" } });
-  if (user.role === "admin") items.push({ label: { en: "Admin Control Centre", bn: "অ্যাডমিন কন্ট্রোল সেন্টার" }, icon: ShieldCheck, action: { kind: "view", view: "admin" } });
+  // Live missions live only inside the rescue panel (not in the main menu).
+  if (user.role === "admin" || user.role === "rescuer") items.unshift({ label: { en: "Rescue panel", bn: "উদ্ধার প্যানেল" }, icon: ShieldCheck, action: { kind: "view", view: "rescue" } });
   return items;
 }
 
@@ -382,7 +380,18 @@ export const SiteHeader: React.FC<{
             <LifeBuoy className="w-5 h-5" aria-hidden="true" />
             {isBn ? "সাহায্য চান" : "Request help"}
           </button>
-          {user && <AccountMenu user={user} isBn={isBn} onAction={run} onLogOut={onLogOut} />}
+          {user ? (
+            <AccountMenu user={user} isBn={isBn} onAction={run} onLogOut={onLogOut} />
+          ) : (
+            <button
+              type="button"
+              onClick={() => run({ kind: "view", view: "login" })}
+              className="hidden md:inline-flex h-11 px-3.5 rounded-xl border border-rk-line bg-rk-surface text-sm font-bold text-rk-forest items-center gap-2 whitespace-nowrap hover:bg-rk-brand-soft"
+            >
+              <ShieldCheck className="w-4 h-4 text-rk-brand" aria-hidden="true" />
+              {isBn ? "উদ্ধার লগ ইন" : "Rescue login"}
+            </button>
+          )}
           <button
             ref={menuButton}
             type="button"
@@ -439,7 +448,7 @@ export const SiteHeader: React.FC<{
                     {tr(section.label)}
                   </p>
                   <div className="mt-1 space-y-1 pl-1">
-                    {section.children.map((child) => {
+                    {section.children.filter((child) => !child.foldedCopy).map((child) => {
                       const isChildActive = child.action.kind === "view" && child.action.view === activeView;
                       const Icon = child.icon;
                       return (
@@ -485,7 +494,7 @@ export const SiteHeader: React.FC<{
               ) : (
                 <button type="button" onClick={() => run({ kind: "view", view: "login" })} className="w-full h-12 text-left px-3 rounded-lg text-base font-semibold text-rk-ink inline-flex items-center gap-2">
                   <LogIn className="w-5 h-5" aria-hidden="true" />
-                  {isBn ? "লগ ইন" : "Log in"}
+                  {isBn ? "উদ্ধার লগ ইন" : "Rescue login"}
                 </button>
               )}
             </li>

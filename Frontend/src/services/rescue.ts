@@ -8,6 +8,7 @@
 
 import { AccountUser, AuthError, Role, call } from "./auth";
 import { RegisteredAsset } from "../types/api";
+import { describeAnswers, type QuickAnswer, type QuickId } from "../lib/sosQuick";
 
 const QUEUE_KEY = "rokkha_sos_queue";
 
@@ -37,6 +38,8 @@ export interface SosDraft {
   people: number;
   serious_injury: boolean | null;
   vulnerable: Vulnerable[];
+  // The five quick questions, only those answered; null when none. Older saved drafts have none.
+  quick_answers?: Partial<Record<QuickId, QuickAnswer>> | null;
   // Only a point the phone or the account really gave; null when the place was described.
   location: { lng: number; lat: number } | null;
   // null only for requests saved by an older version of this page.
@@ -98,6 +101,10 @@ export interface SosRequest extends Omit<SosReceipt, "team" | "history"> {
   people: number;
   serious_injury: boolean | null;
   vulnerable: Vulnerable[];
+  // Exactly as the sender answered; only answered questions. Null on older records.
+  quick_answers?: Partial<Record<QuickId, QuickAnswer>> | null;
+  // Written by an AI after the request was saved. Never used for priority or assignment.
+  ai_summary?: { status: "ready" | "unavailable"; text: string | null; model: string | null; generated_at: string | null; ai_generated: boolean } | null;
   note: string | null;
   // True when contact details exist but are only shown to the team that accepts.
   contact_hidden: boolean;
@@ -115,7 +122,9 @@ export interface StoredSos {
   saved_at: string;
   // "saved" = only on this phone. "received" = the server answered and holds it.
   // "refused" = the server will never accept it as it is (e.g. outside Bangladesh).
-  delivery: "saved" | "received" | "refused";
+  // unknown: the server answered 404 for this request (sent to another server, or that server's data was reset).
+  // It is NOT re-sent by itself: an old request must not reappear as a new emergency. The person is told to send again.
+  delivery: "saved" | "received" | "refused" | "unknown";
   receipt: SosReceipt | null;
   // Why the last try did not get through (shown to the person).
   last_problem: string | null;
@@ -198,7 +207,7 @@ export function forgetSos(clientId: string) {
 const FINAL: SosStatus[] = ["completed", "cancelled"];
 
 export function isOpen(item: StoredSos): boolean {
-  if (item.delivery === "refused") return false;
+  if (item.delivery === "refused" || item.delivery === "unknown") return false;
   return !item.receipt || !FINAL.includes(item.receipt.status);
 }
 
@@ -214,6 +223,7 @@ async function sendOne(item: StoredSos): Promise<StoredSos> {
         people: d.people,
         serious_injury: d.serious_injury,
         vulnerable: d.vulnerable,
+        quick_answers: d.quick_answers ?? null,
         location: d.location ? { type: "Point", coordinates: [d.location.lng, d.location.lat] } : null,
         location_source: d.location_source,
         accuracy_m: d.location ? d.accuracy_m : null,
@@ -239,7 +249,11 @@ async function refreshOne(item: StoredSos): Promise<StoredSos> {
   try {
     const receipt = await call<SosReceipt>(`/sos/status/${item.client_id}`, {}, false);
     return { ...item, receipt, last_problem: null };
-  } catch {
+  } catch (error) {
+    // 404: this server has no record of the request. Stop asking (it was asking on every page load).
+    if (error instanceof AuthError && error.status === 404) {
+      return { ...item, delivery: "unknown", last_problem: "The server has no record of this request." };
+    }
     return item; // keep the last known status; its time is shown
   }
 }
@@ -283,6 +297,7 @@ export function smsText(item: StoredSos): string {
   return [
     `SOS: ${d.people} ${d.people === 1 ? "person needs" : "people need"} ${d.needs.map((n) => NEED_WORDS[n]).join(", ")}.`,
     d.serious_injury ? "Someone is seriously ill or injured." : "",
+    describeAnswers(d.quick_answers, false),
     d.place_label ? `Place: ${d.place_label}.` : "",
     ...point,
     d.note,

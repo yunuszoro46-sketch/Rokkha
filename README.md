@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/rokkha-banner.jpg" width="100%" alt="Rokkha (রক্ষা) — Climate Shield: Flood Safety & Rescue Coordination Platform for Bangladesh"/>
+</p>
+
 # 🌊 Rokkha (রক্ষা) — Citizen Flood Intelligence Platform
 
 > **Climate Intelligence, Machine Learning Predictions & Tactical Flood Safety for a Resilient Bangladesh**  
@@ -18,6 +22,9 @@
 - **Check Your Safety Map**: [https://rokkha-app.vercel.app/map](https://rokkha-app.vercel.app/map)
 - **District Warnings & Alerts**: [https://rokkha-app.vercel.app/alerts](https://rokkha-app.vercel.app/alerts)
 - **AI Performance & Evaluation**: [https://rokkha-app.vercel.app/intelligence](https://rokkha-app.vercel.app/intelligence)
+- **Pitch report & system architecture**: [docs/pitch](docs/pitch/README.md)
+
+[![Rokkha system architecture](docs/pitch/architecture.png)](docs/pitch/README.md)
 - **Bilingual Interface**: Seamless instant toggle between **English** and **বাংলা** (Bengali) across all views and data reports.
 
 ---

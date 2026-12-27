@@ -11,6 +11,7 @@ from pathlib import Path
 import httpx
 import pytest
 
+from app.modules.hydro import ffwc_live
 from app.modules.ingestion import sources
 
 SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "daily_update.py"
@@ -26,12 +27,15 @@ def open_meteo(recent_rain_mm):
         params = request.url.params
         count = len(params["latitude"].split(","))
         today = datetime.now(timezone.utc).date()
+        # Like the real API, answer each location at the grid cell nearest the one asked for, in the order asked.
+        places = [{"latitude": float(a), "longitude": float(b), "utc_offset_seconds": 0}
+                  for a, b in zip(params["latitude"].split(","), params["longitude"].split(","))]
 
         if "hourly" in params:                       # GFS rain forecast: 0.5 mm every hour
             hours = int(params["forecast_days"]) * 24
             times = [(datetime.combine(today, datetime.min.time()) + timedelta(hours=h)).strftime("%Y-%m-%dT%H:%M") for h in range(hours)]
-            location = {"latitude": 24.0, "longitude": 90.0, "hourly": {"time": times, "precipitation": [0.5] * hours}}
-            return httpx.Response(200, json=[location] * count if count > 1 else location)
+            located = [{**place, "hourly": {"time": times, "precipitation": [0.5] * hours}} for place in places]
+            return httpx.Response(200, json=located if count > 1 else located[0])
 
         if "past_days" in params:
             past = int(params["past_days"])
@@ -43,9 +47,9 @@ def open_meteo(recent_rain_mm):
             days = [(first + timedelta(days=k)).isoformat() for k in range((last - first).days + 1)]
             values = [2.0 if params["daily"] == "precipitation_sum" else 1000.0] * len(days)
 
-        location = {"latitude": 24.0, "longitude": 90.0, "daily": {"time": days, params["daily"]: values}}
+        located = [{**place, "daily": {"time": days, params["daily"]: values}} for place in places]
 
-        return httpx.Response(200, json=[location] * count if count > 1 else location)
+        return httpx.Response(200, json=located if count > 1 else located[0])
 
     return answer
 
@@ -62,6 +66,46 @@ def weather():
     sources.RETRY_BASE_SECONDS = 5.0
 
 
+FFWC_TABLE = ("TABLE OF OBSERVED WATER LEVELS : 23-08-2024 <table><tr><td colspan='2'>WL - Observe</td></tr>"
+              "<tr><td>River Name</td><td>Station</td><td>Danger</td><td>22-08</td><td>23-08</td></tr>"
+              "<tr><td>Brahmaputra Basin</td></tr>"
+              "<tr><td>Jamuna</td><td>Bahadurabad</td><td>19.05</td><td>17.18</td><td>17.05</td></tr></table>")
+
+
+@pytest.fixture(autouse=True)
+def ffwc(monkeypatch):
+    """FFWC is unreachable unless a test says otherwise; no test reads the real site."""
+    monkeypatch.setattr(ffwc_live, "_cache", {"data": None, "good_at": 0.0, "tried_at": None, "error": False})
+    monkeypatch.setattr(ffwc_live, "_transport", httpx.MockTransport(lambda r: httpx.Response(503)))
+
+    def reachable():
+        page = lambda r: httpx.Response(200, text=FFWC_TABLE if "waterlevelobs" in str(r.url) else "<html></html>")
+        monkeypatch.setattr(ffwc_live, "_transport", httpx.MockTransport(page))
+
+    return reachable
+
+
+def test_daily_update_saves_the_ffwc_river_levels(client, flood_model, weather, ffwc):
+    weather(recent_rain_mm=0.0)
+    ffwc()
+    lines = []
+
+    result = daily.daily_update(client, wait_seconds=0, log=lines.append)
+
+    assert result["ffwc_refreshed"] is True
+    assert "FFWC river levels: 1 stations, table dated 2024-08-23" in lines
+
+
+def test_daily_update_goes_on_when_ffwc_cannot_be_reached(client, flood_model, weather):
+    weather(recent_rain_mm=0.0)
+    lines = []
+
+    result = daily.daily_update(client, wait_seconds=0, log=lines.append)
+
+    assert result["ffwc_refreshed"] is False and result["predicted"] == 56
+    assert any(line.startswith("FFWC river levels NOT refreshed") for line in lines)
+
+
 def test_daily_update_on_a_dry_day(client, flood_model, weather):
 
     weather(recent_rain_mm=0.0)
@@ -76,8 +120,9 @@ def test_daily_update_on_a_dry_day(client, flood_model, weather):
     assert result["alerts"] == []
     assert "alerts: none" in lines
     assert [line.split(":")[0] for line in lines[:3]] == ["river_history", "rain_history", "rain_recent"]
-    # Forecasts for the map come after today's predictions.
-    assert [line.split(":")[0] for line in lines[-2:]] == ["river_forecast", "rain_forecast"]
+    # Forecasts for the map come after today's predictions, then the FFWC river levels.
+    assert [line.split(":")[0] for line in lines[-3:-1]] == ["river_forecast", "rain_forecast"]
+    assert lines[-1].startswith("FFWC river levels")
     assert result["forecasts_refreshed"] == ["river_forecast", "rain_forecast"]
     summary = client.get("/api/v1/ingestion/rain-forecast/summary").json()
     assert summary["count"] == 64

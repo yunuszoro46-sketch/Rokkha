@@ -21,11 +21,12 @@ export type CitizenView =
   | "alerts"
   | "satellite"
   | "hydro"
+  | "about"
   | "shelters"
   | "rescue"
-  | "admin"
   | "contacts"
   | "intelligence"
+  | "safety"
   | "login";
 
 interface SideDashboardProps {
@@ -90,15 +91,6 @@ export const SideDashboard: React.FC<SideDashboardProps> = ({
             id: "rescue" as CitizenView,
             label: lang === "bn" ? "সাহায্যের অনুরোধ (উদ্ধারকারী)" : "Requests for Help (Rescuers)",
             icon: Siren,
-          },
-        ]
-      : []),
-    ...(role === "admin"
-      ? [
-          {
-            id: "admin" as CitizenView,
-            label: lang === "bn" ? "অ্যাডমিন: ভূমিকা ও স্থান" : "Admin: Roles & Places",
-            icon: ShieldCheck,
           },
         ]
       : []),

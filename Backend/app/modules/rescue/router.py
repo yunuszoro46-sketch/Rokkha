@@ -1,7 +1,8 @@
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, Response, status
 
-from app.modules.accounts.router import current_user, optional_user, require_role
-from app.modules.rescue import service
+from app.modules.accounts.router import current_user, optional_user, require_real_admin, require_real_rescuer, require_role
+from app.modules.operations import snapshot
+from app.modules.rescue import service, summary
 from app.modules.admin import audit
 from app.modules.accounts import repository as accounts_repository
 from app.modules.accounts.schemas import UserResponse
@@ -28,7 +29,10 @@ router = APIRouter(
 )
 
 rescuers = require_role("rescuer", "admin")
+# Every action on a request: no demo account (403), whatever the request id (no hint whether it exists).
+real_rescuers = require_real_rescuer()
 admins = require_role("admin")
+real_admins = require_real_admin()
 
 
 def _sender_address(request: Request) -> str:
@@ -62,6 +66,7 @@ async def send_sos(
     data: SosCreate,
     request: Request,
     response: Response,
+    background: BackgroundTasks,
     user: dict | None = Depends(optional_user),
 ):
 
@@ -86,6 +91,9 @@ async def send_sos(
     # A retry of a request that is already stored: 200, same answer, nothing new saved.
     if not created:
         response.status_code = status.HTTP_200_OK
+    else:
+        # After the answer is sent, so a slow or failing AI can never delay or block help.
+        background.add_task(summary.attach, stored["id"])
 
     return stored
 
@@ -173,25 +181,28 @@ async def board(
     rescuer: dict = Depends(rescuers),
 ):
 
-    return await service.board(rescuer, sos_status, district_pcode, mine, limit)
+    # Read the version first: a change made while the list is read then shows up on the next poll.
+    version = await snapshot.version()
+
+    return {**await service.board(rescuer, sos_status, district_pcode, mine, limit), "version": version}
 
 
 @router.post("/{request_id}/accept", response_model=SosResponse)
-async def accept(request_id: str, rescuer: dict = Depends(rescuers)):
+async def accept(request_id: str, rescuer: dict = Depends(real_rescuers)):
 
     # Atomic: when two teams accept at the same moment, one gets 200, the other 409.
     return await _run(service.accept(request_id, rescuer))
 
 
 @router.post("/{request_id}/progress", response_model=SosResponse)
-async def progress(request_id: str, data: SosProgress, rescuer: dict = Depends(rescuers)):
+async def progress(request_id: str, data: SosProgress, rescuer: dict = Depends(real_rescuers)):
 
     outcome = data.outcome.model_dump() if data.outcome else None
     return await _run(service.progress(request_id, rescuer, data.status, data.message_to_sender, outcome))
 
 
 @router.post("/{request_id}/release", response_model=SosResponse)
-async def release(request_id: str, data: SosRelease, rescuer: dict = Depends(rescuers)):
+async def release(request_id: str, data: SosRelease, rescuer: dict = Depends(real_rescuers)):
 
     released = await _run(service.release(request_id, rescuer, data.reason, data.note))
     if rescuer["role"] == "admin":
@@ -202,19 +213,19 @@ async def release(request_id: str, data: SosRelease, rescuer: dict = Depends(res
 
 
 @router.post("/{request_id}/support-request", response_model=SosResponse)
-async def ask_support(request_id: str, data: SosSupportRequest, rescuer: dict = Depends(rescuers)):
+async def ask_support(request_id: str, data: SosSupportRequest, rescuer: dict = Depends(real_rescuers)):
 
     return await _run(service.ask_support(request_id, rescuer, data.note))
 
 
 @router.post("/{request_id}/support", response_model=SosResponse)
-async def join_support(request_id: str, rescuer: dict = Depends(rescuers)):
+async def join_support(request_id: str, rescuer: dict = Depends(real_rescuers)):
 
     return await _run(service.join_support(request_id, rescuer))
 
 
 @router.post("/{request_id}/close", response_model=SosResponse)
-async def close(request_id: str, data: SosClose, admin: dict = Depends(admins)):
+async def close(request_id: str, data: SosClose, admin: dict = Depends(real_admins)):
 
     # For duplicates and requests that are not genuine. Admins only.
     closed = await _run(service.close_by_admin(request_id, admin, data.reason, data.note))
@@ -240,7 +251,7 @@ async def list_teams(admin: dict = Depends(admins)):
 
 
 @teams_router.post("/teams", response_model=TeamResponse, status_code=status.HTTP_201_CREATED)
-async def create_team(data: TeamCreate, admin: dict = Depends(admins)):
+async def create_team(data: TeamCreate, admin: dict = Depends(real_admins)):
 
     try:
         team = await service.create_team(data.name, data.organization)
@@ -252,7 +263,7 @@ async def create_team(data: TeamCreate, admin: dict = Depends(admins)):
 
 
 @teams_router.patch("/users/{user_id}/team", response_model=UserResponse)
-async def assign_team(user_id: str, data: TeamAssign, admin: dict = Depends(admins)):
+async def assign_team(user_id: str, data: TeamAssign, admin: dict = Depends(real_admins)):
 
     if data.team_id is not None and await service.find_team(data.team_id) is None:
         raise HTTPException(status_code=404, detail="Team not found")
@@ -261,7 +272,11 @@ async def assign_team(user_id: str, data: TeamAssign, admin: dict = Depends(admi
         raise HTTPException(status_code=404, detail="User not found")
 
     before = await accounts_repository.find_user(user_id)
-    after = await accounts_repository.update_user(user_id, {"team_id": data.team_id})
+    changes = {"team_id": data.team_id}
+    # Putting someone in a team counts as approving a pending volunteer.
+    if data.team_id is not None and (before or {}).get("status") == "pending":
+        changes["status"] = "active"
+    after = await accounts_repository.update_user(user_id, changes)
     await audit.record(admin, "team_membership_changed", "user", user_id, after["name"],
                        details={"from": ((before or {}).get("team") or {}).get("name"), "to": (after.get("team") or {}).get("name")})
     return after

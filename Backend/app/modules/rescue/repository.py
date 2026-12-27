@@ -33,7 +33,7 @@ def _to_api(document: dict | None) -> dict | None:
     if document is None:
         return None
 
-    request = {k: v for k, v in document.items() if k not in ("client_key_hash", "sender_hash")}
+    request = {k: v for k, v in document.items() if k not in ("client_key_hash", "sender_hash", "active_team_id")}
     request.setdefault("support_teams", [])
     request.setdefault("releases", [])
     request["id"] = request.pop("_id")
@@ -95,6 +95,12 @@ async def count_by_status() -> dict[str, int]:
     return counts
 
 
+async def active_request_of_team(team_id: str, active_statuses: list[str]) -> dict | None:
+
+    # The request this team is the primary team on, if any (old ones included, with or without active_team_id).
+    return _to_api(await get_db()[REQUESTS].find_one({"team.id": team_id, "status": {"$in": active_statuses}}))
+
+
 async def change_request(request_id: str, conditions: dict, update: dict) -> dict | None:
 
     # One atomic change of one document. "conditions" holds what must still be
@@ -121,12 +127,14 @@ def _team_to_api(document: dict, members: int = 0) -> dict:
         "organization": document["organization"],
         "created_at": document["created_at"],
         "members": members,
+        "demo": bool(document.get("demo")),
     }
 
 
 async def insert_team(name: str, organization: str) -> dict | None:
 
-    document = {"_id": str(uuid4()), "name": name, "organization": organization, "created_at": now()}
+    moment = now()
+    document = {"_id": str(uuid4()), "name": name, "organization": organization, "created_at": moment, "updated_at": moment}
 
     try:
         await get_db()[TEAMS].insert_one(document)

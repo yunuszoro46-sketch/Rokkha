@@ -8,7 +8,7 @@ services:
     runtime: python
     plan: free
     region: singapore          # the closest Render region to Bangladesh
-    branch: main
+    branch: production
     rootDir: Backend
     buildCommand: pip install -r requirements.txt
     startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
@@ -20,6 +20,11 @@ services:
       # The MongoDB Atlas connection string. A secret: it is NOT in this
       # file. Render asks for it once when the Blueprint is created.
       - key: MONGODB_URI
+        sync: false
+
+      # Groq key for the AI briefing of new help requests (and the assistant). A secret, set in the dashboard.
+      # Without it help requests work as normal and simply get no briefing.
+      - key: GROQ_API_KEY
         sync: false
 
       - key: MONGODB_DATABASE
