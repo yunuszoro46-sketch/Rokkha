@@ -2,7 +2,7 @@
 
 Rokkha forecasts district flooding in Bangladesh, then helps rescuers reach the people the water traps.
 
-- **Live platform:** https://rokkha-app.vercel.app
+- **Live platform:** https://rokkha-tawny.vercel.app
 - **Full pitch report:** [rokkha-pitch-report.html](rokkha-pitch-report.html). Download it and open it in a browser: what is live, model results against simple rules, responsible-AI safeguards, architecture, engineering scale, limits, the next steps and a three-minute demo.
 - **Mind map of decisions:** [mindmap.png](mindmap.png).
 - **Architecture diagram:** [architecture.png](architecture.png) for slides, [architecture.svg](architecture.svg) for any size.

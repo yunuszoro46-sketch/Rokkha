@@ -77,6 +77,8 @@ def test_km_is_a_great_circle_distance():
     assert F.km(dhaka, dhaka) == 0
 
 
+@pytest.mark.skipif(not (Path(__file__).resolve().parents[1] / "data/hydro/processed/district_reach_links.ndjson").exists(),
+                    reason="large research file, not stored in the repository")
 def test_static_features_cover_every_district_with_valid_ranges():
     s = F.static_features()
     assert len(s) == 64
@@ -87,6 +89,8 @@ def test_static_features_cover_every_district_with_valid_ranges():
         assert 0 <= row["coastal_basin_share"] <= 1.0001
 
 
+@pytest.mark.skipif(not (Path(__file__).resolve().parents[1] / "data/hydro/processed/basins.ndjson").exists(),
+                    reason="large research file, not stored in the repository")
 def test_upstream_districts_never_list_the_district_itself():
     up = F.upstream_districts()
     assert up, "no basin network"

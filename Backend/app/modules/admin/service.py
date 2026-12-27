@@ -16,6 +16,7 @@ from pymongo import DESCENDING, ReturnDocument
 
 from app.core.config import settings
 from app.core.database import get_db
+from app.core.monitoring import monitor
 from app.modules.day_calendar import DHAKA, observed_collection, observed_labels_filename
 
 BACKEND_DIR = Path(__file__).resolve().parents[3]
@@ -412,7 +413,7 @@ async def system_health() -> dict:
         },
         "public_read_only": bool(getattr(settings, "PUBLIC_READ_ONLY", True)),
         "public_read_only_source": getattr(settings, "PUBLIC_READ_ONLY_SOURCE", ""),
-        "application_errors": {"available": False, "note": "Application errors are not stored by Rokkha yet (no error tracker is connected)."},
+        "application_errors": monitor.snapshot(),
     }
 
 

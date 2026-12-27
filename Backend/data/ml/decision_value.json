@@ -1,0 +1,78 @@
+{
+  "test_2023_2024": [
+    {
+      "cost_share": 0.05,
+      "model": 0.56,
+      "model_level": "watch",
+      "simple_rule": 0.49
+    },
+    {
+      "cost_share": 0.1,
+      "model": 0.49,
+      "model_level": "watch",
+      "simple_rule": 0.41
+    },
+    {
+      "cost_share": 0.2,
+      "model": 0.35,
+      "model_level": "alert",
+      "simple_rule": 0.34
+    },
+    {
+      "cost_share": 0.3,
+      "model": 0.3,
+      "model_level": "alert",
+      "simple_rule": 0.25
+    },
+    {
+      "cost_share": 0.4,
+      "model": 0.23,
+      "model_level": "alert",
+      "simple_rule": 0.14
+    },
+    {
+      "cost_share": 0.5,
+      "model": 0.14,
+      "model_level": "alert",
+      "simple_rule": 0.0
+    }
+  ],
+  "check_2025": [
+    {
+      "cost_share": 0.05,
+      "model": 0.61,
+      "model_level": "watch",
+      "simple_rule": 0.6
+    },
+    {
+      "cost_share": 0.1,
+      "model": 0.56,
+      "model_level": "watch",
+      "simple_rule": 0.52
+    },
+    {
+      "cost_share": 0.2,
+      "model": 0.45,
+      "model_level": "watch",
+      "simple_rule": 0.37
+    },
+    {
+      "cost_share": 0.3,
+      "model": 0.39,
+      "model_level": "alert",
+      "simple_rule": 0.3
+    },
+    {
+      "cost_share": 0.4,
+      "model": 0.35,
+      "model_level": "alert",
+      "simple_rule": 0.21
+    },
+    {
+      "cost_share": 0.5,
+      "model": 0.3,
+      "model_level": "alert",
+      "simple_rule": 0.08
+    }
+  ]
+}
