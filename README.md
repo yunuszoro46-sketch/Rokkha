@@ -32,7 +32,6 @@
 
 > **Rokkha is not an official warning service.** In danger call **999**. For official flood information call **1090**.
 
-[![Rokkha system architecture](docs/pitch/architecture.png)](docs/pitch/README.md)
 - **Bilingual Interface**: Seamless instant toggle between **English** and **বাংলা** (Bengali) across all views and data reports.
 
 ---
@@ -68,17 +67,9 @@ Traditional flood notices are often static, delayed, or high-level. **Rokkha** d
 
 ## 🚀 Key Features & System Architecture
 
-```mermaid
-flowchart TD
-    A["Copernicus Sentinel-1 SAR (Radar Inundation)"] --> D["Data Ingestion & Inundation Grid"]
-    B["Copernicus GloFAS (River Discharge)"] --> D
-    C["ECMWF ERA5 / NOAA GFS (Rainfall)"] --> D
-    D --> E["XGBoost model, calibrated"]
-    E --> F["Daily district risk (56 of 64 districts)"]
-    F --> G["Citizen Portal (/map, /alerts)"]
-    F --> H["Tactical Emergency Rescue Console (/rescue)"]
-    F --> I["AI Benchmarks & Governance (/intelligence)"]
-```
+[![Rokkha system architecture](docs/pitch/architecture.png)](docs/pitch/README.md)
+
+Rain, river and satellite data feed a daily forecast for people and rescue teams. Only a person sends a team. Details: [docs/pitch](docs/pitch/README.md).
 
 ### 1. Check Your Safety (Interactive GIS Map)
 An ultra-responsive MapLibre GL engine displaying official UN OCHA / HDX COD-AB v03 administrative boundaries (division, district, upazila) and terrain contours:
