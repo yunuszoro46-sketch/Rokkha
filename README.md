@@ -16,13 +16,22 @@
 
 ---
 
+## 🎬 Demo Video
+
+[![Watch the Rokkha demo: forecast, alert, SOS and rescue team](docs/images/demo-preview.gif)](https://rokkha-tawny.vercel.app/rokkha-demo.mp4)
+
+**[▶ Watch the full demo](https://rokkha-tawny.vercel.app/rokkha-demo.mp4)** (2 min 4 s, English voice and subtitles) · [Download](https://github.com/yunuszoro46-sketch/Rokkha/releases/tag/demo-2026-12)
+
+The past floods shown are look-backs, and the rescue room uses simulated requests.
+
+---
+
 ## 🌐 Live Platform & Access
 
 - **Live Citizen Portal**: [https://rokkha-tawny.vercel.app](https://rokkha-tawny.vercel.app)
 - **Check Your Safety Map**: [https://rokkha-tawny.vercel.app/map](https://rokkha-tawny.vercel.app/map)
 - **District Warnings & Alerts**: [https://rokkha-tawny.vercel.app/alerts](https://rokkha-tawny.vercel.app/alerts)
 - **AI Performance & Evaluation**: [https://rokkha-tawny.vercel.app/intelligence](https://rokkha-tawny.vercel.app/intelligence)
-- **Three-minute demo video**: [watch or download](https://github.com/yunuszoro46-sketch/Rokkha/releases/tag/demo-2026-12)
 - **Pitch report & system architecture**: [docs/pitch](docs/pitch/README.md)
 - **Business plan** (proposed, not yet tested with customers): [docs/business](docs/business/README.md)
 
