@@ -13,7 +13,7 @@ on:
       - ".github/workflows/frontend-checks.yml"
   push:
     branches:
-      - production
+      - main
     paths:
       - "Frontend/**"
       - ".github/workflows/frontend-checks.yml"

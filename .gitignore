@@ -51,3 +51,7 @@ Backend/data/forecasting/outputs/
 Backend/data/archive/ffwc_*/
 Backend/data/archive/gfs_*/
 Backend/data/archive/station_master/
+
+# Screenshots and page dumps from browser testing
+.playwright-mcp/
+test-results/

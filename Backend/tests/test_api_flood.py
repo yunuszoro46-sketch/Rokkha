@@ -12,6 +12,7 @@ import numpy
 from shapely.geometry import shape
 
 from app.modules.geospatial.repository import (
+    FLOOD_GRID_FILE,
     get_district_collection,
     get_flood_grid,
     get_flood_history,
@@ -339,3 +340,15 @@ def test_hazard_shares_are_the_ones_the_model_uses(client):
 
     assert detail["hazard_share_10yr"] == get_static()["BD6090"]["hazard_share_10yr"]
     assert detail["hazard_share_100yr"] == get_static()["BD6090"]["hazard_share_100yr"]
+
+
+def test_flood_grid_is_memory_mapped_and_unchanged():
+
+    # Unpacked it is 205 MB; the free Render server has 512 MB for everything.
+    grid = get_flood_grid()
+
+    with numpy.load(FLOOD_GRID_FILE) as original:
+        assert set(grid) == set(original.files)
+        for name in original.files:
+            assert isinstance(grid[name], numpy.memmap)
+            assert numpy.array_equal(grid[name], original[name])

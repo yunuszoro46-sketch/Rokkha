@@ -196,7 +196,7 @@ Rokkha/
     ├── ml/                        (placeholder)
     ├── pytest.ini
     ├── requirements.txt           pinned API dependencies
-    ├── requirements-dev.txt       + tools for the data scripts
+    ├── requirements-dev.txt       + tests and tools for the data scripts
     └── readme.md
 ```
 
@@ -231,7 +231,7 @@ python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
 ```
 
-Only to rebuild the data files: `python -m pip install -r requirements-dev.txt`.
+To run the tests or rebuild the data files: `python -m pip install -r requirements-dev.txt`.
 
 ### Step 4: Create `Backend/.env`
 
@@ -283,8 +283,8 @@ If MongoDB is unreachable, the server does not start (see section 10).
 
 **Hosted since 13 November 2026 at `https://rokkha-backend.onrender.com`** (API under `/api/v1`, interactive
 docs at `/docs`). The steps below are how it was set up, for anyone who has to repeat it.
-The portal (frontend) is hosted on Vercel at **`https://rokkha-app.vercel.app`**, built from the `production` branch.
-Since 17 Nov 2026 every push to `production` that changes `Frontend/` is deployed automatically by the GitHub Action
+The portal (frontend) is hosted on Vercel at **`https://rokkha-app.vercel.app`**, built from the `main` branch.
+Since 17 Nov 2026 every push to `main` that changes `Frontend/` is deployed automatically by the GitHub Action
 `.github/workflows/deploy-frontend.yml` (about one minute). The older address `rokkha-portal.vercel.app` no longer exists.
 Login and location were checked end to end on 17 Nov 2026. The backend's register, login and location endpoints
 worked; the faults were in the portal (no visible login state, GPS snapped to the district centre, invented
@@ -327,9 +327,9 @@ site), `Referrer-Policy: no-referrer` and `Strict-Transport-Security` (HTTPS onl
 
 Limits to know:
 
-- **Memory.** The free plan gives 512 MB. Measured on 13 November 2026, the backend uses about 165 MB after
-  start and about 400 MB once the flood grid is loaded (first point check), with a peak of 426 MB. That fits,
-  but with little room: many logins at the same moment could push it over, and Render would restart it.
+- **Memory.** The free plan gives 512 MB. Measured on 27 December 2026 on a developer's machine, one process uses
+  about 117 MB after start and about 200 MB after a point check and every public page's data has been read. The
+  flood grid (205 MB unpacked) is memory-mapped from a temporary folder, not loaded; loading it took about 400 MB.
 - **Sleep.** A free service sleeps after 15 minutes without requests; the next request then takes about a
   minute. Open the site a few minutes before a demo.
 - **New data still comes from a developer's machine.** The daily update (ingestion and predictions) is run
@@ -1096,6 +1096,7 @@ Allowed by default: `http://localhost:3000` and `http://localhost:5173`. Add oth
 ## 11. Testing
 
 ```bash
+python -m pip install -r requirements-dev.txt
 python -m pytest -v
 ```
 
@@ -1270,7 +1271,7 @@ secret**, name `MONGODB_URI`, value the Atlas connection string. It can also be 
 **Actions** tab. Rehearsed on 13 November 2026 in a clean copy of the repository: 2 minutes 19 seconds, and the
 56 predictions were identical to the ones made on the developer's machine.
 
-New satellite passes are files, not database rows, so the job commits them to `production` (the default branch since 7 December 2026; before that `main`)
+New satellite passes are files, not database rows, so the job commits them to `main` (`production` from 7 to 27 December 2026)
 (`data/labels/.cache/` month files and `district_flood_observations.json`, as the user
 `rokkha-daily-update`). Render redeploys from that commit, which keeps the satellite timeline and the
 "observed" map of the hosted backend up to date. **Run `git pull` before you start work**: there is usually
@@ -1307,7 +1308,7 @@ else, including chats):
    - URL `https://api.github.com/repos/yunuszoro46-sketch/Rokkha/actions/workflows/daily-update.yml/dispatches`
    - Schedule: every day at **09:30**, time zone **Asia/Dhaka** (= 03:30 UTC).
    - **Advanced**: request method **POST**; headers `Authorization: Bearer <the token>`,
-     `Accept: application/vnd.github+json`, `X-GitHub-Api-Version: 2022-11-28`; request body `{"ref":"production"}` (was `{"ref":"main"}` until 7 December 2026).
+     `Accept: application/vnd.github+json`, `X-GitHub-Api-Version: 2022-11-28`; request body `{"ref":"main"}` (was `{"ref":"production"}` from 7 to 27 December 2026).
    - Save, then press **Test run**: GitHub answers `204 No Content`, and a run started by `workflow_dispatch`
      appears in the **Actions** tab within a minute.
 3. If the token expires the timer's runs fail (401) and the GitHub backups take over, late again. Make a new

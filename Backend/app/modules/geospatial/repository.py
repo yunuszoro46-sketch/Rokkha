@@ -1,5 +1,7 @@
 
 import json
+import tempfile
+import zipfile
 from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path
@@ -199,11 +201,20 @@ def get_flood_history() -> dict:
     return json.loads(FLOOD_HISTORY_FILE.read_text(encoding="utf-8"))
 
 
+_flood_grid_folders: list[tempfile.TemporaryDirectory] = []
+
+
 @lru_cache(maxsize=1)
 def get_flood_grid() -> dict:
 
-    # Compressed numpy arrays on the ~90 m JRC grid covering Bangladesh.
-    # np.load reads them into memory once (lru_cache); lookups are then
-    # a simple array index.
-    with numpy.load(FLOOD_GRID_FILE) as grid:
-        return {name: grid[name] for name in grid.files}
+    # Compressed numpy arrays on the ~90 m JRC grid covering Bangladesh: 205 MB
+    # once unpacked, too much for a 512 MB server. So they are unpacked to a
+    # temporary folder and memory-mapped: a lookup reads only the page it needs.
+    folder = tempfile.TemporaryDirectory(prefix="rokkha-flood-grid-")
+    grid = {}
+    with zipfile.ZipFile(FLOOD_GRID_FILE) as archive:
+        for member in archive.namelist():
+            path = archive.extract(member, folder.name)
+            grid[member.removesuffix(".npy")] = numpy.load(path, mmap_mode="r")
+    _flood_grid_folders.append(folder)  # deleted when the process ends
+    return grid
