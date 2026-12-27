@@ -172,17 +172,6 @@ const FloodMapExplorer = dynamic(
 // The shelters page draws a MapLibre map (about 0.8 MB of script). Load it only when that page is opened, so the
 // home, warnings, contacts and login pages open without it.
 const OfficialShelters = dynamic(() => import("@/components/OfficialShelters").then((mod) => mod.OfficialShelters), { ssr: false });
-const NearestShelters = dynamic(
-  () => import("@/components/NearestShelters").then((mod) => mod.NearestShelters),
-  {
-    ssr: false,
-    loading: () => (
-      <div className="h-[60vh] w-full rounded-2xl border border-rk-line bg-rk-page flex items-center justify-center text-sm text-rk-muted" role="status">
-        Loading shelters… / আশ্রয়কেন্দ্র লোড হচ্ছে…
-      </div>
-    ),
-  },
-);
 
 // Dynamically import focused district map for the details modal
 const DistrictDetailMap = dynamic(
@@ -465,10 +454,10 @@ const PAGE_METADATA: Record<
         "Daily rain (ERA5/GFS) and modelled river flow (GloFAS) used as model inputs; not gauge water levels.",
     },
     shelters: {
-      eyebrow: "SHELTERS AND FACILITIES",
+      eyebrow: "GOVERNMENT SHELTERS",
       title: "Nearest emergency shelters",
       subtitle:
-        "Locate registered flood shelters, hospitals, clinics, and schools near any district or map coordinate.",
+        "The nearest shelters in the government's records, on a map and as a list.",
     },
     rescue: {
       eyebrow: "RESCUE COORDINATION",
@@ -516,10 +505,9 @@ const PAGE_METADATA: Record<
         "দৈনিক বৃষ্টিপাত এবং নদী অববাহিকার পানি প্রবাহের গ্রাফ—যা বন্যা ঝুঁকি নির্দেশ করে।",
     },
     shelters: {
-      eyebrow: "টু-ডি-স্ফিয়ার ভূস্থানিক সূচক",
+      eyebrow: "সরকারি আশ্রয়কেন্দ্র",
       title: "নিকটস্থ জরুরি আশ্রয়কেন্দ্র",
-      subtitle:
-        "যে কোনো জেলা বা মানচিত্রের অবস্থানের কাছাকাছি নিবন্ধিত বন্যা আশ্রয়কেন্দ্র, হাসপাতাল ও বিদ্যালয় খুঁজুন।",
+      subtitle: "সরকারি তালিকার সবচেয়ে কাছের আশ্রয়কেন্দ্র, মানচিত্রে ও তালিকায়।",
     },
     rescue: {
       eyebrow: "উদ্ধার সমন্বয়",
@@ -1212,17 +1200,13 @@ export function CitizenPortalApp({
 
                     {/* PAGE 4: NEAREST EMERGENCY SHELTERS */}
                     {activeView === "shelters" && (
-                      <>
-                      <NearestShelters
-                        currentCoords={currentCoords}
+                      <OfficialShelters
+                        lat={currentCoords.lat}
+                        lng={currentCoords.lng}
+                        bn={lang === "bn"}
+                        districtName={lang === "bn" ? DISTRICTS_BN[selectedPcode] || selectedName : selectedName}
                         origin={{ source: pointSource, place: currentPlace }}
-                        onUseMyLocation={handleDetectMyLocation}
-                        locating={gpsState.kind === "locating"}
-                        districtName={selectedName}
-                        lang={lang}
                       />
-                      <OfficialShelters lat={currentCoords.lat} lng={currentCoords.lng} bn={lang === "bn"} />
-                      </>
                     )}
 
                     {/* Verified rescue and relief contacts (citizens). */}
