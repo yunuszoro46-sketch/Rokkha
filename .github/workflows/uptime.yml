@@ -14,22 +14,41 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 25
     env:
       API: https://rokkha-backend.onrender.com/api/v1
       SITE: https://rokkha-tawny.vercel.app
     steps:
-      - name: Website, API and database answer
+      - name: Website, API, database and forecast age
         run: |
-          # The free server sleeps when unused and can need a minute to wake, so each check is patient.
-          for url in "$API/health" "$API/health/database" "$SITE"; do
-            curl -fsS -o /dev/null --max-time 90 --retry 4 --retry-delay 15 --retry-all-errors \
-              -w "%{http_code} in %{time_total}s  $url\n" "$url"
-          done
+          # The free server sleeps when unused. While it sleeps, Render sometimes answers GitHub's shared addresses with
+          # 429 at once, without waking it. That is not an outage, so: keep trying for some minutes, and if 429 is still
+          # the only answer, leave a warning instead of failing. Any other problem that lasts does fail.
+          WAIT=${WAIT:-420}
+          PAUSE=${PAUSE:-30}
+          ask() { # url, file for the answer -> 0 fine, 1 broken, 2 only refused with 429
+            local end=$((SECONDS + WAIT)) code
+            while :; do
+              code=$(curl -sS -o "$2" --max-time 90 -w '%{http_code}' "$1") || code=000
+              echo "$(date -u +%T)  $code  $1"
+              [ "$code" = 200 ] && return 0
+              if [ "$SECONDS" -ge "$end" ]; then [ "$code" = 429 ] && return 2; return 1; fi
+              sleep "$PAUSE"
+            done
+          }
+          failed=0
+          ask "$SITE" /dev/null || { echo "::error::The website does not answer."; failed=1; }
 
-      - name: The newest forecast is at most 2 days old
-        run: |
-          newest=$(curl -fsS --max-time 60 --retry 3 --retry-all-errors "$API/alerts/latest" | jq -er .latest_stored_day)
-          age=$(( ( $(TZ=Asia/Dhaka date -d "$(TZ=Asia/Dhaka date +%F)" +%s) - $(TZ=Asia/Dhaka date -d "$newest" +%s) ) / 86400 ))
-          echo "Newest forecast: $newest ($age days old)"
-          [ "$age" -le 2 ] || { echo "::error::The daily forecast is $age days old. Check the Daily flood update workflow."; exit 1; }
+          result=0; ask "$API/health/database" /dev/null || result=$?
+          if [ "$result" = 0 ]; then result=0; ask "$API/alerts/latest" latest.json || result=$?; fi
+          if [ "$result" = 2 ]; then
+            echo "::warning::Render refused the check (429) while the free server slept, so the API was not checked this time."
+          elif [ "$result" = 1 ]; then
+            echo "::error::The API or its database does not answer."; failed=1
+          else
+            newest=$(jq -er .latest_stored_day latest.json)
+            age=$(( ( $(TZ=Asia/Dhaka date -d "$(TZ=Asia/Dhaka date +%F)" +%s) - $(TZ=Asia/Dhaka date -d "$newest" +%s) ) / 86400 ))
+            echo "Newest forecast: $newest ($age days old)"
+            [ "$age" -le 2 ] || { echo "::error::The daily forecast is $age days old. Check the Daily flood update workflow."; failed=1; }
+          fi
+          exit "$failed"
