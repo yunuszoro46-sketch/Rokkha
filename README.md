@@ -7,7 +7,7 @@
 **A daily flood forecast for Bangladesh, and a way to send help when the water comes.**
 *পূর্বাভাস। প্রস্তুতি। সুরক্ষা।*
 
-**[Open the live site](https://rokkha-tawny.vercel.app)** · [Flood map](https://rokkha-tawny.vercel.app/map) · [Alerts](https://rokkha-tawny.vercel.app/alerts) · [AI performance](https://rokkha-tawny.vercel.app/intelligence) · English and বাংলা
+**[Open the live site](https://rokkha-tawny.vercel.app)** · [Flood map](https://rokkha-tawny.vercel.app/map) · [Alerts](https://rokkha-tawny.vercel.app/alerts) · [AI performance](https://rokkha-tawny.vercel.app/intelligence) · [Data for experts](https://rokkha-tawny.vercel.app/hydro) · English and বাংলা
 
 [![Backend checks](https://github.com/yunuszoro46-sketch/Rokkha/actions/workflows/backend-checks.yml/badge.svg?branch=main)](https://github.com/yunuszoro46-sketch/Rokkha/actions/workflows/backend-checks.yml)
 [![Frontend checks](https://github.com/yunuszoro46-sketch/Rokkha/actions/workflows/frontend-checks.yml/badge.svg?branch=main)](https://github.com/yunuszoro46-sketch/Rokkha/actions/workflows/frontend-checks.yml)
@@ -31,6 +31,7 @@ The past floods shown are look-backs, and the rescue room uses simulated request
 - [System design](#-system-design)
 - [System architecture](#-system-architecture)
 - [The platform today](#-the-platform-today)
+- [Data for experts](#-data-for-experts)
 - [Benchmarks](#-benchmarks)
 - [Case study: August 2024](#-case-study-august-2024)
 - [Known limits](#-known-limits)
@@ -53,6 +54,7 @@ The past floods shown are look-backs, and the rescue room uses simulated request
 | **Ask for help** | An SOS form that needs no account. Tap, type or speak, in Bangla or English. |
 | **Send help** | A rescue room that puts the most urgent people first and ranks the teams. A person confirms every team. |
 | **Find shelter** | The nearest shelters from government records only. |
+| **Show the working** | A [page for experts](https://rokkha-tawny.vercel.app/hydro) with the model, the maths and all the data, in moving charts. |
 
 ---
 
@@ -82,6 +84,35 @@ Pictures taken on the live site on 27 December 2026. It is the dry season, so to
 | ![Flood water](docs/images/flood-water.jpg)<br>**Flood water.** What satellites saw in 10 past floods, 2016–2024. | ![Watch a flood](docs/images/watch-flood.jpg)<br>**Watch a flood.** A past flood, day by day: risk, rain and rivers together. |
 | ![SOS form](docs/images/sos.jpg)<br>**Ask for help.** No account needed. 999 comes first. | ![Rescue room](docs/images/rescue.jpg)<br>**Rescue room.** Requests, ranked teams and the road there. Practice account with simulated requests. |
 | ![Alerts](docs/images/alerts.jpg)<br>**Alerts.** Shown here for 22 August 2024, as a record of a past day. | ![Shelters](docs/images/shelters.jpg)<br>**Shelters.** Numbered by distance, from government records. |
+
+---
+
+## 🔎 Data for experts
+
+**[Open the page](https://rokkha-tawny.vercel.app/hydro)** (on the site: More → Data for experts). It shows how Rokkha works, with charts you can move and the formulas behind them, in English and Bangla.
+
+[![A real flood season in Sunamganj, 2024, day by day: rain, river flow, flood chance and what the satellite saw](docs/images/expert-season.gif)](https://rokkha-tawny.vercel.app/hydro?part=season)
+
+*Sunamganj, 2024, a year the model never learned from. The satellite saw 10 floods; 9 had a warning. There were also 8 warnings with no flood. This is a look back, not warnings that were sent.*
+
+| | |
+| :---: | :---: |
+| ![The whole system, from rain and radar to a rescue team](docs/images/expert-system.jpg)<br>**Whole system.** From rain and radar to a rescue team. | ![How radar sees water](docs/images/expert-physics.jpg)<br>**Physics.** How radar sees water through cloud. |
+| ![The real model running in the browser](docs/images/expert-model.jpg)<br>**Run the model.** Move an input and watch the 49 trees vote. | ![Floods caught and missed at each warning line](docs/images/expert-results.jpg)<br>**Test results.** Move the warning line: floods caught, missed and false alarms. |
+
+| Part | What it shows |
+| :--- | :--- |
+| [Whole system](https://rokkha-tawny.vercel.app/hydro?part=system) | The path of the data, and 23,650 satellite passes from 2016 to 2025 by year and month |
+| [Live data](https://rokkha-tawny.vercel.app/hydro?part=live) | Rain, rivers, satellite passes and sources |
+| [Inputs](https://rokkha-tawny.vercel.app/hydro?part=inputs) | The 15 numbers the model reads, how much each matters and how they relate |
+| [Run the model](https://rokkha-tawny.vercel.app/hydro?part=model) | The delivered model running in your browser, one tree at a time, from today's data or a past day |
+| [Test results](https://rokkha-tawny.vercel.app/hydro?part=results) | Precision and recall, calibration, the value of a warning, and results by division and district |
+| [Play a season](https://rokkha-tawny.vercel.app/hydro?part=season) | Seven districts in 2020, 2022 and 2024, day by day |
+| [Physics](https://rokkha-tawny.vercel.app/hydro?part=physics) | Radar and water storage. The storm is a made-up teaching example: Rokkha runs no hydraulic simulation |
+| [Rescue maths](https://rokkha-tawny.vercel.app/hydro?part=rescue) | How teams are scored, with two example teams you can change |
+| [Experiments](https://rokkha-tawny.vercel.app/hydro?part=experiments) | The approaches we tested, what failed, and the model's limits |
+
+The model in the browser gave the same chance as the server for all 56 districts when checked on 28 December 2026. The page's numbers are built from the project's own files by [`build_expert_data.py`](Backend/scripts/build_expert_data.py), which stops if they do not match the published results.
 
 ---
 
@@ -222,7 +253,8 @@ Rokkha/
 │   └── tests/
 ├── Frontend/
 │   ├── src/app/              # Pages: /, /safety, /map, /alerts, /shelters, /hydro, /satellite, /intelligence, /rescue
-│   ├── src/components/       # Map, alerts, rescue room, AI performance
+│   ├── src/components/       # Map, alerts, rescue room, AI performance, data for experts
+│   ├── public/data/          # Official river levels, and expert.json for the experts page
 │   └── tests/
 └── docs/                     # Pitch report, architecture, business plan, images
 ```
