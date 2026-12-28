@@ -284,7 +284,7 @@ export const IntelligencePage: React.FC<Props> = ({ lang, onAction }) => {
           <IntelligenceOverview tr={tr} />
           <p className="mt-4 text-rk-small text-rk-muted">
             {tr("Where each input comes from and how fresh it is right now: ", "প্রতিটি তথ্য কোথা থেকে আসে এবং এখন কতটা হালনাগাদ: ")}
-            <a href="/hydro?section=sources" className="font-bold text-rk-brand-strong underline">{tr("Rain and rivers, Sources", "বৃষ্টি ও নদী, তথ্যসূত্র")}</a>
+            <a href="/hydro?section=sources" className="font-bold text-rk-brand-strong underline">{tr("Data for experts, Sources", "বিশেষজ্ঞদের জন্য তথ্য, তথ্যসূত্র")}</a>
           </p>
           <section aria-label={tr("What the model predicts", "মডেল কী পূর্বাভাস দেয়")} className="mt-4 rounded-2xl border border-rk-line bg-white p-4 md:p-5">
             <h2 className="text-[15px] font-bold text-rk-forest">{tr("What the model predicts, and what has not been validated", "মডেল কী পূর্বাভাস দেয়, আর কী এখনও যাচাই হয়নি")}</h2>

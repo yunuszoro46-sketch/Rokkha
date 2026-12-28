@@ -507,7 +507,8 @@ const SECTIONS: { id: Section; en: string; bn: string; sub?: { id: Tab; en: stri
   { id: "sources", en: "Sources", bn: "তথ্যসূত্র" },
 ];
 
-export function HydroExplorer({ lang }: { lang: Language }) {
+/** `embedded`: shown inside "Data for experts", which has its own heading and margins. */
+export function HydroExplorer({ lang, embedded = false }: { lang: Language; embedded?: boolean }) {
   const bn = lang === "bn";
   const tr = (en: string, b: string) => (bn ? b : en);
   const { district, setDistrict } = useScenario();
@@ -525,9 +526,9 @@ export function HydroExplorer({ lang }: { lang: Language }) {
   const tab: Tab = sec.sub ? subTab[section] : section === "sat" ? "sat" : "archive";
 
   return (
-    <div className="mx-auto max-w-[1180px] space-y-5 px-4 py-6 md:px-6 md:py-10">
+    <div className={embedded ? "space-y-5" : "mx-auto max-w-[1180px] space-y-5 px-4 py-6 md:px-6 md:py-10"}>
       <header>
-        <h1 className="text-[28px] font-extrabold leading-tight text-rk-forest md:text-[36px]">{tr("Rain and rivers", "বৃষ্টি ও নদী")}</h1>
+        {!embedded && <h1 className="text-[28px] font-extrabold leading-tight text-rk-forest md:text-[36px]">{tr("Rain and rivers", "বৃষ্টি ও নদী")}</h1>}
         <p className="mt-2 max-w-3xl text-[15px] leading-relaxed text-rk-ink">
           {tr("The water data behind Rokkha: what rain is expected, what the rivers are doing, what satellites have seen, and where each number comes from. Everything here is district-level and none of it is an official warning.",
               "রক্ষার পেছনের পানির তথ্য: কত বৃষ্টি আসছে, নদী কী করছে, স্যাটেলাইট কী দেখেছে এবং প্রতিটি সংখ্যা কোথা থেকে আসে। সবই জেলা-পর্যায়ের এবং কোনোটিই সরকারি সতর্কতা নয়।")}

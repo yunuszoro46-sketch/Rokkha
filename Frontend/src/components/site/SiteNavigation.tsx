@@ -68,7 +68,7 @@ function sectionsFor(): NavSection[] {
         { id: "hydro", label: { en: "Rain & rivers", bn: "বৃষ্টি ও নদী" }, desc: { en: "Watch rain fall and rivers move", bn: "বৃষ্টি ও নদীর গতিপথ দেখুন" }, icon: Waves, action: { kind: "picture", picture: "rain" } },
         { id: "shelters", label: { en: "Shelters", bn: "আশ্রয়কেন্দ্র" }, desc: { en: "Government shelter records and nearby places", bn: "সরকারি আশ্রয়কেন্দ্রের তালিকা ও কাছের জায়গা" }, icon: Tent, action: { kind: "view", view: "shelters" } },
         { id: "contacts", label: { en: "Emergency contacts", bn: "জরুরি যোগাযোগ নম্বর" }, desc: { en: "Verified rescue and relief helplines", bn: "যাচাই করা উদ্ধার ও ত্রাণ হটলাইন" }, icon: Phone, action: { kind: "view", view: "contacts" } },
-        { id: "data", label: { en: "Data for experts", bn: "বিশেষজ্ঞদের জন্য তথ্য" }, desc: { en: "Charts, sources and update times", bn: "চার্ট, উৎস ও হালনাগাদের সময়" }, icon: BarChart3, action: { kind: "view", view: "hydro" } },
+        { id: "data", label: { en: "Data for experts", bn: "বিশেষজ্ঞদের জন্য তথ্য" }, desc: { en: "The model, the maths and all the data", bn: "মডেল, গণিত ও সব তথ্য" }, icon: BarChart3, action: { kind: "view", view: "hydro" } },
         { id: "about", label: { en: "About Rokkha", bn: "রক্ষা সম্পর্কে" }, desc: { en: "Who built it, what works, what does not yet", bn: "কারা বানিয়েছে, কী কাজ করে, কী এখনও করে না" }, icon: Info, action: { kind: "view", view: "about" } },
       ],
     },

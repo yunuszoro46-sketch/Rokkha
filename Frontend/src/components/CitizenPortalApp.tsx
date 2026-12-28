@@ -113,9 +113,9 @@ const MapViews = dynamic(
   { ssr: false, loading: () => <LoadingScreen /> },
 );
 
-// Rain, rivers and satellite data explorer: loaded only on /hydro.
-const HydroExplorer = dynamic(
-  () => import("@/components/hydro/HydroExplorer").then((mod) => mod.HydroExplorer),
+// Data for experts: loaded only on /hydro.
+const ExpertPage = dynamic(
+  () => import("@/components/expert/ExpertPage").then((mod) => mod.ExpertPage),
   { ssr: false, loading: () => <LoadingScreen /> },
 );
 
@@ -1071,7 +1071,7 @@ export function CitizenPortalApp({
                 <IntelligencePage lang={lang} onAction={handleNavAction} />
               )}
 
-              {activeView === "hydro" && <HydroExplorer lang={lang} />}
+              {activeView === "hydro" && <ExpertPage lang={lang} />}
               {activeView === "about" && <AboutPage lang={lang} onAction={handleNavAction} />}
               {activeView === "safety" && <CheckSafety lang={lang} onAction={handleNavAction} />}
 

@@ -25,8 +25,8 @@ for (const lang of ["en", "bn"] as const) {
       await expect(box).toContainText(`the Danger level caught ${onset.at_alert.floods_caught}`);
       await expect(summary).toContainText("PR-AUC");
     }
-    // The duplicate live-sources table is gone; it lives on Rain and rivers.
-    await expect(page.getByRole("link", { name: lang === "en" ? /Rain and rivers, Sources/ : /তথ্যসূত্র/ })).toHaveAttribute("href", "/hydro?section=sources");
+    // The duplicate live-sources table is gone; it lives on Data for experts.
+    await expect(page.getByRole("link", { name: lang === "en" ? /Data for experts, Sources/ : /তথ্যসূত্র/ })).toHaveAttribute("href", "/hydro?section=sources");
   });
 }
 
