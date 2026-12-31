@@ -12,6 +12,7 @@ from app.modules.prediction.features import (
     build_features,
     has_required_inputs,
 )
+from app.modules.day_calendar import observed_collection
 from app.modules.prediction.repository import (
     daily_values,
     find_predictions,
@@ -25,7 +26,7 @@ from app.modules.prediction.repository import (
 WHAT_IS_PREDICTED = (
     "The probability that a Sentinel-1 satellite pass on the target day would observe "
     "flooding in the district (unusual water on at least 10 % of the land it can see; "
-    "Copernicus GFM). Issued at 00:00 UTC of the target day with data through the day before."
+    "Copernicus GFM). Issued at 00:00 on the target day in the model calendar, with data through the day before."
 )
 
 PREDICTION_ATTRIBUTION = [
@@ -179,8 +180,8 @@ async def create_predictions(target: date) -> dict:
     # ERA5 is the rain the model learned from, but it arrives about 5 days
     # late. Days it has not delivered yet are filled from the GFS recent-days
     # source (ingestion kind "rain_recent"); ERA5 always wins when both exist.
-    rain = await daily_values("rain_daily", "precipitation_mm", rain_sites, start, end)
-    recent = await daily_values("rain_recent_daily", "precipitation_mm", rain_sites, start, end)
+    rain = await daily_values(observed_collection("rain_history"), "precipitation_mm", rain_sites, start, end)
+    recent = await daily_values(observed_collection("rain_recent"), "precipitation_mm", rain_sites, start, end)
     recent_days = {}
 
     for site_id in rain_sites:
@@ -191,7 +192,7 @@ async def create_predictions(target: date) -> dict:
         rain[site_id].update(filled)
         recent_days[site_id] = len(filled)
     river = await daily_values(
-        "river_discharge_daily", "discharge_m3s",
+        observed_collection("river_history"), "discharge_m3s",
         sorted({row["river_site_id"] for row in static.values()}), start, end,
     )
 

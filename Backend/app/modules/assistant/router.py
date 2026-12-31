@@ -1,7 +1,7 @@
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from app.modules.assistant import context, service
+from app.modules.assistant import context, service, site_chat
 from app.modules.operations import access
 
 router = APIRouter(prefix="/assistant", tags=["Assistant"])
@@ -68,3 +68,31 @@ async def ask(data: AskRequest, user: dict = Depends(access.moderator)):
     if answer is None:
         return AskResponse(source="unavailable", reason=reason, generated_at=meta["generated_at"], sections=meta["sections"])
     return AskResponse(source="ai", text=answer, generated_at=meta["generated_at"], sections=meta["sections"])
+
+
+class ChatTurn(BaseModel):
+    role: str = Field(pattern="^(user|assistant)$")
+    text: str = Field(max_length=1200)
+
+
+class ChatRequest(BaseModel):
+    question: str = Field(min_length=1, max_length=service.MAX_QUESTION_CHARS)
+    lang: str = Field(default="en", pattern="^(en|bn)$")
+    history: list[ChatTurn] = Field(default=[], max_length=12)
+
+
+class ChatResponse(BaseModel):
+    text: str
+    # "ai" = worded by the language model from the site's facts; "rokkha" = the same facts, written by the site itself.
+    source: str
+    reason: str
+    link: str | None = None
+    answered_at: str | None = None
+
+
+@router.post("/chat", response_model=ChatResponse)
+async def chat(data: ChatRequest, request: Request):
+    """Any question about Rokkha, floods, rain, rivers or a district. The server supplies the facts; nothing is stored."""
+    if not site_chat.allowed(_caller(request)):
+        raise HTTPException(status_code=429, detail="Too many questions in a minute. Please wait a little.")
+    return ChatResponse(**await site_chat.reply(data.question, [h.model_dump() for h in data.history], data.lang == "bn"))

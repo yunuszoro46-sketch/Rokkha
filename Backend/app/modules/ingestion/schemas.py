@@ -126,6 +126,8 @@ class DailyValue(BaseModel):
 
     statistic: str
 
+    day_basis: str = "UTC"
+
     is_forecast: bool
 
     source: str

@@ -10,7 +10,6 @@ import {
   RiverSite,
 } from "../types/api";
 import sitesData from "../data/sites.json";
-import benchmarkData from "../data/benchmark_predictions.json";
 import floodHistoryData from "../data/district_flood_history.json";
 import modelMeta from "../data/flood_model_meta.json";
 import { findDistrictByPoint } from "@/lib/districts";
@@ -67,15 +66,9 @@ export async function getModelStatus(): Promise<ModelStatus | null> {
  * - the backend answers with predictions: live data;
  * - the backend answers that it has none for this day (404 or an empty list):
  *   an empty list, still marked live, so the page says "No forecast for <day>";
- * - the backend cannot be reached (network error or 5xx): the saved sample,
- *   but only if it holds that exact day. Another day's numbers are never
- *   re-labelled with this date.
+ * - the backend cannot be reached (network error or 5xx): an empty result marked as a sample/unavailable,
+ *   never an old forecast presented as current.
  */
-function samplePredictions(targetDate: string): DistrictPrediction[] {
-  markSample("predictions");
-  const benchmarkPredictions = (benchmarkData as any).predictions || {};
-  return benchmarkPredictions[targetDate] || [];
-}
 
 export async function getPredictions(targetDate: string): Promise<DistrictPrediction[]> {
   try {
@@ -91,10 +84,11 @@ export async function getPredictions(targetDate: string): Promise<DistrictPredic
       return [];
     }
   } catch {
-    // backend not reachable: saved sample below
+    // Backend unavailable: return an explicit unavailable state below.
   }
 
-  return samplePredictions(targetDate);
+  markSample("predictions");
+  return [];
 }
 
 /** Stored predictions for a day from the server only: null when it cannot be reached (never the saved sample). */
@@ -128,14 +122,12 @@ export async function getAlerts(
       return [];
     }
   } catch {
-    // backend not reachable: saved sample below
+    // Backend unavailable: do not substitute saved alerts.
   }
 
-  // Saved alerts for this exact day only; never another day's alerts under this date.
+  // No saved alert is presented as current when the backend is unavailable.
   markSample("alerts");
-  const benchmarkAlerts = (benchmarkData as any).alerts || {};
-  const saved: AlertItem[] = benchmarkAlerts[targetDate] || [];
-  return minLevel === "alert" ? saved.filter((a) => a.level === "alert") : saved;
+  return [];
 }
 
 /**

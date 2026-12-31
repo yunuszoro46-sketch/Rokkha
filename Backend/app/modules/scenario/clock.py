@@ -7,12 +7,12 @@ stored predictions.
 The switch is the same one moderators already use for the demo world in the rescue panel.
 """
 
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime
 
 from app.core.config import settings
+from app.modules.day_calendar import DHAKA, dhaka_today
 from app.modules.operations import repository as ops_repository
 
-DHAKA = timezone(timedelta(hours=6))
 DEMO, LIVE = "demo", "live"
 
 
@@ -23,12 +23,9 @@ async def demo_on() -> bool:
 
 async def mode() -> str:
 
+    if settings.SCENARIO_LIVE:
+        return LIVE
     return DEMO if await demo_on() else LIVE
-
-
-def dhaka_today(now: datetime | None = None) -> date:
-
-    return (now or datetime.now(timezone.utc)).astimezone(DHAKA).date()
 
 
 def today_for(current_mode: str, now: datetime | None = None) -> date:

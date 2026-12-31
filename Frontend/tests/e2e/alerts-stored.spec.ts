@@ -33,11 +33,12 @@ test("an active alert shows level, lifecycle, provenance and that it is not offi
   await expect(root.getByText("Active", { exact: true })).toBeVisible();
   // The level chip on the card itself (the day summary above the cards also says "Danger").
   await expect(root.getByRole("region", { name: /Active alerts/ }).getByText("Danger", { exact: true })).toBeVisible();
+  await expect(root.getByTestId("alert-card-BD2030")).toContainText("60%");
   await expect(root.getByText("Rokkha model signal — not an official government warning.").first()).toBeVisible();
   await expect(root.getByText(/xgb-test/).first()).toBeVisible();
   // The alert content comes from /alerts, and nothing on it claims to be simulated.
   expect(urls.some((u) => /\/api\/v1\/alerts\?target_date=2024-08-22/.test(u))).toBe(true);
-  await expect(root.getByText(/Simulated scenario/)).toHaveCount(0);
+  await expect(root.getByRole("listitem").getByText(/Simulated/)).toHaveCount(0);
 });
 
 test("an out-of-season alert is withheld and never shown as active", async ({ page }) => {
@@ -45,6 +46,8 @@ test("an out-of-season alert is withheld and never shown as active", async ({ pa
   await open(page, "en", { list: () => ({ status: 200, body: LIST([withheld], { in_tested_season: false, reasons: ["outside_tested_season"] }) }) });
   const root = page.getByTestId("stored-alerts");
   await expect(root.getByText("Not published: outside the model's tested season.").first()).toBeVisible();
+  await root.getByTestId("alert-open-BD2030").click();
+  await expect(root.getByTestId("alert-actions-BD2030")).toHaveCount(0);   // no "what you can do" for an alert that is not published
   await expect(root.getByRole("heading", { name: /Not published \(1\)/ })).toBeVisible();
   await expect(root.getByText("Active", { exact: true })).toHaveCount(0);
   await expect(root.getByRole("heading", { name: /Active alerts/ })).toHaveCount(0);
@@ -64,7 +67,7 @@ test("no stored forecast is missing information, not low risk, and offers the la
   await expect(root.getByText(/not low risk/)).toBeVisible();
   await root.getByRole("button", { name: /simulated scenario instead/ }).click();
   await expect(page).toHaveURL(/source=scenario/);
-  await expect(page.getByText("Simulated scenario for demonstration").first()).toBeVisible();
+  await expect(page.getByText("Simulated scenario: a real past flood, played again. Not happening now.").first()).toBeVisible();
 });
 
 test("a server error is shown as an error, with no simulated or saved data in its place", async ({ page }) => {
@@ -73,7 +76,7 @@ test("a server error is shown as an error, with no simulated or saved data in it
   await expect(root.getByText("Alerts could not be loaded.")).toBeVisible();
   await expect(root.getByText(/no saved or simulated data is shown/)).toBeVisible();
   await expect(root.getByRole("heading", { name: /Active alerts/ })).toHaveCount(0);
-  await expect(root.getByText("Simulated scenario")).toHaveCount(0);
+  await expect(page.getByTestId("alerts-week")).toHaveCount(0);
   await expect(root.getByRole("heading", { level: 3 })).toHaveCount(0);   // no district cards of any kind
   expect(urls.length).toBeGreaterThan(0);
 });

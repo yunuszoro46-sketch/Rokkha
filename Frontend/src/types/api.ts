@@ -17,6 +17,8 @@ export interface DistrictPrediction {
   };
   data_through?: string;
   issued_at?: string;
+  /** A past day worked out afterwards from earlier data only; it was never issued. */
+  replay?: boolean;
 }
 
 export interface AlertItem {

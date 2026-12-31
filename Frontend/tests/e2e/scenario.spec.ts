@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 
-// One picture for every screen: for a chosen day and district, Home, the flood map, Warnings and the
+// One picture for every screen: for a chosen day and district, Home, the flood map and the
 // rescue panel show the same level and the same counts as GET /scenario/day (Phase 1 of the UX overhaul).
 // Runs against a local stack in demo mode; override with E2E_CC_BASE_URL / E2E_CC_API_URL.
 
@@ -53,21 +53,6 @@ test("the flood map shows the same counts and keeps the day in the address", asy
   // Moving between pages keeps the shared day.
   await page.getByRole("link", { name: "Alerts", exact: true }).or(page.getByRole("button", { name: "Alerts", exact: true })).first().click();
   await expect(page).toHaveURL(new RegExp(`/alerts\\?day=${DAY}`));
-});
-
-test("Warnings: one card per flagged district, a mini map per day, same level words, no demo labels", async ({ page }) => {
-  await page.goto(`/alerts?day=${DAY}&source=scenario`);
-  await expect(page.getByRole("heading", { level: 1, name: "Alerts", exact: true })).toBeVisible({ timeout: 30_000 });
-  const cards = page.locator("li[data-warning]");
-  await expect(cards.first()).toBeVisible();
-  const more = page.getByRole("button", { name: /^Show all/ });
-  while ((await more.count()) > 0) await more.first().click();
-  await expect(cards).toHaveCount(counts.danger + counts.get_ready);
-  await expect(page.locator('section[aria-labelledby="rk-w-week"] ol > li')).toHaveCount(8);
-  const card = cards.filter({ hasText: "Netrakona" });
-  await expect(card).toContainText(WORD[netrakona.level]);
-  await expect(page.getByText("ALERT", { exact: true })).toHaveCount(0);
-  await expect(page.getByText(/simulated|demo/i)).toHaveCount(0);
 });
 
 test("the rescue panel marks Netrakona with the map's level for the scenario's today", async ({ page, request }) => {

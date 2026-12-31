@@ -5,6 +5,9 @@
  * Rules (tested in tests/unit/safetyResult.spec.ts):
  *  - "no significant risk detected" is never "safe": it is only said when a forecast exists, is a current alert-decision day and the
  *    data behind it is complete; when data is missing or old the result is "uncertain", and with no forecast it is "cannot_say".
+ *  - Outside the tested months (April-November) a real low estimate for a current day is shown as "seasonal_estimate":
+ *    the model's own number, labelled experimental. A finished day or a day with no stored forecast is still "cannot_say".
+ *  - A finished day with a replay (worked out later from earlier data) is "past_day": what the model and satellites say about that day.
  *  - A satellite pass that saw flood water is shown even when the forecast is low.
  *  - Missing is never low. Every result names its source and how old it is.
  */
@@ -13,7 +16,7 @@ import type { DistrictEvidence } from "@/services/evidence";
 
 type Pair = { en: string; bn: string };
 
-export type SafetyKind = "danger" | "get_ready" | "observed_flooding" | "forecast_not_current" | "no_significant_risk" | "uncertain" | "cannot_say";
+export type SafetyKind = "danger" | "get_ready" | "observed_flooding" | "forecast_not_current" | "no_significant_risk" | "uncertain" | "seasonal_estimate" | "past_day" | "cannot_say";
 
 export interface SafetyResult {
   kind: SafetyKind;
@@ -58,9 +61,12 @@ export function safetyResult(e: DistrictEvidence): SafetyResult {
   const level = f.level;
   if (a.status === "active" && level === "alert") return out("danger");
   if (a.status === "active" && level === "watch") return out("get_ready");
+  if (f.replay && doubts.includes("day_over")) return out("past_day");
   if (satellite?.seen) return out("observed_flooding");
   if (level === "alert" || level === "watch") return out("forecast_not_current"); // withheld or expired: shown for information only
-  if (f.status !== "available" || level == null || doubts.includes("outside_season") || doubts.includes("day_over")) return out("cannot_say");
+  if (f.status !== "available" || level == null || doubts.includes("day_over")) return out("cannot_say");
+  // A real, low model estimate for a current day in a month the model was not tested on: shown, labelled experimental.
+  if (doubts.includes("outside_season")) return out("seasonal_estimate");
 
   // A low forecast on a current day. Reassurance needs complete, recent data.
   const complete = !doubts.some((d) => d === "data_old" || d === "reduced_inputs" || d === "satellite_old" || d === "satellite_none");
@@ -74,7 +80,9 @@ export const HEADLINE: Record<SafetyKind, Pair> = {
   forecast_not_current: { en: "A forecast exists, but it is not a current alert", bn: "পূর্বাভাস আছে, কিন্তু এটি চলমান সতর্কতা নয়" },
   no_significant_risk: { en: "No significant risk detected by the information Rokkha has", bn: "রক্ষার কাছে থাকা তথ্যে উল্লেখযোগ্য ঝুঁকি দেখা যায়নি" },
   uncertain: { en: "No significant risk detected, but some information is missing or old", bn: "উল্লেখযোগ্য ঝুঁকি দেখা যায়নি, তবে কিছু তথ্য নেই বা পুরনো" },
-  cannot_say: { en: "Rokkha cannot say for this day", bn: "এই দিনের জন্য রক্ষা কিছু বলতে পারছে না" },
+  seasonal_estimate: { en: "Out-of-season model estimate — not a safety clearance", bn: "পরীক্ষিত মৌসুমের বাইরের মডেলের অনুমান — নিরাপত্তার নিশ্চয়তা নয়" },
+  past_day: { en: "What the data shows for this past day", bn: "এই অতীত দিনের তথ্য যা দেখায়" },
+  cannot_say: { en: "Limited assessment", bn: "সীমিত মূল্যায়ন" },
 };
 
 /** The sentence under the headline. It always says what the result is not. */
@@ -85,7 +93,9 @@ export const MEANING: Record<SafetyKind, Pair> = {
   forecast_not_current: { en: "The model has an estimate, but it is outside the months it was tested on or the day is over, so Rokkha does not publish it as a current alert.", bn: "মডেলের একটি অনুমান আছে, কিন্তু তা পরীক্ষিত মাসের বাইরে বা দিনটি শেষ, তাই রক্ষা এটিকে চলমান সতর্কতা হিসেবে প্রকাশ করে না।" },
   no_significant_risk: { en: "This does not mean the place is verified safe. The forecast is district-wide and cannot see a blocked drain, a broken embankment or water between buildings.", bn: "এর মানে এই নয় যে জায়গাটি নিরাপদ বলে যাচাই হয়েছে। পূর্বাভাস পুরো জেলার জন্য; বন্ধ নালা, ভাঙা বাঁধ বা ভবনের মাঝের পানি এটি দেখতে পায় না।" },
   uncertain: { en: "Low is not the same as safe, and here the evidence is incomplete. Follow local conditions and official bulletins.", bn: "কম মানে নিরাপদ নয়, আর এখানে প্রমাণ অসম্পূর্ণ। স্থানীয় অবস্থা ও সরকারি বুলেটিন অনুসরণ করুন।" },
-  cannot_say: { en: "That is missing information, not low risk. Follow official bulletins and local conditions.", bn: "এটি তথ্যের অভাব, কম ঝুঁকি নয়। সরকারি বুলেটিন ও স্থানীয় অবস্থা অনুসরণ করুন।" },
+  seasonal_estimate: { en: "This is the model's real estimate for today. This month is outside the months it was tested on (April to November), so treat it as experimental. Low is not the same as verified safe.", bn: "এটি আজকের জন্য মডেলের প্রকৃত অনুমান। এই মাস মডেলের পরীক্ষিত মাসগুলোর (এপ্রিল থেকে নভেম্বর) বাইরে, তাই এটিকে পরীক্ষামূলক ধরুন। কম মানে নিরাপদ বলে যাচাই করা নয়।" },
+  past_day: { en: "This day is over. The model's part is a replay from earlier data only: it was never issued and is not about today.", bn: "এই দিন শেষ। মডেলের অংশটি শুধু আগের তথ্য থেকে পুনর্গণনা: এটি কখনো প্রকাশিত হয়নি এবং আজকের বিষয়ে নয়।" },
+  cannot_say: { en: "A district-level risk cannot be worked out for this day. That is missing information, not low risk. What Rokkha does have is shown here.", bn: "এই দিনের জন্য জেলার ঝুঁকি নির্ণয় করা যাচ্ছে না। এটি তথ্যের অভাব, কম ঝুঁকি নয়। রক্ষার কাছে যা আছে তা এখানে দেখানো হলো।" },
 };
 
 export const DOUBT: Record<SafetyResult["doubts"][number], Pair> = {
@@ -121,6 +131,11 @@ export const ACTIONS: Record<SafetyKind, Action[]> = {
   forecast_not_current: [{ en: "Do not rely on this as an alert. Follow official bulletins from the Flood Forecasting and Warning Centre (FFWC).", bn: "এটিকে সতর্কতা হিসেবে নির্ভর করবেন না। বন্যা পূর্বাভাস ও সতর্কীকরণ কেন্দ্রের (এফএফডব্লিউসি) সরকারি বুলেটিন অনুসরণ করুন।", icon: "bulletin" }],
   no_significant_risk: [{ en: "Stay aware of local conditions. If the water near you rises, do not wait for an alert.", bn: "স্থানীয় অবস্থার দিকে নজর রাখুন। কাছের পানি বাড়লে সতর্কতার অপেক্ষা করবেন না।", icon: "water" }],
   uncertain: [{ en: "Check the official FFWC bulletin and local conditions before deciding. If the water near you rises, do not wait for an alert.", bn: "সিদ্ধান্তের আগে এফএফডব্লিউসির সরকারি বুলেটিন ও স্থানীয় অবস্থা দেখুন। কাছের পানি বাড়লে সতর্কতার অপেক্ষা করবেন না।", icon: "bulletin" }],
+  seasonal_estimate: [
+    { en: "Stay aware of local conditions. If the water near you rises, do not wait for an alert.", bn: "স্থানীয় অবস্থার দিকে নজর রাখুন। কাছের পানি বাড়লে সতর্কতার অপেক্ষা করবেন না।", icon: "water" },
+    { en: "Check the rain and river outlook below for the coming days.", bn: "সামনের দিনগুলোর বৃষ্টি ও নদীর পূর্বাভাস নিচে দেখুন।", icon: "evidence" },
+  ],
+  past_day: [{ en: "For today's situation, choose today's date. If anyone is in danger call 999.", bn: "আজকের পরিস্থিতির জন্য আজকের তারিখ বেছে নিন। কেউ বিপদে থাকলে ৯৯৯-এ ফোন করুন।", icon: "evidence" }],
   cannot_say: [{ en: "Check the official FFWC bulletin and local conditions. If anyone is in danger call 999.", bn: "এফএফডব্লিউসির সরকারি বুলেটিন ও স্থানীয় অবস্থা দেখুন। কেউ বিপদে থাকলে ৯৯৯-এ ফোন করুন।", icon: "bulletin" }],
 };
 
@@ -132,5 +147,7 @@ export const TONE: Record<SafetyKind, { band: string; chip: string }> = {
   forecast_not_current: { band: "border-rk-line bg-rk-page", chip: "bg-rk-secondary text-rk-clay-text" },
   no_significant_risk: { band: "border-rk-line bg-rk-page", chip: "bg-rk-secondary text-rk-forest" },
   uncertain: { band: "border-rk-warning-accent bg-rk-warning-soft", chip: "bg-rk-secondary text-rk-clay-text" },
-  cannot_say: { band: "border-rk-line bg-rk-page", chip: "bg-rk-secondary text-rk-muted" },
+  seasonal_estimate: { band: "border-rk-line bg-rk-page", chip: "bg-rk-secondary text-rk-forest" },
+  past_day: { band: "border-rk-line bg-rk-page", chip: "bg-rk-secondary text-rk-forest" },
+  cannot_say: { band: "border-rk-warning-accent bg-rk-warning-soft", chip: "bg-rk-secondary text-rk-muted" },
 };

@@ -2,9 +2,9 @@
 
 // River flow at the followed river sites: past days solid, forecast days dashed, the chosen day marked.
 
-import React, { useEffect, useState } from "react";
+import React from "react";
 import { ArrowDownRight, ArrowUpRight, Waves } from "lucide-react";
-import { getScenarioRivers, type RiverSeries } from "@/services/scenario";
+import type { RiverSeries } from "@/services/scenario";
 import { LEVELS } from "@/lib/levels";
 import { DISTRICTS_BN, toBnNum } from "@/lib/translations";
 
@@ -13,13 +13,9 @@ const H = 56;
 
 const tidy = (s: string) => s.replace(" area river (name not verified)", " river");
 
-export function RiverWatch({ day, bn, onPick }: { day: string; bn: boolean; onPick: (pcode: string) => void }) {
+export function RiverWatch({ day, bn, rivers, onPick }: { day: string; bn: boolean; rivers: RiverSeries[]; onPick: (pcode: string) => void }) {
   const tr = (en: string, b: string) => (bn ? b : en);
   const num = (v: number | string) => (bn ? toBnNum(String(v)) : String(v));
-  const [rivers, setRivers] = useState<RiverSeries[]>([]);
-  useEffect(() => {
-    getScenarioRivers().then(setRivers).catch(() => {});
-  }, []);
 
   const date = (iso: string) => num(new Date(`${iso}T00:00:00Z`).toLocaleDateString(bn ? "bn-BD" : "en-GB", { day: "numeric", month: "short", timeZone: "UTC" }));
 
@@ -44,9 +40,9 @@ export function RiverWatch({ day, bn, onPick }: { day: string; bn: boolean; onPi
     <section aria-labelledby="rk-w-rivers" className="rounded-2xl border border-rk-line bg-rk-surface shadow-card">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-rk-line px-4 py-3">
         <h2 id="rk-w-rivers" className="inline-flex items-center gap-2 font-display text-rk-heading text-rk-forest">
-          <Waves className="h-5 w-5 text-rk-brand" aria-hidden="true" /> {tr("Rivers to watch", "নজরে রাখার নদী")}
+          <Waves className="h-5 w-5 text-rk-brand" aria-hidden="true" /> {tr("How the rivers rose", "নদীর পানি যেভাবে বেড়েছিল")}
         </h2>
-        <p className="text-rk-small text-rk-muted">{tr("River flow, fastest rising first · solid: past · dashed: forecast", "নদীর প্রবাহ, দ্রুত বাড়ছে আগে · সরল রেখা: আগের · ভাঙা রেখা: পূর্বাভাস")}</p>
+        <p className="text-rk-small text-rk-muted">{tr("Modelled river flow (GloFAS), fastest rising first", "নদীর হিসাব করা প্রবাহ (GloFAS), দ্রুত বাড়ছে আগে")}</p>
       </div>
       <ul className="grid gap-3 p-3 sm:grid-cols-2 sm:p-4 lg:grid-cols-3">
         {cards.map(({ r, i, now, change, peak }) => {

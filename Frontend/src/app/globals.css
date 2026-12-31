@@ -1316,3 +1316,20 @@ html[lang="bn"] .rk-map-label--division { letter-spacing: 0; text-transform: non
 }
 .rk-pin[data-level="2"] .rk-pin__name { font-weight: 800; }
 .rk-pin:hover { z-index: 5; }
+
+/* The animated picture map (components/watermap) */
+.wm-place { color: #1E3A5F; font-size: 12px; font-weight: 800; letter-spacing: .04em; text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 5px #fff; white-space: nowrap; }
+.wm-tag { background: #fff; border-radius: 999px; box-shadow: 0 1px 5px rgb(15 23 42 / .35); color: #12305A; font-size: 12.5px; font-weight: 800; padding: 3px 10px; white-space: nowrap; }
+.wm-river, .wm-tag { z-index: 3; }
+.wm-river { align-items: center; background: #fff; border: 2px solid var(--c); border-radius: 999px; box-shadow: 0 2px 7px rgb(15 23 42 / .3); color: #12305A; cursor: pointer; display: flex; font-size: 13px; font-weight: 800; gap: 6px; min-height: 30px; padding: 2px 11px 2px 3px; white-space: nowrap; }
+.wm-river i { align-items: center; background: var(--c); border-radius: 50%; display: flex; height: 24px; justify-content: center; width: 24px; }
+.wm-river.is-small { font-size: 11.5px; min-height: 26px; padding-right: 8px; }
+.wm-river.is-small i { height: 20px; width: 20px; }
+.wm-river:focus-visible, .wm-pin:focus-visible { outline: 3px solid #165B43; outline-offset: 2px; }
+.wm-pin { background: none; border: 0; cursor: pointer; filter: drop-shadow(0 1px 2px rgb(15 23 42 / .4)); padding: 0 2px; }
+.wm-pin.is-old { opacity: .6; }
+@media (max-width: 640px) { .wm-river { font-size: 11px; min-height: 24px; padding: 1px 7px 1px 2px; } .wm-river i { height: 18px; width: 18px; } .wm-tag { font-size: 11px; padding: 2px 7px; } .wm-place { font-size: 10.5px; } }
+@media (prefers-reduced-motion: no-preference) {
+  .wm-river.is-rising i { animation: wm-rise 1.3s ease-in-out infinite; }
+  @keyframes wm-rise { 50% { transform: translateY(-3px); box-shadow: 0 0 0 5px rgb(194 65 12 / .22); } }
+}

@@ -6,7 +6,7 @@ table and the live prediction both call it, so the model always sees inputs
 made the same way.
 
 The no-leakage rule lives here: a prediction for day D may only use data dated
-BEFORE D (issued at 00:00 UTC of D, with data through D-1). Whatever the
+BEFORE D (issued at 00:00 on D in the model calendar, with data through D-1). Whatever the
 caller passes in, values dated D or later are ignored.
 """
 

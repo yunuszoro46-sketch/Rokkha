@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
-import { CHANCE_RAMP, LEVELS, THRESHOLDS, chanceColor, levelFromAlert, levelFromChance } from "../../src/lib/levels";
+import { LEVELS, THRESHOLDS, levelFromAlert, levelFromChance } from "../../src/lib/levels";
+import { fillFor } from "../../src/components/warnings/DistrictMiniMap";
 import { distKm, etaMin, kmText, minText } from "../../src/lib/geo";
 
 test("three levels follow the model's cut-offs and low risk is never 'safe'", () => {
@@ -15,15 +16,9 @@ test("three levels follow the model's cut-offs and low risk is never 'safe'", ()
   expect(JSON.stringify(LEVELS).toLowerCase()).not.toContain("safe");
 });
 
-test("the map colour blends smoothly between the level colours", () => {
-  expect(chanceColor(null)).toBe(LEVELS.no_data.color);
-  expect(chanceColor(THRESHOLDS.watch).toLowerCase()).toBe(LEVELS.get_ready.color.toLowerCase());
-  expect(chanceColor(THRESHOLDS.alert).toLowerCase()).toBe(LEVELS.danger.color.toLowerCase());
-  // Half way between two stops is neither end colour.
-  const mid = chanceColor((THRESHOLDS.watch + THRESHOLDS.alert) / 2);
-  expect(mid).not.toBe(LEVELS.get_ready.color);
-  expect(mid).not.toBe(LEVELS.danger.color);
-  expect(CHANCE_RAMP.map(([x]) => x)).toEqual([...CHANCE_RAMP.map(([x]) => x)].sort((a, b) => a - b));
+test("a small map's fill is exactly the colour of the level the panel names", () => {
+  expect(fillFor(null)).toBe(LEVELS.no_data.color);
+  for (const p of [0, 0.05, 0.181, THRESHOLDS.watch, 0.25, 0.374, THRESHOLDS.alert, 0.6, 1]) expect(fillFor(p)).toBe(LEVELS[levelFromChance(p)].color);
 });
 
 test("distance, travel time and their words come from one place", () => {

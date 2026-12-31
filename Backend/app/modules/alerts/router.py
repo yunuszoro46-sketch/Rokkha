@@ -3,7 +3,7 @@ from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Query
 
-from app.modules.alerts import history
+from app.modules.alerts import history, live
 from app.modules.alerts.schemas import AlertListResponse
 from app.modules.alerts.service import alerts_for
 from app.modules.prediction.service import stored_predictions
@@ -36,6 +36,14 @@ async def get_alerts(
         )
 
     return alerts
+
+
+@router.get("/live")
+async def get_live_alerts():
+
+    """What needs attention right now, from today's model run, FFWC river levels and the 5-day rain watch. For polling."""
+
+    return await live.feed()
 
 
 @router.get("/latest")
